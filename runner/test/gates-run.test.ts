@@ -359,6 +359,25 @@ describe("gate results are the commit's check runs", () => {
   });
 });
 
+describe("a planned gate that was skipped is not called failed", () => {
+  const all = { static: true, formal: false, verification: true, agent: true };
+  const lines = summarizeGates({ planned: all, results: { static: "success", formal: "skipped", verification: "failure", agent: "skipped" } }).lines;
+  it("says it did not run, and why, and keeps FAILED for the gate that ran and failed", () => {
+    expect(lines.find((l) => l.startsWith("agent:"))).toBe("agent: planned, skipped — did not run, because an earlier gate failed");
+    expect(lines.find((l) => l.startsWith("verification:"))).toBe("verification: planned, failure — FAILED");
+  });
+  it("is still read the same way by the code that reads these lines", async () => {
+    const { plannedGates } = await import("../src/commands/run-lifecycle.js");
+    const read = plannedGates(lines.join("\n"));
+    expect(read.get("agent")).toEqual({ passed: false, ran: false });
+    expect(read.get("verification")).toEqual({ passed: false, ran: true });
+    expect(/^agent: planned, skipped/m.test(lines.join("\n"))).toBe(true);
+    // The live status names a failed gate by this pattern: only the gate that ran and failed matches it.
+    const named = [...lines.join("\n").matchAll(/^(\w+): planned, .* FAILED$/gm)].map((m) => m[1]);
+    expect(named).toEqual(["verification"]);
+  });
+});
+
 describe("the factory/gates check branch protection requires", () => {
   const all = { static: true, formal: true, verification: true, agent: true };
   it("passes only when every planned gate succeeded", () => {

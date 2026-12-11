@@ -5570,7 +5570,7 @@ async function gatesTests(args: Args): Promise<number> {
   await maybeReportCheck(
     args,
     result.conclusion,
-    result.conclusion === "success" ? "Tests passed" : result.conclusion === "neutral" ? "No tests" : "Tests failed",
+    result.flaky === true ? "Passed on the second run" : result.conclusion === "success" ? "Tests passed" : result.conclusion === "neutral" ? "No tests" : "Tests failed",
     `${result.summary}\n\n${result.detail ?? ""}`,
     "factory/gate-tests",
   );

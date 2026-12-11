@@ -6,6 +6,10 @@ sees in their upgrade pull request.
 
 ## v1.0.0
 
+- A test that fails now gets one more run on the same commit. If it passes the second time, the check says "Passed on the second run" and shows what the first run printed. A test command that cannot start is not run again. Test output is also kept in the order it was written, and a line that repeats is shown once with a count, so the real failure is not buried under warnings.
+- A check that is still waiting is no longer listed under "What failed" in the retry note. A gate that was skipped because an earlier gate failed now says so, instead of being called FAILED.
+- The daily upgrade now sees a newer build with the same version number. It compares the list of installed files (`.factory/bin/MANIFEST`) with the release's, and the upgrade pull request says "a newer build of 1.0.0". The gates treat such a pull request as an upgrade too.
+- Diagrams that Mermaid cannot read as written (a label starting with a slash, like `D[/waitlist]`) are fixed by quoting the label. This happens when the briefing is written, in the pull request text, and again when the dashboard draws it. The dashboard also checks a diagram before drawing it, and removes the error picture Mermaid used to leave at the bottom of the page.
 - The numbering starts again at 1.0.0 so the public version is easy to understand. The code began as exactly what was released as 2.0.13; the changes listed below came after it. The earlier 1.x and 2.x entries below are its history, and they belong to the numbering that came before. A repository on an earlier 2.x release does not see 1.0.0 as an update, because the number is lower. Install it once by hand (re-run the setup skill's update step), and from then on upgrades arrive as usual.
 
 - A promise nobody could check is no longer drawn like one that failed. On the pull request tab it is amber with a question mark, and its heading is amber; a failed promise stays red. One function now writes each promise line and says what it means, so the dashboard and the pull request agree.

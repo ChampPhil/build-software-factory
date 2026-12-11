@@ -649,7 +649,10 @@ export function summarizeGates(input: {
     const result = input.results[gate];
     const passed = result === "success" || (!planned && (result === "skipped" || result === ""));
     if (!passed) ok = false;
-    lines.push(`${gate}: ${planned ? "planned" : "not planned"}, ${result === "" ? "did not run" : result}${passed ? "" : " — FAILED"}`);
+    // A gate that was planned and skipped did not fail: something before it did, and it never got to run.
+    // Saying FAILED for it named a gate that was never tried, in the notes the builder and the live status read.
+    const note = passed ? "" : result === "skipped" ? " — did not run, because an earlier gate failed" : " — FAILED";
+    lines.push(`${gate}: ${planned ? "planned" : "not planned"}, ${result === "" ? "did not run" : result}${note}`);
   }
   return { conclusion: ok ? "success" : "failure", lines };
 }
