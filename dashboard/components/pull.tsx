@@ -12,19 +12,20 @@ import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
-import { promiseLineKind, promiseOverview, reportSummary, type PromiseLineKind } from "@bsf/shared";
+import { promiseLineKind, promiseLineReason, promiseOverview, reportSummary, type PromiseLineKind } from "@bsf/shared";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, Unchecked, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
 const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
 
 /** One checklist line of the promise overview, split into what a reader sees first and what folds away. */
-function promiseRow(line: string): { readonly kind: PromiseLineKind; readonly title: string; readonly more: string } {
+function promiseRow(line: string): { readonly kind: PromiseLineKind; readonly title: string; readonly more: string; readonly reason: { readonly kind: string; readonly label: string } | null } {
   const m = /^- \[( |x)\] ([\s\S]*)$/.exec(line);
   const kind = promiseLineKind(line);
+  const reason = promiseLineReason(line);
   const text = (m?.[2] ?? line).replace(/\*\*/g, "");
   const at = text.indexOf(" — ");
-  return at < 0 ? { kind, title: text, more: "" } : { kind, title: text.slice(0, at), more: text.slice(at + 3) };
+  return at < 0 ? { kind, title: text, more: "", reason } : { kind, title: text.slice(0, at), more: text.slice(at + 3).replace(/^Not checked\. [^:]+: /, ""), reason };
 }
 
 /** Held is green, failed is red, not checked is amber: a promise nobody could check has not failed. */
@@ -43,6 +44,7 @@ function PromiseRows({ lines }: { readonly lines: readonly string[] }) {
             <span className="mark"><Mark kind={r.kind} /></span>
             <div>
               <span className="row-title">{r.title}</span>
+              {r.reason !== null && <span className="row-reason" data-reason={r.reason.kind}>{r.reason.label}</span>}
               {r.more !== "" && (
                 <details className="row-more">
                   <summary>{r.kind === "held" ? "How it was checked" : "Why"}</summary>

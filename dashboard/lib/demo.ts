@@ -284,7 +284,10 @@ export function sampleFactory(
         summary: ["Adds an Export to CSV button on the invoices page."],
         answers: [
           { promise: "March exports to a file that opens in a spreadsheet", answer: "holds", seen: "directly", evidence: "Exported March and opened the file; 14 rows." },
-          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", seen: "tests", evidence: "", why: "The sandbox has no empty month to try; the unit test covers it." },
+          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", reason_kind: "tried_and_blocked", seen: "tests", evidence: "", why: "I tried an empty month, but the sandbox has no empty month to open; the unit test covers it." },
+          { promise: "The file downloads in under a second for a year of invoices", answer: "not_checked", reason_kind: "not_possible_here", why: "The sandbox has no timer for a real download, so the speed cannot be measured here." },
+          { promise: "A person with a read-only role cannot export", answer: "not_checked", reason_kind: "not_tried", why: "I did not try it." },
+          { promise: "Exporting twice in a row gives the same file", answer: "not_checked", why: "Nothing was said about why." },
         ],
         problems: [],
       },

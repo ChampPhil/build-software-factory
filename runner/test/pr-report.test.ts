@@ -110,7 +110,7 @@ describe("the short PR: what changed, what failed, what was not checked, one cou
       { promise: "Sign-up works", answer: "holds", seen: "directly", evidence: "signed up in the running app" },
       { promise: "Emails go out", answer: "holds", seen: "tests", evidence: "the mailer test passes" },
       { promise: "Cap is enforced", answer: "broken", why: "a direct sign-up skips the cap" },
-      { promise: "Waitlist shows", answer: "not_checked", why: "no cap variable in the sandbox" },
+      { promise: "Waitlist shows", answer: "not_checked", reason_kind: "tried_and_blocked", why: "no cap variable in the sandbox" },
     ],
     problems: [
       { what: "the page flickers", where: "/home", blocks: false, next: "retry" },
@@ -128,7 +128,7 @@ describe("the short PR: what changed, what failed, what was not checked, one cou
     expect(at("**2 of 4 promises hold")).toBeLessThan(at("<details>"));
     expect(body).toContain("- Cap is enforced — a direct sign-up skips the cap");
     expect(body).toContain("- the table is cut off (/orders) — cut at 390px");
-    expect(body).toContain("- Waitlist shows — no cap variable in the sandbox");
+    expect(body).toContain("- Waitlist shows — Tried, but blocked: no cap variable in the sandbox");
     expect(body).toContain("- the cap needs a production value — needs the production cap value");
   });
 

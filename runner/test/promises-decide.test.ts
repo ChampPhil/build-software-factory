@@ -52,7 +52,7 @@ describe("decide", () => {
       promises: PROMISES,
       answers: [
         { promise: PROMISES[0]!, answer: "broken", why: "a direct sign-up gets a workspace when the cap is full", files: ["a.png"] },
-        { promise: PROMISES[1]!, answer: "not_checked", why: "there is no cap variable in the sandbox" },
+        { promise: PROMISES[1]!, answer: "not_checked", reason_kind: "tried_and_blocked", why: "there is no cap variable in the sandbox" },
       ],
     });
     expect(d.verdict).toBe("fail");
@@ -61,7 +61,7 @@ describe("decide", () => {
   });
 
   it("only not_checked answers make it could_not_verify", () => {
-    const d = decide({ promises: [PROMISES[0]!], answers: [{ promise: PROMISES[0]!, answer: "not_checked", why: "no cap variable" }] });
+    const d = decide({ promises: [PROMISES[0]!], answers: [{ promise: PROMISES[0]!, answer: "not_checked", reason_kind: "tried_and_blocked", why: "no cap variable" }] });
     expect(d.verdict).toBe("could_not_verify");
     expect(d.failed).toEqual([]);
   });
@@ -71,7 +71,7 @@ describe("decide", () => {
       promises: PROMISES,
       answers: [
         { promise: PROMISES[0]!, answer: "broken", why: "a direct sign-up gets a workspace when the cap is full" },
-        { promise: PROMISES[1]!, answer: "not_checked", why: "there is no cap variable in the sandbox" },
+        { promise: PROMISES[1]!, answer: "not_checked", reason_kind: "tried_and_blocked", why: "there is no cap variable in the sandbox" },
       ],
       problems: [
         { role: "verifier", problem: { what: "the waitlist screen is mostly empty", where: "/waitlist", expected: "a message", observed: "a blank page", blocks: true, next: "retry" } },
@@ -143,14 +143,14 @@ describe("promiseOverview", () => {
       {
         role: "verifier",
         report: {
-          answers: [holds("a"), holds("b", "tests"), { promise: "c", answer: "broken", why: "nope" }, { promise: "d", answer: "not_checked", why: "no sandbox" }],
+          answers: [holds("a"), holds("b", "tests"), { promise: "c", answer: "broken", why: "nope" }, { promise: "d", answer: "not_checked", reason_kind: "tried_and_blocked", why: "no sandbox" }],
           problems: [{ what: "cap skipped", blocks: true, next: "retry" }],
         },
       },
     ]);
     expect(o.count).toBe("2 of 4 promises hold: 1 observed directly, 1 from tests only");
     expect(o.failed).toEqual(["c — nope", "cap skipped"]);
-    expect(o.notChecked).toEqual(["d — no sandbox"]);
+    expect(o.notChecked).toEqual(["d — Tried, but blocked: no sandbox"]);
     expect(o.details).toHaveLength(5);
   });
 });
@@ -205,7 +205,7 @@ describe("the answers not_affected and could_not_do", () => {
     expect(decide({ promises: ["a"], answers: [notAffected("a")] }).verdict).toBe("could_not_verify");
     expect(decide({ promises: ["a"], answers: [couldNot("a")] }).verdict).toBe("could_not_verify");
     // And not_checked on the change's own promise is as before.
-    expect(decide({ promises: ["a"], answers: [{ promise: "a", answer: "not_checked", why: "w" }] }).verdict).toBe("could_not_verify");
+    expect(decide({ promises: ["a"], answers: [{ promise: "a", answer: "not_checked", reason_kind: "tried_and_blocked", why: "w" }] }).verdict).toBe("could_not_verify");
   });
 
   it("make a new guardrail check fail when it could not be done, with the refusal in plain words", () => {
@@ -245,7 +245,7 @@ describe("the guardrail line for every mix of answers", () => {
     expect(line([h(mk(1)), { promise: mk(2), answer: "broken", why: "w" }])).toBe("Guardrail checks: 1 holds. 1 is broken");
     expect(line([na(mk(1))])).toBe("Guardrail checks: 1 is not affected by this change");
     expect(line([cd(mk(1)), cd(mk(2))])).toBe("Guardrail checks: 2 could not be run here; the factory is repairing its sandbox");
-    expect(line([{ promise: mk(1), answer: "not_checked", why: "w" }])).toBe("Guardrail checks: 1 was not checked");
+    expect(line([{ promise: mk(1), answer: "not_checked", reason_kind: "tried_and_blocked", why: "w" }])).toBe("Guardrail checks: 1 was not checked");
     expect(line([h("plain promise")])).toBeNull();
   });
 
@@ -306,7 +306,7 @@ describe("judged", () => {
   });
 
   it("sends what only a person can give to the person, not round another verification", () => {
-    const verifier = report("verifier", { answers: [{ promise: PROMISES[0]!, answer: "not_checked", why: "there is no cap variable in the sandbox" }] });
+    const verifier = report("verifier", { answers: [{ promise: PROMISES[0]!, answer: "not_checked", reason_kind: "tried_and_blocked", why: "there is no cap variable in the sandbox" }] });
     const o = judged(verifier, [PROMISES[0]!], []);
     expect(o.verdict).toBe("could_not_verify");
     expect(failureKind(true, o)).toBe("needs_person");
