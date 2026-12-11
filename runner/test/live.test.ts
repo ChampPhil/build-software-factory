@@ -110,6 +110,25 @@ describe("publishing", () => {
     };
   }
 
+  it("tells the agent its limit at the start and each time its spending changes, so every role can plan inside it", async () => {
+    const usage: string[] = [];
+    const h = harness([], usage);
+    const told: [number, number][] = [];
+    const r = new LiveReporter({ ...h.io, writeLimits: (spent, cap) => void told.push([spent, cap]) }, { role: "verifier", workItem: "wi_1", capUsd: 3.53, attempt: 1 });
+    expect(told).toEqual([[0, 3.53]]);
+    usage.push(JSON.stringify({ input_tokens: 100, output_tokens: 10, ai_credits_this_response: 40 }));
+    await r.tick();
+    expect(told.at(-1)).toEqual([0.4, 3.53]);
+    await r.tick();
+    expect(told).toHaveLength(2);
+  });
+
+  it("writes no limit for a step that has no allowance", () => {
+    const told: unknown[] = [];
+    new LiveReporter({ ...harness([]).io, writeLimits: (...a) => void told.push(a) }, { role: "triage", workItem: null, capUsd: null, attempt: 1 });
+    expect(told).toEqual([]);
+  });
+
   it("creates the check at once, then updates it no more than every 30 seconds", async () => {
     const h = harness([]);
     const r = new LiveReporter(h.io, { role: "builder", workItem: "wi_1", capUsd: 2.5, attempt: 1 });

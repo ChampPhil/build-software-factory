@@ -144,7 +144,7 @@ describe("a run with a step stopped on budget", () => {
     expect(f.dispatched).toEqual([]);
     expect(stored(`work-items/${WI}.json`)["status"]).toBe("escalated");
     expect(stored(`runs/${RUN}.json`)["summary"]).toMatch(/^Stopped on budget: the builder step spent \$0\.024 and reached its cap of \$0\.02/);
-    for (const words of ["stopped on budget", "$0.024", "$0.02", "limits.max_step_usd", "budget.shares", "/retry"]) expect(f.comments(145)).toContain(words);
+    for (const words of ["stopped on budget", "$0.024", "$0.02", "budget.monthly_usd", "budget.shares", "/retry"]) expect(f.comments(145)).toContain(words);
   });
 
   it("keeps the partial pull request as an unfinished draft, escalated, never ready or in review", async () => {
@@ -189,7 +189,7 @@ describe("a run with a step stopped on budget", () => {
     await recordBudgetStop(f.gh, "47587850274", "triage", STOP, NOW);
     const r = await failStep({ gh: f.gh, workItem: WI, step: "triage", runId: "47587850274", now: NOW, complete: async () => null });
     expect(r.action).toBe("escalated");
-    expect(f.comments(145)).toContain("limits.max_step_usd");
+    expect(f.comments(145)).toContain("budget.monthly_usd");
     expect(stored(`runs/${RUN}.json`)["summary"]).toContain("Stopped on budget");
     expect(f.sent.some((s) => s.path.endsWith("/labels"))).toBe(false);
   });

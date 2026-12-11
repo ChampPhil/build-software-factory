@@ -3682,6 +3682,13 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
           return cut < 0 ? { text: "", offset } : { text: text.slice(0, cut + 1), offset: offset + Buffer.byteLength(text.slice(0, cut + 1)) };
         },
         readUsage: () => (exists(usage) ? read(usage, "utf8") : ""),
+        // The agent reads this file, and every bsf command it runs prints its limit from it.
+        writeLimits: (spentUsd, capUsd) => {
+          // If the agent's folder is not there, nothing reads the limit, and nothing is lost.
+          void import("./lib/agent-limits.js")
+            .then((m) => m.writeLimits({ cap_usd: capUsd, spent_usd: spentUsd, at: new Date().toISOString() }))
+            .catch(() => {});
+        },
         readPhases: (offset) => {
           if (!exists(phasesPath)) return { text: "", offset };
           const all = read(phasesPath, "utf8");
@@ -4278,6 +4285,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const argv = process.argv;
     for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--set") set.push(argv[i + 1] as string);
     const { askControl, controlUrl, checkSettings, restartApp } = await import("./commands/sandbox-settings.js");
+    // The factory notes that the agent tried, so an answer of "this sandbox cannot do it" can be checked against it.
+    if (args["local"] !== true) (await import("./lib/agent-abilities.js")).noteRestartAttempt();
     let report: { ok: boolean; message: string };
     if (args["local"] === true) {
       const loaded = loadManifest(process.cwd());
@@ -5764,7 +5773,13 @@ async function scoreCommand(args: Args): Promise<number> {
 }
 
 main(process.argv.slice(2))
-  .then((code) => {
+  .then(async (code) => {
+    // An agent that runs a bsf command is told, after it, where it stands against its limit.
+    if (!process.argv.includes("--version")) {
+      const { limitsFooter } = await import("./lib/agent-limits.js");
+      const line = limitsFooter(process.argv[1]);
+      if (line !== null) process.stderr.write(`${line}\n`);
+    }
     process.exit(code);
   })
   .catch((err: unknown) => {
