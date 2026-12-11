@@ -302,6 +302,49 @@ try {
       check(mark !== null && mark !== stop, "a promise nobody could check is not drawn in the red of a failure");
       const heading = await page.evaluate(() => { const h = document.querySelector(".pr-promised h3.unchecked-h"); return h === null ? null : getComputedStyle(h).color; });
       check(heading !== null && heading !== stop, "and its Not checked heading is not red either");
+      // Each unchecked promise says why in plain words: a limit, a try that was blocked, a choice not to try, or nothing.
+      const reasons = await page.evaluate(() => [...document.querySelectorAll('.pr-rows li[data-kind="unchecked"] .row-reason')].map((e) => e.textContent));
+      for (const word of ["Tried, but blocked", "Can't be checked here", "Not tried", "No reason given"]) check(reasons.includes(word), `an unchecked promise says "${word}"`);
+      const untried = await page.evaluate(() => { const e = document.querySelector('.row-reason[data-reason="not_tried"]'); return e === null ? null : getComputedStyle(e).color; });
+      check(untried !== null && untried !== stop, "and \"Not tried\" is amber-marked, never red");
+    }
+    {
+      // The acceptance judge on the pull request page: a no, with the picture beside each problem and the next step; a run in progress; and the reason a change is parked.
+      const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
+      await page.goto(`${base}/request/?id=wi-0150&tab=pr`);
+      await page.locator('[data-judge="no"]').waitFor({ timeout: 30000 });
+      const no = await page.locator('[data-judge="no"]').innerText();
+      check(/The acceptance judge said no\./.test(no) && /3 problems/.test(no), "when the judge says no, the page says the judge did, and how many problems");
+      check(!/verifier rejected/i.test(no), "and does not put it down to the verifier");
+      check(/15 pixels short of the right edge/.test(no) && /half built/.test(no) && /labels do not line up/.test(no), "each problem is written out in plain words");
+      await page.locator('[data-judge="no"] .judge-shot').first().waitFor({ timeout: 30000 });
+      const problems = await page.evaluate(() => [...document.querySelectorAll('[data-judge="no"] .judge-problem')].map((p) => p.querySelector("img") !== null));
+      check(problems.length === 3 && problems.every(Boolean), "every problem has the picture it was seen in beside it");
+      check(/What happens next\. The builder is fixing what was found\. This is attempt 2 of 3\./.test(no), "and it says what happens next, from what the factory recorded");
+      const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-judge="no"]')).backgroundColor);
+      check(bg !== (await colour("--stop-wash")), "a no from the judge is amber, not the red of something broken");
+      check((await page.locator('.waiting-note.acting').count()) === 1 && /The factory is working on this/.test(await page.locator('.waiting-note.acting').innerText()), "the factory's own work is shown above, with what it is doing and what ends it");
+      check(/handing|fixing/.test(await page.locator(".mergebar .what").innerText()), "and the draft bar says why the factory has not finished");
+
+      await page.goto(`${base}/request/?id=wi-0151&tab=pr`);
+      await page.locator('[data-judge="working"]').waitFor({ timeout: 30000 });
+      const working = await page.locator('[data-judge="working"]').innerText();
+      check(/The acceptance judge is working\. It has run for \d+/.test(working), "while the judge runs, the page says so, with how long it has run");
+      check(/looking at 2 things/.test(working) && /The settings page/.test(working) && /The sign-out message/.test(working), "and lists what it will look at");
+      check((await page.locator('[data-judge="working"] li[data-state="waiting"]').count()) === 2 && !/accept it/.test(working), "with no answer made up before it arrives");
+      const first = /run for (\d+)/.exec(working)?.[1];
+      await page.waitForTimeout(2500);
+      const later = /run for (\d+)/.exec(await page.locator('[data-judge="working"]').innerText())?.[1];
+      check(first !== undefined && later !== undefined && Number(later) >= Number(first), "and the time it has run keeps counting");
+
+      await page.goto(`${base}/request/?id=wi-0152&tab=pr`);
+      await page.locator('.waiting-note[data-waiting="wait_sandbox"]').waitFor({ timeout: 30000 });
+      const parked = await page.locator('.waiting-note[data-waiting="wait_sandbox"]').innerText();
+      check(/Waiting for/.test(parked) && /It ends when/.test(parked) && /Since/.test(parked), "a parked change says what it waits for, what ends the wait and since when");
+      check(/sandbox/.test(parked) && !/Draft: the factory hasn.t finished with this\.$/.test(await page.locator(".mergebar .what").innerText()), "and the draft bar no longer says only that the factory has not finished");
+      const edge = await page.evaluate(() => getComputedStyle(document.querySelector(".waiting-note")).boxShadow);
+      check(edge.includes(await colour("--care")) && !edge.includes(await colour("--stop")), "and waiting is amber, never the red of something broken");
+      check((await page.locator('[data-judge]').count()) === 0, "a change the judge never looked at shows no judge card");
     }
     await page.goto(`${base}/?demo`).catch(() => {});
     check(![...seen.hosts.keys()].some((h) => h.includes("api.github.com")), "the demo makes no request to GitHub");

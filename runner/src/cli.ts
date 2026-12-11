@@ -410,6 +410,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
+  bsf look FILE [--role R] [--dir DIR]
+      Make a copy of a picture with a code in a bar below it, and print what was measured (size, flat
+      colour, empty bottom, flat edge strips). Open the copy, read the code, and pass it to
+      bsf evidence add with --seen CODE. Without it, a picture is recorded as not viewed.
+  bsf sheet VIDEO [--at 3s,9s | --every 2s | --grid 4x3] [--crop WxH+X+Y]   |   bsf sheet IMG1 IMG2 ... [--label a,b]
+      One picture of many frames (a video, across its whole length) or many pictures side by side,
+      with the same code bar. Same --seen rule.
   bsf check --role R [--root DIR] [--hook]
       Check every file role R has written against its shape and rules, before it finishes. Prints each
       problem in plain words with the shape expected; exit 1 if any. --hook answers a Claude Code Stop
@@ -869,6 +876,10 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
+    case "look":
+      return (await import("./commands/look-command.js")).lookCommand(command.slice(1), args);
+    case "sheet":
+      return (await import("./commands/sheet-command.js")).sheetCommand(command.slice(1), args);
     case "check":
       return (await import("./commands/check-command.js")).checkCommand(args);
     case "practice":

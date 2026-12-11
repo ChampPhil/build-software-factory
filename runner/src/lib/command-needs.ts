@@ -107,6 +107,8 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   credentials: LOCAL("it reports which credentials the step was given, so it cannot require them"),
   surfaces: LOCAL("it reads the checkout"),
   evidence: LOCAL("it adds to files in the run's own folder"),
+  look: LOCAL("it reads one picture and writes a copy of it beside it"),
+  sheet: LOCAL("it reads pictures or a recording and writes one sheet beside them"),
   "step-report": ON_GITHUB,
   "dashboard-link": LOCAL("it builds a link from the repository name"),
   dashboard: LOCAL("it opens the dashboard on a developer's machine"),

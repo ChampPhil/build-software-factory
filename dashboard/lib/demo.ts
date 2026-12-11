@@ -33,6 +33,10 @@ function b64(text: string): string {
 
 const SHA = "a".repeat(40);
 const SHA59 = "5f3e9c2d1b0a8f7e6d5c4b3a29180f7e6d5c4b3a";
+// Three draft pull requests that show the acceptance judge and the factory's waiting note: said no, working, parked.
+const SHA62 = "62".repeat(20);
+const SHA63 = "63".repeat(20);
+const SHA64 = "64".repeat(20);
 const BOT = { login: "software-factory[bot]", type: "Bot" };
 const ME = { login: "maya", type: "User" };
 
@@ -284,10 +288,52 @@ export function sampleFactory(
         summary: ["Adds an Export to CSV button on the invoices page."],
         answers: [
           { promise: "March exports to a file that opens in a spreadsheet", answer: "holds", seen: "directly", evidence: "Exported March and opened the file; 14 rows." },
-          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", seen: "tests", evidence: "", why: "The sandbox has no empty month to try; the unit test covers it." },
+          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", reason_kind: "tried_and_blocked", seen: "tests", evidence: "", why: "I tried an empty month, but the sandbox has no empty month to open; the unit test covers it." },
+          { promise: "The file downloads in under a second for a year of invoices", answer: "not_checked", reason_kind: "not_possible_here", why: "The sandbox has no timer for a real download, so the speed cannot be measured here." },
+          { promise: "A person with a read-only role cannot export", answer: "not_checked", reason_kind: "not_tried", why: "I did not try it." },
+          { promise: "Exporting twice in a row gives the same file", answer: "not_checked", why: "Nothing was said about why." },
         ],
         problems: [],
       },
+    },
+    // The judge said no to a change and the factory is handing it to the builder.
+    "judge/wi-0150.json": {
+      schema: "judge-progress/1", work_item: "wi-0150", commit: SHA62, attempt: 1, state: "done",
+      started_at: at(9 * MIN), updated_at: at(7 * MIN), ended_at: at(7 * MIN),
+      surfaces: [
+        {
+          name: "The billing summary page", kind: "web page", shown: ["summary-desktop.png", "summary-phone.png"], state: "refused",
+          problems: [
+            { what: "The summary panel stops 15 pixels short of the right edge, so the page looks lopsided.", where: "/billing", file: "summary-desktop.png" },
+            { what: "The page looks half built: the lower half is an empty grey block.", where: "/billing", file: "summary-phone.png" },
+          ],
+        },
+        {
+          name: "The invoice labels", kind: "web page", shown: ["labels.png"], state: "refused",
+          problems: [{ what: "The labels do not line up. Some sit left, some sit right.", where: "/billing", file: "labels.png" }],
+        },
+        { name: "The billing export", kind: "generated document", shown: ["export.csv"], state: "accepted", problems: [] },
+      ],
+    },
+    "reports/wi-0150/acceptance.json": {
+      role: "acceptance", attempt: 1, commit: SHA62, media_prefix: "", stored_at: at(7 * MIN),
+      acceptance: {
+        status: "judged", commit: SHA62, attempt: 1,
+        captures: [
+          { surface: "The billing summary page", role: "verifier", file: "summary-desktop.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
+          { surface: "The billing summary page", role: "verifier", file: "summary-phone.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
+          { surface: "The invoice labels", role: "verifier", file: "labels.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
+        ],
+      },
+    },
+    // The judge is working on another change right now.
+    "judge/wi-0151.json": {
+      schema: "judge-progress/1", work_item: "wi-0151", commit: SHA63, attempt: 1, state: "asking",
+      started_at: at(95_000), updated_at: at(20_000), ended_at: null, call: { n: 1, of: 3 },
+      surfaces: [
+        { name: "The settings page", kind: "web page", shown: ["settings-desktop.png", "settings-phone.png"], state: "waiting", problems: [] },
+        { name: "The sign-out message", kind: "web page", shown: ["signed-out.png"], state: "waiting", problems: [] },
+      ],
     },
     "reports/wi-0146/manifest.json": {
       schema: "evidence-manifest/1", media_prefix: "wi-0146",
@@ -327,6 +373,9 @@ export function sampleFactory(
         { work_item: "wi-0148", pipeline: "product_work", status: "waiting_trust", created_at: at(7 * HOUR), source_ref: "#47" },
         { work_item: "wi-0149", pipeline: "gardening", status: "queued_to_merge", created_at: at(9 * HOUR), pr: 60 },
         { work_item: "wi-0144", pipeline: "gardening", status: "queued", created_at: at(5 * HOUR) },
+        { work_item: "wi-0150", pipeline: "product_work", status: "in_review", created_at: at(3 * HOUR), source_ref: "#49", pr: 62 },
+        { work_item: "wi-0151", pipeline: "product_work", status: "in_review", created_at: at(2 * HOUR), source_ref: "#50", pr: 63 },
+        { work_item: "wi-0152", pipeline: "product_work", status: "in_review", created_at: at(4 * HOUR), source_ref: "#51", pr: 64 },
       ],
       recent: [
         { work_item: "wi-0140", status: "merged", merged_at: at(6 * HOUR), pr: 57 },
@@ -400,6 +449,17 @@ export function sampleFactory(
       }),
       workItem("wi-0149", "gardening", "Rename cartTotal to subtotal everywhere", "queued_to_merge", 9 * HOUR, {
         source: { kind: "schedule", ref: null, actor: "factory" }, pr: 60,
+      }),
+      workItem("wi-0150", "product_work", "Add a billing summary page", "in_review", 3 * HOUR, {
+        source: { kind: "issue", ref: "#49", actor: "maya" }, pr: 62,
+        waiting: { state: "retry", for: "The builder is fixing what was found. This is attempt 2 of 3.", ends_when: "The builder pushes a new version and the checks run again on it.", since: at(6 * MIN), acting: true },
+      }),
+      workItem("wi-0151", "product_work", "Let shoppers change their email on the settings page", "in_review", 2 * HOUR, {
+        source: { kind: "issue", ref: "#50", actor: "maya" }, pr: 63,
+      }),
+      workItem("wi-0152", "product_work", "Show last month's total on the dashboard", "in_review", 4 * HOUR, {
+        source: { kind: "issue", ref: "#51", actor: "devon" }, pr: 64,
+        waiting: { state: "wait_sandbox", for: "A repair to the sandbox. The sandbox could not check this change, and that is not the change's fault.", ends_when: "The repair is merged. The change is then checked again by itself.", since: at(50 * MIN) },
       }),
       workItem("wi-0144", "gardening", "Remove unused helpers in the cart module", "queued", 5 * HOUR, {
         source: { kind: "schedule", ref: null, actor: "factory" },
@@ -525,6 +585,9 @@ export function sampleFactory(
     pull(59, "Export invoices to CSV", 3 * HOUR, "factory/wi-0146", false, ["factory:product-work", "factory:cleared"], SHA59),
     pull(60, "Rename cartTotal to subtotal everywhere", 8 * HOUR, "factory/wi-0149", false, ["factory:gardening", "factory:cleared"]),
     pull(61, "Practice: round money only through formatMoney()", 20 * HOUR, "factory/practice-money", false, ["factory:definition"]),
+    pull(62, "Add a billing summary page", 3 * HOUR, "factory/wi-0150", true, ["factory:product-work"], SHA62),
+    pull(63, "Let shoppers change their email on the settings page", 2 * HOUR, "factory/wi-0151", true, ["factory:product-work"], SHA63),
+    pull(64, "Show last month's total on the dashboard", 4 * HOUR, "factory/wi-0152", true, ["factory:product-work"], SHA64),
   ];
   const issue = (number: number, title: string, ageMs: number, login: string, association: string, names: string[] = []) => ({
     number, title, html_url: `https://github.com/${DEMO_REPO}/issues/${number}`, created_at: at(ageMs), user: { login }, labels: labels(...names), author_association: association,
@@ -637,10 +700,13 @@ export function demoLiveCheck(now: number): unknown {
   };
 }
 
-function checkRuns(): unknown {
+function checkRuns(sha = SHA): unknown {
+  // The judge's own job: running for the change it is judging.
+  const judging = sha === SHA63 ? [{ id: 5, name: "gates / acceptance", status: "in_progress", conclusion: null, output: { title: null } }] : [];
   return {
-    total_count: 4,
+    total_count: 4 + judging.length,
     check_runs: [
+      ...judging,
       { id: 1, name: "factory/static", status: "completed", conclusion: "success", output: { title: "Types, lint and 12 guardrails pass" } },
       { id: 2, name: "factory/verification", status: "completed", conclusion: "success", output: { title: "Driven in the sandbox; recording attached" } },
       { id: 3, name: "factory/policy", status: "completed", conclusion: "success", output: { title: "No protected files touched" } },
@@ -714,7 +780,8 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       if (pullMatch[2] === "/comments") return json([]);
       return json(pullDetail(t, n, base));
     }
-    if (/^commits\/[^/]+\/check-runs$/.test(rest)) return json(checkRuns());
+    const checkRunsOf = /^commits\/([^/]+)\/check-runs$/.exec(rest);
+    if (checkRunsOf !== null) return json(checkRuns(checkRunsOf[1]));
     if (rest === `check-runs/${DEMO_LIVE_CHECK}`) return json(demoLiveCheck(t));
     if (rest === "actions/workflows") return json(workflows());
     if (rest === "actions/runs") return json(workflowRuns(t));

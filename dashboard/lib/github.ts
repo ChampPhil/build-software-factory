@@ -762,6 +762,7 @@ export interface CheckRunSummary {
   /** "success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", or null while running. */
   readonly conclusion: string | null;
   readonly html_url?: string;
+  readonly started_at?: string | null;
   readonly output?: { readonly title?: string | null; readonly summary?: string | null };
 }
 

@@ -15,6 +15,30 @@
 export type Seen = "directly" | "tests";
 
 /**
+ * Why a promise was not checked.
+ *
+ * tried_and_blocked: it tried, and something outside its control stopped it.
+ * not_possible_here: the sandbox or its tools truly cannot do it.
+ * not_tried: it did not try.
+ * A stored report from before this field has none; it reads as "unknown".
+ */
+export type NotCheckedKind = "tried_and_blocked" | "not_possible_here" | "not_tried";
+
+/** The kind a not-checked answer carries: a missing one reads as "unknown". */
+export const reasonKindOf = (a: { readonly reason_kind?: NotCheckedKind | undefined }): NotCheckedKind | "unknown" => a.reason_kind ?? "unknown";
+
+/** Whether a not-checked answer is one the builder chose to skip (or one that says nothing about why). */
+export const isUntried = (a: { readonly reason_kind?: NotCheckedKind | undefined }): boolean => reasonKindOf(a) === "not_tried" || reasonKindOf(a) === "unknown";
+
+/** The words a person reads for each kind. */
+export const REASON_LABEL = {
+  tried_and_blocked: "Tried, but blocked",
+  not_possible_here: "Can't be checked here",
+  not_tried: "Not tried",
+  unknown: "No reason given",
+} as const;
+
+/**
  * The answer to one promise. The report schema enforces the shapes.
  *
  * Every promise can be answered holds, broken or not_checked. Two more answers
@@ -32,7 +56,7 @@ export type PromiseAnswer =
       readonly files?: readonly string[];
     }
   | { readonly promise: string; readonly answer: "broken"; readonly why: string; readonly files?: readonly string[] }
-  | { readonly promise: string; readonly answer: "not_checked"; readonly why: string }
+  | { readonly promise: string; readonly answer: "not_checked"; readonly why: string; readonly reason_kind?: NotCheckedKind }
   | { readonly promise: string; readonly answer: "not_affected"; readonly why: string }
   | { readonly promise: string; readonly answer: "could_not_do"; readonly why: string; readonly missing: string };
 
@@ -90,7 +114,12 @@ const RANK = { broken: 0, not_checked: 1, could_not_do: 2, not_affected: 3, hold
  * not-checked one beats a holding one, whoever gave it. Nobody's word outranks another's by role.
  */
 function worstOf(answers: readonly PromiseAnswer[]): PromiseAnswer | undefined {
-  return [...answers].sort((a, b) => RANK[a.answer] - RANK[b.answer])[0];
+  return [...answers].sort((a, b) => RANK[a.answer] - RANK[b.answer] || triedRank(a) - triedRank(b))[0];
+}
+
+/** Among several "not checked" answers to one promise, the one whose writer tried counts: someone did try. */
+function triedRank(a: PromiseAnswer): number {
+  return a.answer === "not_checked" && !isUntried(a) ? 0 : 1;
 }
 
 /**
@@ -100,7 +129,8 @@ function worstOf(answers: readonly PromiseAnswer[]): PromiseAnswer | undefined {
  * the answers' own promises stand in, and an empty list is never a pass.
  *
  * Pass: every promise holds with evidence that is not weak, and no problem
- * blocks. Fail: a promise is broken, weak proof is the only proof offered, or
+ * blocks. Fail: a promise is broken, a promise was left unchecked without
+ * trying, weak proof is the only proof offered, or
  * a blocking problem can be fixed on another try. Otherwise could_not_verify,
  * with what only a person can give. A problem that does not block is only shown.
  */
@@ -130,6 +160,15 @@ export function decide(o: {
       return;
     }
     if (a.answer === "not_checked") {
+      // A promise skipped without trying is not a limit, it is work left undone: it goes back to be tried.
+      if (isUntried(a) && !isAnyGuardrailCheck(p)) {
+        failed.push({
+          what: p,
+          why: `You left this unchecked without trying: ${p}. Try it, or say what stopped you.`,
+          expected: "it is tried in the running app, or the answer says what was tried and what stopped it",
+        });
+        return;
+      }
       needs.push(`"${p}": ${said(a.why) ? a.why : "it was not checked and nobody said what was missing"}`);
       return;
     }
@@ -338,7 +377,7 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
     for (const a of r.report?.answers ?? []) {
       const key = norm(a.promise);
       const had = byPromise.get(key);
-      if (had === undefined || RANK[a.answer] < RANK[had.answer.answer]) byPromise.set(key, { role: r.role, answer: a });
+      if (had === undefined || RANK[a.answer] < RANK[had.answer.answer] || (RANK[a.answer] === RANK[had.answer.answer] && triedRank(a) < triedRank(had.answer))) byPromise.set(key, { role: r.role, answer: a });
     }
   }
   const answered = [...byPromise.values()].map((x) => x.answer);
@@ -384,8 +423,10 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
           into.push(`- [ ] ${name} — **Not checked:** answered "could not do", which only a guardrail check may say`);
         }
       } else {
-        notChecked.push(`${one(a.promise)} — ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
-        into.push(`- [ ] ${name} — **Not checked:** ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
+        const label = REASON_LABEL[reasonKindOf(a)];
+        const why = said(a.why) ? one(a.why) : "nothing was said about why";
+        notChecked.push(`${one(a.promise)} — ${label}: ${why}`);
+        into.push(`- [ ] ${name} — **Not checked. ${label}:** ${why}`);
       }
     }
     for (const p of r.report?.problems ?? []) {
@@ -410,6 +451,18 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
     guardrailCount: guardTotal === 0 ? null : guardrailLine({ holds: guardHolds, broken: guardBroken, notAffected: guardNotAffected, couldNot: guardCouldNot, notChecked: guardTotal - guardHolds - guardBroken - guardNotAffected - guardCouldNot }),
     guardrailDetails,
   };
+}
+
+/**
+ * The reason a not-checked line gives, in words ("Tried, but blocked", "Can't be checked here", "Not tried",
+ * "No reason given"), or null when the line is not a not-checked promise. A line written before reasons existed
+ * ("**Not checked:** ...") reads as "No reason given".
+ */
+export function promiseLineReason(line: string): { readonly kind: NotCheckedKind | "unknown"; readonly label: string } | null {
+  const m = /\*\*Not checked(?:\. (Tried, but blocked|Can't be checked here|Not tried|No reason given))?:\*\*(?! answered)/.exec(line);
+  if (m === null) return null;
+  const kind = (Object.keys(REASON_LABEL) as (keyof typeof REASON_LABEL)[]).find((k) => REASON_LABEL[k] === m[1]) ?? "unknown";
+  return { kind, label: REASON_LABEL[kind] };
 }
 
 /**

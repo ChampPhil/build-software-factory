@@ -107,7 +107,7 @@ export function missingCaptures(touched: readonly SurfaceRef[], artifacts: reado
     const run = `bsf evidence add --role ${role} --surface "${s.name}" --kind <screenshot|capture|log|query_result|report> --file <the capture> --observed holds|does_not_hold --line "what you saw"`;
     if (have.length > 0) {
       out.push(
-        `the change touches the ${kindWords(s.kind)} "${s.name}", and every capture of it is recorded as not viewed, so nobody has looked at it. Look at one, then record what you saw as holds or does_not_hold (${run})`,
+        `the change touches the ${kindWords(s.kind)} "${s.name}", and every capture of it is recorded as not viewed, so nobody has looked at it. Look at one (for a picture, run bsf look on it, open the copy and read its code; for a recording, bsf sheet), then record what you saw as holds or does_not_hold (${run} [--seen CODE])`,
       );
     } else {
       out.push(
@@ -362,7 +362,13 @@ export type Judged =
  * why in the factory's own words: that is the factory's fault, never a
  * verdict on the change, and never a pass.
  */
-export async function askJudge(complete: Complete, request: { readonly system: string; readonly user: string; readonly images: readonly ImageInput[] }, ask: Ask): Promise<Judged> {
+export async function askJudge(
+  complete: Complete,
+  request: { readonly system: string; readonly user: string; readonly images: readonly ImageInput[] },
+  ask: Ask,
+  /** Told before each call: which one this is, out of how many are allowed. Only for showing progress. */
+  onCall: (n: number, of: number) => Promise<void> | void = () => undefined,
+): Promise<Judged> {
   let tokensIn = 0;
   let tokensOut = 0;
   let reason = "the model gave no answer";
@@ -370,6 +376,7 @@ export async function askJudge(complete: Complete, request: { readonly system: s
   const options: CompleteOptions = { images: request.images, maxTokens: 4000 };
   const calls = 1 + JUDGE_RETRIES;
   for (let n = 1; n <= calls; n++) {
+    await onCall(n, calls);
     const done = await complete(request.system, request.user + feedback, options);
     if (done === null || done.error !== undefined) {
       reason = done?.error ?? "the model could not be reached";
@@ -556,6 +563,37 @@ export function acceptanceSection(stored: StoredAcceptance | null | undefined): 
     items,
   };
 }
+
+/* ---------------------------------------------------------- who said no */
+
+/** Which role said no to a change: the verifier (it ran the app), the acceptance judge (it looked at what was made), both, or neither. */
+export type WhoSaidNo = "verifier" | "judge" | "both" | "neither";
+
+/**
+ * Who said no, from what each said. The judge said no when it answered and
+ * something it was shown was not accepted, or an earlier problem is still there.
+ * The verifier said no when it gave findings of its own.
+ *
+ * Every place a person reads who rejected a change (the gate's summary, the
+ * comment on the pull request, the page) names the role from this one answer,
+ * so a no from the judge is never put down to the verifier.
+ *
+ * @param verifierFindings - how many findings the verifier itself gave
+ * @param acceptance - what the judge stored for this commit, if it ran
+ */
+export function whoSaidNo(verifierFindings: number, acceptance: StoredAcceptance | null | undefined): WhoSaidNo {
+  const judge = acceptance !== null && acceptance !== undefined && acceptance.status === "judged" && acceptance.result !== undefined && (acceptance.result.surfaces.some((s) => !s.accept) || (acceptance.result.earlier ?? []).some((e) => e.status === "still_there"));
+  const verifier = verifierFindings > 0;
+  return judge && verifier ? "both" : judge ? "judge" : verifier ? "verifier" : "neither";
+}
+
+/** The role or roles that said no, as the start of a sentence a person reads: "The acceptance judge", "The verifier and the acceptance judge". */
+export function whoWords(who: WhoSaidNo): string {
+  return who === "judge" ? "The acceptance judge" : who === "both" ? "The verifier and the acceptance judge" : "The verifier";
+}
+
+/** What the acceptance judge is, in one plain line: for a person who has not met the word. */
+export const JUDGE_MEANS = "The acceptance judge looks at what the change made, as the person who asked would, and says if they would accept it as finished.";
 
 /* ----------------------------------------------------- the second reader */
 

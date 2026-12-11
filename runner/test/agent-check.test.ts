@@ -418,7 +418,7 @@ describe("bsf check and the answers for guardrail checks", () => {
   const okCheck = { promise: check, answer: "holds", seen: "directly", evidence: "signed up" };
 
   it("refuses not_checked on a guardrail check, and says what to answer instead", async () => {
-    const what = await verifierSays([{ promise: check, answer: "not_checked", why: "did not get to it" }, okFresh]);
+    const what = await verifierSays([{ promise: check, answer: "not_checked", reason_kind: "tried_and_blocked", why: "did not get to it" }, okFresh]);
     expect(what).toContain('answered "not_checked", which is not an answer for a guardrail check');
     expect(what).toContain("not_affected");
   });
@@ -439,7 +439,13 @@ describe("bsf check and the answers for guardrail checks", () => {
     const base = [okCheck, okFresh];
     const what = await verifierSays([...base, own({ answer: "not_affected", why: "w" })], { promises: ["It works", "It is fast", check, fresh] });
     expect(what).toContain('"It is fast" is answered "not_affected", which only a guardrail check may be');
-    expect(await verifierSays([...base, own({ answer: "not_checked", why: "w" })], { promises: ["It works", "It is fast", check, fresh] })).toBe("");
+    expect(await verifierSays([...base, own({ answer: "not_checked", reason_kind: "tried_and_blocked", why: "w" })], { promises: ["It works", "It is fast", check, fresh] })).toBe("");
+  });
+
+  it("refuses a not_checked answer with no reason_kind when a role writes it, and says what to add", async () => {
+    const what = await verifierSays([okCheck, okFresh, { promise: "It is fast", answer: "not_checked", why: "w" }], { promises: ["It works", "It is fast", check, fresh] });
+    expect(what).toContain("no reason_kind");
+    expect(what).toContain("not_tried");
   });
 
   it("refuses could_not_do with no sandbox report, and takes it when the report names the same missing thing", async () => {

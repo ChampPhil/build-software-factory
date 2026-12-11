@@ -339,6 +339,18 @@ describe("finishRun", () => {
     expect(files.has(gateFailuresPath(WI))).toBe(false);
   });
 
+  it("still hands the builder what the verifier or judge rejected, even with a sandbox report open", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
+    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
+    files.set(`reports/${WI}/verifier.json`, JSON.stringify({ commit: "abc1234", role: "verifier", report: { problems: [{ what: "the panel stops short of the edge", blocks: true, next: "retry", observed: "15px short" }] } }));
+    const { gh, dispatched } = fakeGh([[
+      { name: "factory/gate-static", status: "completed", conclusion: "success" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]]);
+    expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("retry");
+    expect(dispatched).toHaveLength(1);
+  });
+
   it("still retries a change whose own static gate failed, even with a sandbox report open", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
     files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));

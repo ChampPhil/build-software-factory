@@ -8,6 +8,7 @@ import {
   type EvidenceArtifact,
 } from "../src/lib/evidence-manifest.js";
 import { addToManifestFile } from "../src/commands/evidence-command.js";
+import { recordLooks, sha256File } from "../src/lib/look.js";
 import { briefProblems, type BriefFacts } from "../src/commands/brief.js";
 import { renderBlock, type PrReport, type StoredReport } from "../src/commands/pr-report.js";
 
@@ -103,7 +104,9 @@ describe("bsf evidence add", () => {
 
   it("appends to evidence/manifest.json, one command per artifact", () => {
     const d = dir();
-    expect(addToManifestFile(d, { ...base, check: "fits a phone", viewport: "390x844" }).ok).toBe(true);
+    // A picture counts as looked at only with the code `bsf look` stamped for this exact file.
+    recordLooks(d, [sha256File(join(d, "home.png"))], "ACDE", "2026-12-11T00:00:00Z");
+    expect(addToManifestFile(d, { ...base, check: "fits a phone", viewport: "390x844", seen: "ACDE" }).ok).toBe(true);
     writeFileSync(join(d, "list.log"), "x");
     const r = addToManifestFile(d, { ...base, kind: "log", file: "list.log", id: "list", observed: "not_viewed", line: "Raw output, not read." });
     expect(r.ok).toBe(true);

@@ -141,6 +141,19 @@
         "ref": { "type": ["string", "null"], "description": "Where to act: a dashboard path or an issue/PR reference." }
       }
     },
+    "waiting": {
+      "type": "object",
+      "description": "Why this request is parked or being worked on, written when the factory decides: what it is waiting for, what ends the wait, and since when. The pull request page shows it, so a change never sits with no reason. Removed when a run takes the item again.",
+      "additionalProperties": false,
+      "required": ["state", "for", "ends_when", "since"],
+      "properties": {
+        "state": { "type": "string", "description": "The decision that parked it." },
+        "for": { "type": "string", "description": "Plain words: what it is waiting for." },
+        "ends_when": { "type": "string", "description": "Plain words: what ends the wait." },
+        "since": { "type": "string", "format": "date-time" },
+        "acting": { "const": true, "description": "The factory is doing the next thing itself (a builder attempt); nobody else is waited on." }
+      }
+    },
     "build_anyway": {
       "type": "boolean",
       "description": "A person said to build although the base branch already fails its checks (/build-anyway). The result is marked as built on a failing base."
