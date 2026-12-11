@@ -26696,7 +26696,7 @@ async function trialSandbox(opts) {
             exit: r.status,
             seconds: 0,
             tail: tailOf(`${r.text}
-${r.ok ? `${svc.name} did not open port ${svc.port}` : ""}${r.note === null ? "" : `
+${svc.name} did not open port ${svc.port}${r.note === null ? "" : `
 ${r.note}`}`)
           });
         }

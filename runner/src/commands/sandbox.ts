@@ -1031,7 +1031,7 @@ export async function trialSandbox(opts: {
         all = false;
         if (record) {
           steps.push({ step: "install", command: `docker run ${svc.image}`, ok: false, exit: r.status, seconds: 0,
-            tail: tailOf(`${r.text}\n${r.ok ? `${svc.name} did not open port ${svc.port}` : ""}${r.note === null ? "" : `\n${r.note}`}`) });
+            tail: tailOf(`${r.text}\n${svc.name} did not open port ${svc.port}${r.note === null ? "" : `\n${r.note}`}`) });
         }
       }
     }
