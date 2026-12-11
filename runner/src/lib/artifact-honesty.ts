@@ -101,12 +101,19 @@ export interface Pixels {
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+interface Decoded {
+  readonly width: number;
+  readonly height: number;
+  readonly channels: number;
+  readonly rows: readonly Buffer[];
+}
+
 /**
- * How uniform a PNG is, by decoding it here. Handles 8-bit, non-interlaced
+ * A PNG's pixels, by decoding it here. Handles 8-bit, non-interlaced
  * images (what browsers and screenshot tools write); null for anything else,
  * which is then not judged rather than guessed at.
  */
-export function pngUniformity(buf: Buffer): Pixels | null {
+function decodePng(buf: Buffer): Decoded | null {
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) return null;
   let width = 0;
   let height = 0;
@@ -162,6 +169,14 @@ export function pngUniformity(buf: Buffer): Pixels | null {
     rows.push(cur);
     prev = cur;
   }
+  return { width, height, channels, rows };
+}
+
+/** How uniform a PNG is: the share of its pixels that are one colour. */
+export function pngUniformity(buf: Buffer): Pixels | null {
+  const png = decodePng(buf);
+  if (png === null) return null;
+  const { width, height, channels, rows } = png;
   const seen = new Map<string, number>();
   for (const row of rows) {
     for (let x = 0; x < width; x++) {
@@ -175,6 +190,56 @@ export function pngUniformity(buf: Buffer): Pixels | null {
   return { count, dominantFraction: top / count };
 }
 
+/** A picture whose bottom is this much empty space is mostly not a picture of the thing. */
+export const EMPTY_TAIL_LIMIT = 0.35;
+/** Smaller pictures (an icon, a cropped element) are not judged: their empty space is their size. */
+export const EMPTY_TAIL_MIN_HEIGHT = 300;
+
+export interface Tail {
+  readonly height: number;
+  /** The share of the picture's height, from the bottom up, where every row is the same single colour. */
+  readonly emptyFraction: number;
+}
+
+/** How much of the bottom of a PNG is one flat colour, edge to edge. */
+export function pngEmptyTail(buf: Buffer): Tail | null {
+  const png = decodePng(buf);
+  if (png === null) return null;
+  const { width, height, channels, rows } = png;
+  const last = rows[height - 1]!;
+  const colour = last.toString("latin1", 0, channels);
+  let tail = 0;
+  for (let y = height - 1; y >= 0; y--) {
+    const row = rows[y]!;
+    let flat = true;
+    for (let x = 0; x < width && flat; x++) flat = row.toString("latin1", x * channels, (x + 1) * channels) === colour;
+    if (!flat) break;
+    tail++;
+  }
+  return { height, emptyFraction: tail / height };
+}
+
+/** The plain-words problem when the bottom of a screenshot is empty, or null. */
+export function emptyTailProblem(file: string, t: Tail): string | null {
+  if (t.height < EMPTY_TAIL_MIN_HEIGHT || t.emptyFraction < EMPTY_TAIL_LIMIT) return null;
+  const pct = Math.round(t.emptyFraction * 100);
+  return (
+    `${file}: the bottom ${pct}% of the screenshot is empty space. ` +
+    "If the page is meant to fill the screen, that is a fault in the change: fix it, then take the picture again. " +
+    "If the page really ends there, take it again in a window that fits the page."
+  );
+}
+
+/** Words that name the program's insides, not what a person sees: `mobile_390_waitlist`, `order_items_v2`. */
+const INSIDE_NAME = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
+
+/** The plain-words problem when a caption names an internal identifier, or null. */
+export function captionProblem(line: string): string | null {
+  const m = INSIDE_NAME.exec(line);
+  if (m === null) return null;
+  return `the line says "${m[0]}", which is a name from inside the program, not something a person sees. Say what the picture shows in everyday words.`;
+}
+
 /** The plain-words problem, or null when the image shows something. */
 export function blankProblem(file: string, p: Pixels): string | null {
   if (p.dominantFraction <= BLANK_FRACTION_LIMIT) return null;
@@ -183,11 +248,15 @@ export function blankProblem(file: string, p: Pixels): string | null {
     : `${file}: the screenshot is blank (${(p.dominantFraction * 100).toFixed(1)}% one colour); check the page rendered before capturing it`;
 }
 
-/** Judge a screenshot file. Null when fine or when its format is not one this reads. */
+/** Judge a screenshot file: blank, or mostly empty at the bottom. Null when fine or when its format is not one this reads. */
 export function screenshotProblem(file: string, absPath: string): string | null {
   try {
-    const px = pngUniformity(readFileSync(absPath));
-    return px === null ? null : blankProblem(file, px);
+    const bytes = readFileSync(absPath);
+    const px = pngUniformity(bytes);
+    const blank = px === null ? null : blankProblem(file, px);
+    if (blank !== null) return blank;
+    const tail = pngEmptyTail(bytes);
+    return tail === null ? null : emptyTailProblem(file, tail);
   } catch {
     return null;
   }

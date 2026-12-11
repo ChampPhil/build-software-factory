@@ -288,6 +288,21 @@ try {
       await page.waitForURL((u) => u.pathname === to, { timeout: 5000 }).catch(() => {});
       check(new URL(page.url()).pathname === to, `the old ${from} moves to ${to}`);
     }
+    {
+      // Proof cards are one per row, as wide as the text, and a promise nobody could check is amber, not the red of a failure.
+      await page.goto(`${base}/request/?id=wi-0146&tab=pr`);
+      await page.locator(".proof-thumb").first().waitFor({ timeout: 30000 });
+      const cards = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb")].map((c) => c.getBoundingClientRect().width / c.closest(".evidence").getBoundingClientRect().width));
+      check(cards.length >= 3 && cards.every((w) => w > 0.97), "proof cards are as wide as the text above them");
+      const tall = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.image")].every((c) => c.getBoundingClientRect().height >= 250));
+      check(tall, "and a picture card is tall enough to see");
+      const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
+      const stop = await colour("--stop");
+      const mark = await page.evaluate(() => { const c = document.querySelector('.pr-rows li[data-kind="unchecked"] circle'); return c === null ? null : getComputedStyle(c).fill; });
+      check(mark !== null && mark !== stop, "a promise nobody could check is not drawn in the red of a failure");
+      const heading = await page.evaluate(() => { const h = document.querySelector(".pr-promised h3.unchecked-h"); return h === null ? null : getComputedStyle(h).color; });
+      check(heading !== null && heading !== stop, "and its Not checked heading is not red either");
+    }
     await page.goto(`${base}/?demo`).catch(() => {});
     check(![...seen.hosts.keys()].some((h) => h.includes("api.github.com")), "the demo makes no request to GitHub");
     check(seen.pageErrors.length === 0 && seen.consoleErrors.length === 0, `demo: no browser errors ${[...seen.pageErrors, ...seen.consoleErrors].join(" | ")}`);
@@ -630,9 +645,10 @@ try {
     check(/A second look/.test(await page.locator("main").innerText()) && /the heading moved/.test(await page.locator(".pr-second").innerText()), "a doubt from the second reader is shown, as on the pull request");
     check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
     check((await page.getByText("Technical breakdown").count()) === 1 && (await page.getByText("Conceptual breakdown").count()) === 1, "and the two longer write-ups are there, folded");
-    check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as small previews, not full-width players");
-    const widths = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width));
-    check(widths.every((w) => w <= 290), `a recording preview stays small ${JSON.stringify(widths)}`);
+    check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
+    check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");
+    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".evidence").getBoundingClientRect().width));
+    check(ratios.every((r) => r > 0.97), `a recording preview is as wide as the text ${JSON.stringify(ratios)}`);
     // One viewer opens at a time: click a preview, read the video it plays, close it with Escape.
     const vids = [];
     const count = await page.locator(".proof-thumb.video").count();

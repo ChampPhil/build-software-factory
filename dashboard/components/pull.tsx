@@ -12,19 +12,24 @@ import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
-import { promiseOverview, reportSummary } from "@bsf/shared";
-import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
+import { promiseLineKind, promiseOverview, reportSummary, type PromiseLineKind } from "@bsf/shared";
+import { Check, Cross, Loading, Out, Pending, Problem, Spin, Unchecked, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
 const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
 
 /** One checklist line of the promise overview, split into what a reader sees first and what folds away. */
-function promiseRow(line: string): { readonly done: boolean; readonly title: string; readonly more: string } {
+function promiseRow(line: string): { readonly kind: PromiseLineKind; readonly title: string; readonly more: string } {
   const m = /^- \[( |x)\] ([\s\S]*)$/.exec(line);
-  const done = m?.[1] === "x";
+  const kind = promiseLineKind(line);
   const text = (m?.[2] ?? line).replace(/\*\*/g, "");
   const at = text.indexOf(" — ");
-  return at < 0 ? { done, title: text, more: "" } : { done, title: text.slice(0, at), more: text.slice(at + 3) };
+  return at < 0 ? { kind, title: text, more: "" } : { kind, title: text.slice(0, at), more: text.slice(at + 3) };
+}
+
+/** Held is green, failed is red, not checked is amber: a promise nobody could check has not failed. */
+function Mark({ kind }: { readonly kind: PromiseLineKind }) {
+  return kind === "held" ? <Check /> : kind === "failed" ? <Cross /> : kind === "unchecked" ? <Unchecked /> : <Pending />;
 }
 
 /** The promises, one short line each; the evidence for a promise folds under that line. */
@@ -34,13 +39,13 @@ function PromiseRows({ lines }: { readonly lines: readonly string[] }) {
       {lines.map((l, i) => {
         const r = promiseRow(l);
         return (
-          <li key={i} className={r.done ? "ok" : "open"}>
-            <span className="mark">{r.done ? <Check /> : <Cross />}</span>
+          <li key={i} className={r.kind === "held" ? "ok" : "open"} data-kind={r.kind}>
+            <span className="mark"><Mark kind={r.kind} /></span>
             <div>
               <span className="row-title">{r.title}</span>
               {r.more !== "" && (
                 <details className="row-more">
-                  <summary>{r.done ? "How it was checked" : "Why"}</summary>
+                  <summary>{r.kind === "held" ? "How it was checked" : "Why"}</summary>
                   <p>{r.more}</p>
                 </details>
               )}
@@ -129,13 +134,13 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         <section className="pr-promised" aria-label="What was promised">
           {promised.failed.length > 0 && (
             <>
-              <h3>Failed ({promised.failed.length})</h3>
+              <h3 className="failed">Failed ({promised.failed.length})</h3>
               <Prose text={promised.failed.map((l) => `- ${l}`).join("\n")} breaks={false} />
             </>
           )}
           {promised.notChecked.length > 0 && (
             <>
-              <h3>Not checked ({promised.notChecked.length})</h3>
+              <h3 className="unchecked-h">Not checked ({promised.notChecked.length})</h3>
               <Prose text={promised.notChecked.map((l) => `- ${l}`).join("\n")} breaks={false} />
             </>
           )}

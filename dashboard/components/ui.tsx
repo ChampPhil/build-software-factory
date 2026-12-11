@@ -38,6 +38,17 @@ export function Cross() {
   );
 }
 
+/** Nobody could check this. Amber with a question mark: not the red of a failure. */
+export function Unchecked() {
+  return (
+    <svg className="ic" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="8" fill="var(--care)" />
+      <path d="M6.1 6.2c0-1 .8-1.7 1.9-1.7s1.9.7 1.9 1.6c0 1.5-1.9 1.4-1.9 3" stroke="var(--sheet)" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <circle cx="8" cy="11.6" r=".95" fill="var(--sheet)" />
+    </svg>
+  );
+}
+
 export function Pending() {
   return (
     <svg className="ic" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">

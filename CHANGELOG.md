@@ -6,7 +6,12 @@ sees in their upgrade pull request.
 
 ## v1.0.0
 
-- The numbering starts again at 1.0.0 so the public version is easy to understand. The code is exactly what was released as 2.0.13: nothing about how the factory works changed. The earlier 1.x and 2.x entries below are its history, and they belong to the numbering that came before. A repository on an earlier 2.x release does not see 1.0.0 as an update, because the number is lower. Install it once by hand (re-run the setup skill's update step), and from then on upgrades arrive as usual.
+- The numbering starts again at 1.0.0 so the public version is easy to understand. The code began as exactly what was released as 2.0.13; the changes listed below came after it. The earlier 1.x and 2.x entries below are its history, and they belong to the numbering that came before. A repository on an earlier 2.x release does not see 1.0.0 as an update, because the number is lower. Install it once by hand (re-run the setup skill's update step), and from then on upgrades arrive as usual.
+
+- A promise nobody could check is no longer drawn like one that failed. On the pull request tab it is amber with a question mark, and its heading is amber; a failed promise stays red. One function now writes each promise line and says what it means, so the dashboard and the pull request agree.
+- On the pull request tab the proof cards are one per row, as wide as the text and taller, with a line saying they open. They had been small, in a wrapping row. The demo now has proof (a phone picture, a recording, a document, a promise nobody could check), and the browser test fails if the cards shrink again or Not checked turns red.
+- A recording of a page smaller than the video frame (a phone-size window on a desktop-size video) used to be stored with a big grey area beside the page. The grey is now cut off before the recording is stored, whatever window size the role chose.
+- `bsf evidence add` now refuses, while the role can still fix it: a caption that uses a name from inside the program (`mobile_390_waitlist`), a blank screenshot, and a screenshot whose bottom third or more is empty space. The message says what to do: fix the page if it should fill the screen, or take the picture again in a window that fits it. A reviewer used to be the first to notice these.
 
 ## v2.0.13
 
