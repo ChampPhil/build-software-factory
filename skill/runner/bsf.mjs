@@ -18364,10 +18364,10 @@ function quoteForCmd(arg, doubleEscape) {
 function resolveOnPath(cmd, env, exists = existsSync4) {
   const exts = (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e !== "");
   const { delimiter: delimiter2 } = win32;
-  const extname11 = (p) => win32.extname(p);
+  const extname12 = (p) => win32.extname(p);
   const isAbsolute7 = (p) => win32.isAbsolute(p);
   const join84 = (...p) => win32.join(...p);
-  const withExt = extname11(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
+  const withExt = extname12(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute7(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);
   }
@@ -31666,7 +31666,7 @@ function detectFrozen(file, durationSeconds) {
   return parseFreezedetect(`${r.stdout ?? ""}
 ${r.stderr ?? ""}`, durationSeconds);
 }
-function pngUniformity(buf) {
+function decodePng(buf) {
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) return null;
   let width = 0;
   let height = 0;
@@ -31722,6 +31722,12 @@ function pngUniformity(buf) {
     rows.push(cur);
     prev = cur;
   }
+  return { width, height, channels, rows };
+}
+function pngUniformity(buf) {
+  const png = decodePng(buf);
+  if (png === null) return null;
+  const { width, height, channels, rows } = png;
   const seen = /* @__PURE__ */ new Map();
   for (const row of rows) {
     for (let x = 0; x < width; x++) {
@@ -31734,19 +31740,49 @@ function pngUniformity(buf) {
   for (const n of seen.values()) top = Math.max(top, n);
   return { count: count2, dominantFraction: top / count2 };
 }
+function pngEmptyTail(buf) {
+  const png = decodePng(buf);
+  if (png === null) return null;
+  const { width, height, channels, rows } = png;
+  const last = rows[height - 1];
+  const colour = last.toString("latin1", 0, channels);
+  let tail2 = 0;
+  for (let y = height - 1; y >= 0; y--) {
+    const row = rows[y];
+    let flat = true;
+    for (let x = 0; x < width && flat; x++) flat = row.toString("latin1", x * channels, (x + 1) * channels) === colour;
+    if (!flat) break;
+    tail2++;
+  }
+  return { height, emptyFraction: tail2 / height };
+}
+function emptyTailProblem(file, t) {
+  if (t.height < EMPTY_TAIL_MIN_HEIGHT || t.emptyFraction < EMPTY_TAIL_LIMIT) return null;
+  const pct = Math.round(t.emptyFraction * 100);
+  return `${file}: the bottom ${pct}% of the screenshot is empty space. If the page is meant to fill the screen, that is a fault in the change: fix it, then take the picture again. If the page really ends there, take it again in a window that fits the page.`;
+}
+function captionProblem(line) {
+  const m = INSIDE_NAME.exec(line);
+  if (m === null) return null;
+  return `the line says "${m[0]}", which is a name from inside the program, not something a person sees. Say what the picture shows in everyday words.`;
+}
 function blankProblem(file, p) {
   if (p.dominantFraction <= BLANK_FRACTION_LIMIT) return null;
   return p.dominantFraction >= 1 ? `${file}: the screenshot is a single colour, so it shows nothing; check the page rendered before capturing it` : `${file}: the screenshot is blank (${(p.dominantFraction * 100).toFixed(1)}% one colour); check the page rendered before capturing it`;
 }
 function screenshotProblem(file, absPath) {
   try {
-    const px = pngUniformity(readFileSync22(absPath));
-    return px === null ? null : blankProblem(file, px);
+    const bytes = readFileSync22(absPath);
+    const px = pngUniformity(bytes);
+    const blank = px === null ? null : blankProblem(file, px);
+    if (blank !== null) return blank;
+    const tail2 = pngEmptyTail(bytes);
+    return tail2 === null ? null : emptyTailProblem(file, tail2);
   } catch {
     return null;
   }
 }
-var FROZEN_FRACTION_LIMIT, FROZEN_STRETCH_LIMIT_SECONDS, FREEZE_MIN_SECONDS, BLANK_FRACTION_LIMIT, PNG_SIG;
+var FROZEN_FRACTION_LIMIT, FROZEN_STRETCH_LIMIT_SECONDS, FREEZE_MIN_SECONDS, BLANK_FRACTION_LIMIT, PNG_SIG, EMPTY_TAIL_LIMIT, EMPTY_TAIL_MIN_HEIGHT, INSIDE_NAME;
 var init_artifact_honesty = __esm({
   "src/lib/artifact-honesty.ts"() {
     "use strict";
@@ -31755,6 +31791,9 @@ var init_artifact_honesty = __esm({
     FREEZE_MIN_SECONDS = 2;
     BLANK_FRACTION_LIMIT = 0.99;
     PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    EMPTY_TAIL_LIMIT = 0.35;
+    EMPTY_TAIL_MIN_HEIGHT = 300;
+    INSIDE_NAME = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
   }
 });
 
@@ -31765,6 +31804,10 @@ import { basename as basename3, dirname as dirname5, extname as extname5, join a
 function run4(cmd, args) {
   const r = spawnSync8(cmd, [...args], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 3e5 });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+function runBytes(cmd, args) {
+  const r = spawnSync8(cmd, [...args], { maxBuffer: 256 * 1024 * 1024, timeout: 12e4 });
+  return r.status === 0 && Buffer.isBuffer(r.stdout) ? r.stdout : null;
 }
 function hasTool(cmd) {
   return run4(cmd, ["-version"]).status === 0;
@@ -31804,7 +31847,39 @@ function findRecordings(dir) {
   }
   return out.sort();
 }
-function encodeVideo(src, out, lim) {
+function contentBox(frames, width, height) {
+  const whole = { width, height };
+  if (width < PAD_MIN_SIDE || height < PAD_MIN_SIDE || frames.length === 0) return whole;
+  let right = -1;
+  let bottom = -1;
+  const grey = (f, i) => Math.abs(f[i] - PAD_GREY) <= PAD_TOLERANCE && Math.abs(f[i + 1] - PAD_GREY) <= PAD_TOLERANCE && Math.abs(f[i + 2] - PAD_GREY) <= PAD_TOLERANCE;
+  for (const f of frames) {
+    if (f.length < width * height * 3) return whole;
+    for (let y = 0; y < height; y++) {
+      for (let x = width - 1; x >= 0; x--) {
+        if (grey(f, (y * width + x) * 3)) continue;
+        if (x > right) right = x;
+        if (y > bottom) bottom = y;
+        break;
+      }
+    }
+  }
+  if (right < 0 || bottom < 0) return whole;
+  const even = (n, max) => Math.min(max, n % 2 === 0 ? n : n + 1);
+  const box = { width: even(right + 1, width), height: even(bottom + 1, height) };
+  if (box.width < PAD_MIN_SIDE || box.height < PAD_MIN_SIDE) return whole;
+  return 1 - box.width * box.height / (width * height) >= PAD_MIN_SAVING ? box : whole;
+}
+function paddingBox(file, width, height) {
+  const out = runBytes("ffmpeg", ["-v", "error", "-i", file, "-vf", "fps=2", "-frames:v", "6", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  if (out === null || out.length < width * height * 3) return null;
+  const size2 = width * height * 3;
+  const frames = [];
+  for (let at = 0; at + size2 <= out.length; at += size2) frames.push(out.subarray(at, at + size2));
+  const box = contentBox(frames, width, height);
+  return box.width === width && box.height === height ? null : box;
+}
+function encodeVideo(src, out, lim, box) {
   for (const { width, crf } of VIDEO_LADDER) {
     const r = run4("ffmpeg", [
       "-y",
@@ -31816,7 +31891,7 @@ function encodeVideo(src, out, lim) {
       String(lim.clipSeconds),
       "-an",
       "-vf",
-      `fps=15,scale='min(${width},iw)':-2`,
+      `${cropFilter(box)}fps=15,scale='min(${width},iw)':-2`,
       "-c:v",
       "libx264",
       "-preset",
@@ -31835,11 +31910,11 @@ function encodeVideo(src, out, lim) {
   }
   return null;
 }
-function encodeGif(src, out, seconds, lim) {
+function encodeGif(src, out, seconds, lim, box) {
   const factor = seconds !== null && seconds > lim.previewSeconds ? lim.previewSeconds / seconds : 1;
   const speed = factor < 1 ? `setpts=${factor.toFixed(5)}*(PTS-STARTPTS),` : "";
   for (const { fps, width } of GIF_LADDER) {
-    const vf = `${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
+    const vf = `${cropFilter(box)}${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
     const r = run4("ffmpeg", ["-y", "-v", "error", "-i", src, "-t", String(lim.previewSeconds + 1), "-an", "-vf", vf, "-loop", "0", out]);
     if (r.status !== 0 || !existsSync20(out)) return null;
     const size2 = statSync8(out).size;
@@ -31847,9 +31922,9 @@ function encodeGif(src, out, seconds, lim) {
   }
   return null;
 }
-function encodeStill(src, out, seconds) {
+function encodeStill(src, out, seconds, box) {
   const at = seconds === null ? 0 : Math.min(1, seconds / 2);
-  const r = run4("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, "-frames:v", "1", out]);
+  const r = run4("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, ...box === null ? [] : ["-vf", cropFilter(box).replace(/,$/, "")], "-frames:v", "1", out]);
   return r.status === 0 && existsSync20(out);
 }
 function processRecordings(dir, opts = {}) {
@@ -31909,9 +31984,10 @@ function processRecordings(dir, opts = {}) {
         weak.push({ file: rel2, why: why2 });
       }
     }
+    const box = info.width !== null && info.height !== null ? paddingBox(abs, info.width, info.height) : null;
     mkdirSync9(outDir, { recursive: true });
     const mp4 = join27(outDir, `${slug}${STORED}.mp4`);
-    const bytes = encodeVideo(abs, mp4, lim);
+    const bytes = encodeVideo(abs, mp4, lim, box);
     if (bytes === null) {
       degraded.push(`${rel2} stays over ${mb(lim.clipBytes)} even at the lowest quality, so it was left out`);
       continue;
@@ -31923,11 +31999,11 @@ function processRecordings(dir, opts = {}) {
     total += bytes;
     let poster = null;
     const gif = join27(outDir, `${slug}${STORED}.gif`);
-    if (encodeGif(abs, gif, info.seconds, lim) !== null) {
+    if (encodeGif(abs, gif, info.seconds, lim, box) !== null) {
       poster = relative5(dir, gif);
     } else {
       const still = join27(outDir, `${slug}${STORED}.png`);
-      if (encodeStill(abs, still, info.seconds)) poster = relative5(dir, still);
+      if (encodeStill(abs, still, info.seconds, box)) poster = relative5(dir, still);
       else degraded.push(`${rel2} has no preview: the GIF and the still both failed`);
     }
     mkdirSync9(rawDir, { recursive: true });
@@ -31946,7 +32022,7 @@ function clock(seconds) {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-var VIDEO_EXT, RECORDING_LIMITS, STORED, FILE_CAP_BYTES, VIDEO_LADDER, GIF_LADDER, slugOf, mb;
+var VIDEO_EXT, RECORDING_LIMITS, STORED, FILE_CAP_BYTES, PAD_GREY, PAD_TOLERANCE, PAD_MIN_SAVING, PAD_MIN_SIDE, cropFilter, VIDEO_LADDER, GIF_LADDER, slugOf, mb;
 var init_recordings = __esm({
   "src/lib/recordings.ts"() {
     "use strict";
@@ -31961,6 +32037,11 @@ var init_recordings = __esm({
     };
     STORED = ".pr";
     FILE_CAP_BYTES = 10 * 1024 * 1024;
+    PAD_GREY = 128;
+    PAD_TOLERANCE = 8;
+    PAD_MIN_SAVING = 0.08;
+    PAD_MIN_SIDE = 64;
+    cropFilter = (box) => box === null ? "" : `crop=${box.width}:${box.height}:0:0,`;
     VIDEO_LADDER = [
       { width: 960, crf: 30 },
       { width: 720, crf: 34 },
@@ -45393,7 +45474,7 @@ __export(evidence_command_exports, {
 });
 import { execFileSync as execFileSync19 } from "node:child_process";
 import { existsSync as existsSync58, mkdirSync as mkdirSync35, readFileSync as readFileSync64, writeFileSync as writeFileSync35 } from "node:fs";
-import { dirname as dirname26, join as join65, resolve as resolve7, sep as sep9 } from "node:path";
+import { dirname as dirname26, extname as extname9, join as join65, resolve as resolve7, sep as sep9 } from "node:path";
 function defaultEvidenceDir(role) {
   const dir = role === "builder" || role === "verifier" || role === "hardener" ? REPORT_DIRS[role] : void 0;
   return dir === void 0 ? DEFAULT_MEDIA_DIR : `/tmp/gh-aw/agent/bsf/${dir}`;
@@ -45425,6 +45506,10 @@ function addToManifestFile(dir, a) {
   const abs = resolve7(root, file);
   if (abs !== root && !abs.startsWith(root + sep9)) return { ok: false, error: `${file} is outside ${dir}` };
   if (!existsSync58(abs)) return { ok: false, error: `${file} does not exist in ${dir}; take the artifact first, then record it` };
+  const badLine = captionProblem(line);
+  if (badLine !== null) return { ok: false, error: badLine };
+  const badPicture = kind === "screenshot" && extname9(file).toLowerCase() === ".png" ? screenshotProblem(file, abs) : null;
+  if (badPicture !== null) return { ok: false, error: badPicture };
   const path5 = join65(root, MANIFEST_PATH2);
   let manifest = emptyManifest();
   if (existsSync58(path5)) {
@@ -45481,6 +45566,7 @@ var DEFAULT_MEDIA_DIR, EVIDENCE_USAGE;
 var init_evidence_command = __esm({
   "src/commands/evidence-command.ts"() {
     "use strict";
+    init_artifact_honesty();
     init_evidence_manifest();
     init_agent_dirs();
     DEFAULT_MEDIA_DIR = "/tmp/gh-aw/agent/bsf/media";
@@ -45500,7 +45586,7 @@ __export(brief_exports, {
   writeBriefContext: () => writeBriefContext
 });
 import { existsSync as existsSync59, mkdirSync as mkdirSync36, readFileSync as readFileSync65, writeFileSync as writeFileSync36 } from "node:fs";
-import { dirname as dirname27, extname as extname9, join as join66, normalize as normalize6 } from "node:path";
+import { dirname as dirname27, extname as extname10, join as join66, normalize as normalize6 } from "node:path";
 function keywords(text2) {
   return [...new Set((text2.toLowerCase().match(/[a-z0-9][a-z0-9_-]{4,}/g) ?? []).filter((w) => !["should", "which", "there", "their", "about", "shows", "after", "before", "where", "being"].includes(w)))];
 }
@@ -45541,7 +45627,7 @@ ${(report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n")}`.toLower
   }
   const known = new Map(facts.evidence.map((e) => [e.ref, e]));
   const files2 = report.blocks.filter((b) => b.type === "file");
-  const shown = files2.filter((f) => IMAGE.has(extname9(f.file).toLowerCase()) || VIDEO2.has(extname9(f.file).toLowerCase()));
+  const shown = files2.filter((f) => IMAGE.has(extname10(f.file).toLowerCase()) || VIDEO2.has(extname10(f.file).toLowerCase()));
   if (shown.length === 0 && facts.evidence.some((e) => e.kind !== "text")) out.push("the verifier and builder took pictures, and none is in the gallery; pick the ones a reader needs, in the order they should look at them");
   for (const f of files2) {
     if (f.file.startsWith("@") && !known.has(f.file) && (facts.manifest === void 0 || resolveRef(facts.manifest, f.file) === null)) {
@@ -45631,7 +45717,7 @@ ${item.body ?? "(none)"}
     }
     const before = entries.length;
     for (const b of items) {
-      const ext2 = extname9(b.file).toLowerCase();
+      const ext2 = extname10(b.file).toLowerCase();
       const kind = IMAGE.has(ext2) ? "image" : VIDEO2.has(ext2) ? "video" : "text";
       const lookAt = kind === "video" ? b.poster : b.file;
       let path5 = null;
@@ -84901,15 +84987,15 @@ __export(acceptance_exports2, {
   withCaptureFiles: () => withCaptureFiles
 });
 import { existsSync as existsSync71, readFileSync as readFileSync79 } from "node:fs";
-import { extname as extname10, join as join82 } from "node:path";
+import { extname as extname11, join as join82 } from "node:path";
 async function bodyOf(env, report, a) {
-  const ext2 = extname10(a.file).toLowerCase();
+  const ext2 = extname11(a.file).toLowerCase();
   let file = a.file;
   if (VIDEO_EXT3.has(ext2)) {
     if (a.poster === void 0) return { type: "note", why: "a recording, and it has no preview picture to look at" };
     file = a.poster;
   }
-  const kind = extname10(file).toLowerCase();
+  const kind = extname11(file).toLowerCase();
   const bytes = await env.readMedia(report.media_commit, `${report.media_prefix}/${file}`).catch(() => null);
   if (bytes === null) return { type: "note", why: "the file is not in the factory's storage" };
   const image = IMAGE_TYPES[kind];

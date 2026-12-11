@@ -94,7 +94,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
           <summary>
             {g.check} <span className="muted">{g.artifacts.length === 1 ? "1 artifact" : `${g.artifacts.length} artifacts`}</span>
           </summary>
-          <div className="evidence">
+          <div className="evidence stack">
             {g.artifacts.map((a) => (
               <Artifact key={a.id} client={client} a={a} head={head} />
             ))}
@@ -118,7 +118,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
           <summary>
             All evidence <span className="muted">{rest.length} more</span>
           </summary>
-          <div className="evidence">
+          <div className="evidence stack">
             {rest.map((a) => (
               <Artifact key={a.id} client={client} a={a} head={head} />
             ))}

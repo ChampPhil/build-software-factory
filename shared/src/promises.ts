@@ -411,3 +411,23 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
     guardrailDetails,
   };
 }
+
+/**
+ * What a checklist line from `promiseOverview` says about its promise.
+ *
+ *   held       it was checked and it holds
+ *   failed     it was checked and it does not hold, or the factory refused it
+ *   unchecked  nobody could check it, which is not the same as failing it
+ *   noted      a remark that stops nothing
+ *
+ * The lines are written above and read back here, in one file, so the pull
+ * request and the dashboard draw the same promise the same way.
+ */
+export type PromiseLineKind = "held" | "failed" | "unchecked" | "noted";
+
+export function promiseLineKind(line: string): PromiseLineKind {
+  if (/^- \[x\]/.test(line)) return "held";
+  if (/\*\*(Broken:|Failed, reported by|Refused, the sandbox could not do it:)/.test(line)) return "failed";
+  if (/\*\*The [a-z]+ noted:\*\*/.test(line)) return "noted";
+  return "unchecked";
+}

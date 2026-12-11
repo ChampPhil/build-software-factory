@@ -106,6 +106,12 @@ function run(cmd: string, args: readonly string[]): Ran {
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }
 
+/** Like run, but the output is bytes: a decoded frame is not text. */
+function runBytes(cmd: string, args: readonly string[]): Buffer | null {
+  const r = spawnSync(cmd, [...args], { maxBuffer: 256 * 1024 * 1024, timeout: 120_000 });
+  return r.status === 0 && Buffer.isBuffer(r.stdout) ? r.stdout : null;
+}
+
 export function hasTool(cmd: "ffmpeg" | "ffprobe"): boolean {
   return run(cmd, ["-version"]).status === 0;
 }
@@ -161,6 +167,71 @@ export function findRecordings(dir: string): string[] {
   return out.sort();
 }
 
+/* ------------------------------------------------------------------ padding */
+
+/**
+ * The tool that records a browser fixes the video's size when recording starts.
+ * A page drawn smaller than that (a phone-size window on a desktop-size video)
+ * sits in the top-left corner and the rest is filled with this grey. A person
+ * watching sees a small picture in a big grey frame, however the role sized its
+ * window, so the grey is cut off before the recording is stored.
+ */
+export const PAD_GREY = 128;
+const PAD_TOLERANCE = 8;
+/** A recording is only cut when the page is clearly less than the frame. */
+const PAD_MIN_SAVING = 0.08;
+const PAD_MIN_SIDE = 64;
+
+export interface Box {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The part of the frame that is the page, from decoded frames (rgb24). A column
+ * or row that is padding grey in every frame is not the page. The result is the
+ * whole frame when there is no padding worth cutting. Sizes are even, which
+ * the video encoder needs.
+ */
+export function contentBox(frames: readonly Buffer[], width: number, height: number): Box {
+  const whole: Box = { width, height };
+  if (width < PAD_MIN_SIDE || height < PAD_MIN_SIDE || frames.length === 0) return whole;
+  let right = -1;
+  let bottom = -1;
+  const grey = (f: Buffer, i: number): boolean =>
+    Math.abs(f[i]! - PAD_GREY) <= PAD_TOLERANCE && Math.abs(f[i + 1]! - PAD_GREY) <= PAD_TOLERANCE && Math.abs(f[i + 2]! - PAD_GREY) <= PAD_TOLERANCE;
+  for (const f of frames) {
+    if (f.length < width * height * 3) return whole;
+    for (let y = 0; y < height; y++) {
+      // The last column in this row that is not padding.
+      for (let x = width - 1; x >= 0; x--) {
+        if (grey(f, (y * width + x) * 3)) continue;
+        if (x > right) right = x;
+        if (y > bottom) bottom = y;
+        break;
+      }
+    }
+  }
+  if (right < 0 || bottom < 0) return whole;
+  const even = (n: number, max: number): number => Math.min(max, n % 2 === 0 ? n : n + 1);
+  const box = { width: even(right + 1, width), height: even(bottom + 1, height) };
+  if (box.width < PAD_MIN_SIDE || box.height < PAD_MIN_SIDE) return whole;
+  return 1 - (box.width * box.height) / (width * height) >= PAD_MIN_SAVING ? box : whole;
+}
+
+/** The page's box within a recording, found by decoding a few frames; null when the recording has no padding or cannot be read. */
+export function paddingBox(file: string, width: number, height: number): Box | null {
+  const out = runBytes("ffmpeg", ["-v", "error", "-i", file, "-vf", "fps=2", "-frames:v", "6", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  if (out === null || out.length < width * height * 3) return null;
+  const size = width * height * 3;
+  const frames: Buffer[] = [];
+  for (let at = 0; at + size <= out.length; at += size) frames.push(out.subarray(at, at + size));
+  const box = contentBox(frames, width, height);
+  return box.width === width && box.height === height ? null : box;
+}
+
+const cropFilter = (box: Box | null): string => (box === null ? "" : `crop=${box.width}:${box.height}:0:0,`);
+
 /* ----------------------------------------------------------------- encoding */
 
 /** Strongest last: each step is smaller and softer than the one before it. */
@@ -179,12 +250,12 @@ const GIF_LADDER: readonly { readonly fps: number; readonly width: number }[] = 
 ];
 
 /** H.264 in an mp4 plays everywhere, and a screen recording compresses to very little. */
-function encodeVideo(src: string, out: string, lim: RecordingLimits): number | null {
+function encodeVideo(src: string, out: string, lim: RecordingLimits, box: Box | null): number | null {
   for (const { width, crf } of VIDEO_LADDER) {
     const r = run("ffmpeg", [
       "-y", "-v", "error", "-i", src,
       "-t", String(lim.clipSeconds), "-an",
-      "-vf", `fps=15,scale='min(${width},iw)':-2`,
+      "-vf", `${cropFilter(box)}fps=15,scale='min(${width},iw)':-2`,
       "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf),
       "-pix_fmt", "yuv420p", "-movflags", "+faststart",
       out,
@@ -196,13 +267,13 @@ function encodeVideo(src: string, out: string, lim: RecordingLimits): number | n
   return null;
 }
 
-function encodeGif(src: string, out: string, seconds: number | null, lim: RecordingLimits): number | null {
+function encodeGif(src: string, out: string, seconds: number | null, lim: RecordingLimits, box: Box | null): number | null {
   // Speed a long recording up to the preview's length rather than cutting it:
   // the point of the preview is to show the whole session.
   const factor = seconds !== null && seconds > lim.previewSeconds ? lim.previewSeconds / seconds : 1;
   const speed = factor < 1 ? `setpts=${factor.toFixed(5)}*(PTS-STARTPTS),` : "";
   for (const { fps, width } of GIF_LADDER) {
-    const vf = `${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
+    const vf = `${cropFilter(box)}${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
     const r = run("ffmpeg", ["-y", "-v", "error", "-i", src, "-t", String(lim.previewSeconds + 1), "-an", "-vf", vf, "-loop", "0", out]);
     if (r.status !== 0 || !existsSync(out)) return null;
     const size = statSync(out).size;
@@ -212,9 +283,9 @@ function encodeGif(src: string, out: string, seconds: number | null, lim: Record
 }
 
 /** A single frame, for when even the smallest GIF would be too heavy. */
-function encodeStill(src: string, out: string, seconds: number | null): boolean {
+function encodeStill(src: string, out: string, seconds: number | null, box: Box | null): boolean {
   const at = seconds === null ? 0 : Math.min(1, seconds / 2);
-  const r = run("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, "-frames:v", "1", out]);
+  const r = run("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, ...(box === null ? [] : ["-vf", cropFilter(box).replace(/,$/, "")]), "-frames:v", "1", out]);
   return r.status === 0 && existsSync(out);
 }
 
@@ -310,9 +381,12 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
       }
     }
 
+    // The grey the recorder pads a small page with is cut off first: the stored copy shows the page.
+    const box = info.width !== null && info.height !== null ? paddingBox(abs, info.width, info.height) : null;
+
     mkdirSync(outDir, { recursive: true });
     const mp4 = join(outDir, `${slug}${STORED}.mp4`);
-    const bytes = encodeVideo(abs, mp4, lim);
+    const bytes = encodeVideo(abs, mp4, lim, box);
     if (bytes === null) {
       degraded.push(`${rel} stays over ${mb(lim.clipBytes)} even at the lowest quality, so it was left out`);
       continue;
@@ -325,11 +399,11 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
 
     let poster: string | null = null;
     const gif = join(outDir, `${slug}${STORED}.gif`);
-    if (encodeGif(abs, gif, info.seconds, lim) !== null) {
+    if (encodeGif(abs, gif, info.seconds, lim, box) !== null) {
       poster = relative(dir, gif);
     } else {
       const still = join(outDir, `${slug}${STORED}.png`);
-      if (encodeStill(abs, still, info.seconds)) poster = relative(dir, still);
+      if (encodeStill(abs, still, info.seconds, box)) poster = relative(dir, still);
       else degraded.push(`${rel} has no preview: the GIF and the still both failed`);
     }
 

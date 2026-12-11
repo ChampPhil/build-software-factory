@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, existsSync, statSync, copyFileSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { hasTool, probe, processRecordings, findRecordings, FILE_CAP_BYTES, RECORDING_LIMITS } from "../src/lib/recordings.js";
+import { hasTool, probe, processRecordings, findRecordings, contentBox, FILE_CAP_BYTES, RECORDING_LIMITS } from "../src/lib/recordings.js";
 
 const haveFfmpeg = hasTool("ffmpeg") && hasTool("ffprobe");
 const scratch = mkdtempSync(join(tmpdir(), "bsf-rec-"));
@@ -21,6 +21,34 @@ function fresh(name: string): { dir: string; raw: string } {
   return { dir, raw: join(root, "raw") };
 }
 
+/** A decoded frame: a page of `pw` by `ph` in the top-left, padding grey everywhere else. */
+function paddedFrame(w: number, h: number, pw: number, ph: number): Buffer {
+  const f = Buffer.alloc(w * h * 3, 128);
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) f.set([(x * 3) % 256, 30, 90], (y * w + x) * 3);
+  return f;
+}
+
+describe("the grey a recorder pads a small page with", () => {
+  it("is cut off: a phone-size page in a desktop-size frame is just the page", () => {
+    expect(contentBox([paddedFrame(640, 360, 200, 340)], 640, 360)).toEqual({ width: 200, height: 340 });
+  });
+
+  it("uses every frame, so a page that is blank grey at first is not cut too small", () => {
+    expect(contentBox([paddedFrame(640, 360, 100, 100), paddedFrame(640, 360, 300, 200)], 640, 360)).toEqual({ width: 300, height: 200 });
+  });
+
+  it("leaves a recording alone when the page fills the frame, or the padding is a sliver", () => {
+    expect(contentBox([paddedFrame(640, 360, 640, 360)], 640, 360)).toEqual({ width: 640, height: 360 });
+    expect(contentBox([paddedFrame(640, 360, 630, 354)], 640, 360)).toEqual({ width: 640, height: 360 });
+  });
+
+  it("keeps sizes even, which the video encoder needs", () => {
+    const box = contentBox([paddedFrame(640, 360, 201, 341)], 640, 360);
+    expect(box.width % 2).toBe(0);
+    expect(box.height % 2).toBe(0);
+  });
+});
+
 describe("recordings", () => {
   it("finds videos and skips ones already made for a PR", () => {
     const { dir } = fresh("find");
@@ -34,6 +62,20 @@ describe("recordings", () => {
   });
 
   describe.skipIf(!haveFfmpeg)("with ffmpeg", () => {
+    it("stores a padded recording as the page alone, with no grey in it", () => {
+      const { dir, raw } = fresh("padded");
+      // A 300x200 page in a 640x360 video, padded grey the way the recorder does.
+      spawnSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "testsrc=size=300x200:rate=10:duration=4", "-vf", "pad=640:360:0:0:gray", "-pix_fmt", "yuv420p", join(dir, "padded.mp4")]);
+      const r = processRecordings(dir, { rawDir: raw });
+      expect(r.items).toHaveLength(1);
+      const info = probe(join(dir, r.items[0]!.file))!;
+      // The page is 300x200; a few pixels of its edge blend with the grey when video is compressed, so allow a sliver.
+      expect(info.width).toBeGreaterThanOrEqual(300);
+      expect(info.width).toBeLessThanOrEqual(312);
+      expect(info.height).toBeGreaterThanOrEqual(200);
+      expect(info.height).toBeLessThanOrEqual(212);
+    });
+
     it("re-encodes to a small mp4 with a gif preview and moves the original out", () => {
       const { dir, raw } = fresh("ok");
       copyFileSync(sample, join(dir, "verification.mp4"));

@@ -277,6 +277,26 @@ export function sampleFactory(
       queue: [{ workflow: "factory-run.yml", inputs: {} }],
       waiting: 2,
     },
+    // Proof for the request that is in review: a phone picture, a recording and a document, and one promise held and one nobody could check.
+    "reports/wi-0146/verifier.json": {
+      role: "verifier", attempt: 1, media_prefix: "wi-0146", stored_at: at(4 * HOUR),
+      report: {
+        summary: ["Adds an Export to CSV button on the invoices page."],
+        answers: [
+          { promise: "March exports to a file that opens in a spreadsheet", answer: "holds", seen: "directly", evidence: "Exported March and opened the file; 14 rows." },
+          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", seen: "tests", evidence: "", why: "The sandbox has no empty month to try; the unit test covers it." },
+        ],
+        problems: [],
+      },
+    },
+    "reports/wi-0146/manifest.json": {
+      schema: "evidence-manifest/1", media_prefix: "wi-0146",
+      artifacts: [
+        { id: "export-recording", kind: "recording", file: "export.webm", poster: "export.gif", commit: null, check: null, observed: "informational", line: "A person exports March's invoices and opens the file.", role: "verifier" },
+        { id: "phone-invoices", kind: "screenshot", file: "invoices-phone.png", commit: null, check: null, observed: "holds", route: "/invoices", viewport: "390x844", line: "The invoices page on a phone shows the Export button under the filters.", role: "verifier" },
+        { id: "notes", kind: "report", file: "notes.md", commit: null, check: null, observed: "informational", line: "What was tried, step by step.", role: "verifier" },
+      ],
+    },
     "index.json": {
       schema: "index/1",
       updated_at: at(4 * MIN),
@@ -722,6 +742,14 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       if (ref !== null && ref.startsWith("refs/factory/live/")) {
         const doc = sample.live[ref];
         return doc === undefined || path !== "status.json" ? notFound() : json({ content: b64(JSON.stringify(doc)), encoding: "base64", sha: SHA });
+      }
+      if (ref === "refs/factory/media") {
+        // Pictures are drawn, not stored: a phone-shaped page, so a card has something tall to hold.
+        if (/\.md$/.test(path)) return new Response("# What was tried\n\n1. Opened the invoices page.\n2. Pressed Export.\n3. Opened the file.\n", { headers: { "content-type": "text/markdown" } });
+        const phone = path.includes("phone") || path.endsWith(".gif");
+        const [w, h] = phone ? [390, 844] : [1280, 800];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#f7f4ec"/><rect width="${w}" height="${Math.round(h * 0.45)}" fill="#2a1f6b"/><text x="24" y="70" font-family="sans-serif" font-size="26" fill="#fff">Invoices</text><rect x="24" y="100" width="${w - 48}" height="44" rx="8" fill="#fff"/><rect x="24" y="160" width="${Math.round((w - 48) / 2)}" height="44" rx="8" fill="#5b4bff"/></svg>`;
+        return new Response(svg, { headers: { "content-type": "image/svg+xml" } });
       }
       if (ref === "refs/factory/data") {
         const names = sample.dirs[path];

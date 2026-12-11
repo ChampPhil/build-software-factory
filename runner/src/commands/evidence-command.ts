@@ -1,11 +1,14 @@
 /**
  * `bsf evidence add`: record one artifact a role kept, in the role's evidence
- * manifest, with one command. The role states what it saw; nothing here
- * judges it.
+ * manifest, with one command. The role states what it saw, and nothing here
+ * judges whether it is true. It does refuse what no reviewer should have to
+ * look at: a caption in the program's own names, a blank screenshot, one that
+ * is mostly empty space. The role is still running, so it can take it again.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { captionProblem, screenshotProblem } from "../lib/artifact-honesty.js";
 import {
   ARTIFACT_KINDS, MANIFEST_PATH, OBSERVED, addArtifact, emptyManifest, parseManifest,
   type ArtifactKind, type EvidenceManifest, type Observed,
@@ -54,6 +57,11 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
   const abs = resolve(root, file);
   if (abs !== root && !abs.startsWith(root + sep)) return { ok: false, error: `${file} is outside ${dir}` };
   if (!existsSync(abs)) return { ok: false, error: `${file} does not exist in ${dir}; take the artifact first, then record it` };
+  // The checks a reviewer would make by eye, made here while the role can still fix the picture.
+  const badLine = captionProblem(line);
+  if (badLine !== null) return { ok: false, error: badLine };
+  const badPicture = kind === "screenshot" && extname(file).toLowerCase() === ".png" ? screenshotProblem(file, abs) : null;
+  if (badPicture !== null) return { ok: false, error: badPicture };
 
   const path = join(root, MANIFEST_PATH);
   let manifest = emptyManifest();

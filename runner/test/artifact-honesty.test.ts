@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { deflateSync } from "node:zlib";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addToManifestFile } from "../src/commands/evidence-command.js";
 import {
   blankProblem,
   evidenceCurrency,
   frozenProblem,
   parseFreezedetect,
   pngUniformity,
+  captionProblem,
+  emptyTailProblem,
+  pngEmptyTail,
 } from "../src/lib/artifact-honesty.js";
 
 /** What ffmpeg prints for one freeze. */
@@ -99,5 +106,64 @@ describe("evidence currency", () => {
     expect(evidenceCurrency("abc1234", "abc1234ffff")).toBe("taken at the final code");
     expect(evidenceCurrency("abc1234", "def5678")).toBe("taken earlier; the code changed since");
     expect(evidenceCurrency(undefined, "def5678")).toBeNull();
+  });
+});
+
+describe("a screenshot that is mostly empty space", () => {
+  // The waitlist page on PR #144: a phone-size window, a page about 40% tall, the rest the page's own background.
+  const page = (h: number, contentRows: number): Buffer => png(390, h, (_x, y) => (y < contentRows ? [(y * 7) % 256, 40, 120] : [247, 244, 236]));
+
+  it("is flagged when the bottom is flat, and the words say what to do about it", () => {
+    const tail = pngEmptyTail(page(844, 340))!;
+    expect(tail.emptyFraction).toBeCloseTo(0.597, 2);
+    const why = emptyTailProblem("a.png", tail)!;
+    expect(why).toContain("the bottom 60% of the screenshot is empty space");
+    expect(why).toContain("fault in the change");
+    expect(why).toContain("a window that fits the page");
+  });
+
+  it("is not flagged when the page fills the picture, or when the picture is small", () => {
+    expect(emptyTailProblem("a.png", pngEmptyTail(page(844, 700))!)).toBeNull();
+    expect(emptyTailProblem("a.png", pngEmptyTail(page(200, 40))!)).toBeNull();
+  });
+
+  it("is not flagged when the flat colour is only part of the last row", () => {
+    const buf = png(390, 600, (x, y) => (y < 100 || x === 0 ? [10, 20, 30] : [247, 244, 236]));
+    expect(pngEmptyTail(buf)!.emptyFraction).toBe(0);
+  });
+});
+
+describe("a caption", () => {
+  it("is refused when it names something from inside the program", () => {
+    expect(captionProblem("Waitlist page state mobile_390_waitlist renders in the layout.")).toContain("mobile_390_waitlist");
+  });
+
+  it("is fine in everyday words, and with a setting name in capitals", () => {
+    expect(captionProblem("The waitlist page on a phone shows a heading, an email box and a button.")).toBeNull();
+    expect(captionProblem("With CUSTOMER_WORKSPACE_WAITLIST_ENABLED on, the visitor sees the waitlist.")).toBeNull();
+  });
+});
+
+describe("bsf evidence add refuses what a reviewer should never have to look at", () => {
+  const base = { role: "builder", kind: "screenshot", observed: "holds", commit: "c1", id: "a" };
+  const dirWith = (file: string, bytes: Buffer): string => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-evidence-"));
+    writeFileSync(join(dir, file), bytes);
+    return dir;
+  };
+
+  it("refuses a caption in the program's own names", () => {
+    const dir = dirWith("a.png", png(390, 844, (_x, y) => [y % 256, 3, 9]));
+    const r = addToManifestFile(dir, { ...base, file: "a.png", line: "Waitlist page state mobile_390_waitlist renders in the layout." });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.ok ? "" : r.error).toContain("mobile_390_waitlist");
+  });
+
+  it("refuses a phone screenshot that is mostly empty, and takes the same page when it fills the window", () => {
+    const empty = dirWith("a.png", png(390, 844, (_x, y) => (y < 340 ? [(y * 7) % 256, 40, 120] : [247, 244, 236])));
+    const refused = addToManifestFile(empty, { ...base, file: "a.png", line: "The waitlist page on a phone." });
+    expect(refused.ok ? "" : refused.error).toContain("empty space");
+    const full = dirWith("a.png", png(390, 844, (_x, y) => [(y * 7) % 256, 40, 120]));
+    expect(addToManifestFile(full, { ...base, file: "a.png", line: "The waitlist page on a phone." }).ok).toBe(true);
   });
 });

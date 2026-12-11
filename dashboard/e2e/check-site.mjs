@@ -270,6 +270,23 @@ try {
       return [...card.querySelectorAll(".words p, .plan-build, .plan-goal p")].some((t) => t.getBoundingClientRect().height > 60 && t.getBoundingClientRect().width < inner * 0.8);
     }).length);
     check(squeezed === 0, "message and plan cards are no wider than their text");
+    {
+      // Proof cards are one per row, as wide as the text, and a promise nobody could check is amber, not the red of a failure.
+      const pr = await context.newPage();
+      await pr.goto(`${base}/request/?id=wi-0146&tab=pr`);
+      await pr.locator(".proof-thumb").first().waitFor({ timeout: 30000 });
+      const cards = await pr.evaluate(() => [...document.querySelectorAll(".proof-thumb")].map((c) => c.getBoundingClientRect().width / c.closest(".evidence").getBoundingClientRect().width));
+      check(cards.length >= 3 && cards.every((w) => w > 0.97), "proof cards are as wide as the text above them");
+      const tall = await pr.evaluate(() => [...document.querySelectorAll(".proof-thumb.image")].every((c) => c.getBoundingClientRect().height >= 250));
+      check(tall, "and a picture card is tall enough to see");
+      const colour = (v) => pr.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
+      const stop = await colour("--stop");
+      const mark = await pr.evaluate(() => { const c = document.querySelector('.pr-rows li[data-kind="unchecked"] circle'); return c === null ? null : getComputedStyle(c).fill; });
+      check(mark !== null && mark !== stop, "a promise nobody could check is not drawn in the red of a failure");
+      const heading = await pr.evaluate(() => { const h = document.querySelector(".pr-promised h3.unchecked-h"); return h === null ? null : getComputedStyle(h).color; });
+      check(heading !== null && heading !== stop, "and its Not checked heading is not red either");
+      await pr.close();
+    }
     check(/Looked at 3 things/.test(talk) && /\$0\.06 of \$1\.00/.test(talk), "a finished message folds its trail, and the spend is shown against the allowance");
     await page.getByRole("button", { name: "Something’s off" }).click();
     check(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Your reply", "disagreeing goes straight to the reply box");
