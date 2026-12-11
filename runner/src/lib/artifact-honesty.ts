@@ -101,7 +101,8 @@ export interface Pixels {
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-interface Decoded {
+export interface Decoded {
+  readonly colorType: number;
   readonly width: number;
   readonly height: number;
   readonly channels: number;
@@ -113,7 +114,7 @@ interface Decoded {
  * images (what browsers and screenshot tools write); null for anything else,
  * which is then not judged rather than guessed at.
  */
-function decodePng(buf: Buffer): Decoded | null {
+export function decodePng(buf: Buffer): Decoded | null {
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) return null;
   let width = 0;
   let height = 0;
@@ -169,7 +170,7 @@ function decodePng(buf: Buffer): Decoded | null {
     rows.push(cur);
     prev = cur;
   }
-  return { width, height, channels, rows };
+  return { colorType, width, height, channels, rows };
 }
 
 /** How uniform a PNG is: the share of its pixels that are one colour. */
@@ -244,8 +245,8 @@ export function captionProblem(line: string): string | null {
 export function blankProblem(file: string, p: Pixels): string | null {
   if (p.dominantFraction <= BLANK_FRACTION_LIMIT) return null;
   return p.dominantFraction >= 1
-    ? `${file}: the screenshot is a single colour, so it shows nothing; check the page rendered before capturing it`
-    : `${file}: the screenshot is blank (${(p.dominantFraction * 100).toFixed(1)}% one colour); check the page rendered before capturing it`;
+    ? `${file}: the screenshot is a single colour, so it shows nothing; check the page rendered before capturing it. Wait until the page has drawn, then take the picture again.`
+    : `${file}: the screenshot is blank (${(p.dominantFraction * 100).toFixed(1)}% one colour); check the page rendered before capturing it. Wait until the page has drawn, then take the picture again.`;
 }
 
 /** Judge a screenshot file: blank, or mostly empty at the bottom. Null when fine or when its format is not one this reads. */

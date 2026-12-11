@@ -107,7 +107,7 @@ export function missingCaptures(touched: readonly SurfaceRef[], artifacts: reado
     const run = `bsf evidence add --role ${role} --surface "${s.name}" --kind <screenshot|capture|log|query_result|report> --file <the capture> --observed holds|does_not_hold --line "what you saw"`;
     if (have.length > 0) {
       out.push(
-        `the change touches the ${kindWords(s.kind)} "${s.name}", and every capture of it is recorded as not viewed, so nobody has looked at it. Look at one, then record what you saw as holds or does_not_hold (${run})`,
+        `the change touches the ${kindWords(s.kind)} "${s.name}", and every capture of it is recorded as not viewed, so nobody has looked at it. Look at one (for a picture, run bsf look on it, open the copy and read its code; for a recording, bsf sheet), then record what you saw as holds or does_not_hold (${run} [--seen CODE])`,
       );
     } else {
       out.push(

@@ -26,7 +26,23 @@ const itemOf = (a: ProofArtifact): EvidenceItem => ({
   posterPath: a.posterPath,
 });
 
-function Artifact({ client, a, head }: { client: GitHubClient; a: ProofArtifact; head: string | null }) {
+/**
+ * The ids of artifacts whose author did not look at them: the record says `looked: false`. Old records have no
+ * such field and give nothing here.
+ */
+export function notLookedIds(manifest: unknown): ReadonlySet<string> {
+  const out = new Set<string>();
+  const list: unknown = (manifest as { artifacts?: unknown } | null)?.artifacts;
+  if (!Array.isArray(list)) return out;
+  for (const a of list as readonly { id?: unknown; looked?: unknown }[]) if (a.looked === false && typeof a.id === "string") out.add(a.id);
+  return out;
+}
+
+/** Amber, like the other "not checked" marks: it says nobody confirmed it, not that it is broken. */
+export const NOT_LOOKED_WORDS = "Not looked at";
+const NOT_LOOKED_STYLE = { color: "var(--care)", background: "var(--care-wash)" } as const;
+
+function Artifact({ client, a, head, notLooked }: { client: GitHubClient; a: ProofArtifact; head: string | null; notLooked: boolean }) {
   const item = itemOf(a);
   const stale = currencyLabel(a, head);
   const where = [a.route, a.viewport].filter((x): x is string => x !== null && x !== "").join(", ");
@@ -34,6 +50,7 @@ function Artifact({ client, a, head }: { client: GitHubClient; a: ProofArtifact;
     <div className="proof-art" data-observed={a.observed}>
       <div className="proof-meta">
         <span className={a.observed === "does_not_hold" ? "badge stop" : a.observed === "holds" ? "badge done" : "badge"}>{observedWords(a.observed)}</span>
+        {notLooked && <span className="badge" style={NOT_LOOKED_STYLE}>{NOT_LOOKED_WORDS}</span>}
         {stale !== null && <span className="badge">{stale}</span>}
         {where !== "" && <span className="muted small">{where}</span>}
       </div>
@@ -66,6 +83,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
   const manifest = useProofManifest(client, workItem);
   if (manifest.state === "loading") return null;
   const artifacts = proofArtifacts(manifest.state === "ready" ? manifest.data : null, reports);
+  const unlooked = notLookedIds(manifest.state === "ready" ? manifest.data : null);
   const briefed = briefedProof(reports, artifacts);
   if (artifacts.length === 0 && briefed.items.length === 0) return null;
   const { groups, rest } = groupProof(artifacts.filter((a) => !briefed.used.has(a.id)), body);
@@ -83,7 +101,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
               </figure>
             ) : (
               <div className="evidence" key={i}>
-                <Artifact client={client} a={it.artifact} head={head} />
+                <Artifact client={client} a={it.artifact} head={head} notLooked={unlooked.has(it.artifact.id)} />
               </div>
             ),
           )}
@@ -96,7 +114,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
           </summary>
           <div className="evidence stack">
             {g.artifacts.map((a) => (
-              <Artifact key={a.id} client={client} a={a} head={head} />
+              <Artifact key={a.id} client={client} a={a} head={head} notLooked={unlooked.has(a.id)} />
             ))}
           </div>
         </details>
@@ -120,7 +138,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
           </summary>
           <div className="evidence stack">
             {rest.map((a) => (
-              <Artifact key={a.id} client={client} a={a} head={head} />
+              <Artifact key={a.id} client={client} a={a} head={head} notLooked={unlooked.has(a.id)} />
             ))}
           </div>
         </details>
