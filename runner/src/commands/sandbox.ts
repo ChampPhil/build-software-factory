@@ -3,7 +3,7 @@ import { livePhase } from "../lib/live-phase.js";
 import { sandboxSettings } from "../lib/settings.js";
 import { assertAgentCanSee, stringValues } from "../lib/agent-visible.js";
 import { PORT_POOL, planPorts, portsRecord, type PortPlan } from "../lib/ports.js";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { applyInterception, startStubs, type InterceptedStub } from "./stubs.js";

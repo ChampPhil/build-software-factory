@@ -31720,7 +31720,7 @@ __export(breakdown_exports, {
   technicalFloor: () => technicalFloor,
   words: () => words
 });
-import { execFileSync as execFileSync10 } from "node:child_process";
+import { execFileSync as execFileSync9 } from "node:child_process";
 import { existsSync as existsSync20, readFileSync as readFileSync21 } from "node:fs";
 import { join as join27, normalize as normalize3 } from "node:path";
 function technicalFloor(files2) {
@@ -31821,7 +31821,7 @@ function checkBreakdownDir(dir, changed) {
   return breakdownProblems(read(report.technical), read(report.conceptual), changed);
 }
 function changedSince(base) {
-  const git6 = (...a) => execFileSync10("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const git6 = (...a) => execFileSync9("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try {
     const from = base ?? git6("merge-base", "HEAD", "origin/HEAD");
     return git6("diff", "--name-only", `${from}...HEAD`).split("\n").filter((l) => l !== "");
@@ -39049,7 +39049,7 @@ __export(journeys_exports, {
   parseJourneys: () => parseJourneys,
   readJourneysFile: () => readJourneysFile
 });
-import { execFileSync as execFileSync11 } from "node:child_process";
+import { execFileSync as execFileSync10 } from "node:child_process";
 import { existsSync as existsSync26, readFileSync as readFileSync28, readdirSync as readdirSync13, statSync as statSync10 } from "node:fs";
 import { join as join32, relative as relative6, sep as sep5 } from "node:path";
 function parseJourneys(markdown) {
@@ -39132,9 +39132,9 @@ function lookForGap(markdown, pages) {
 function pagesSinceJourneyList(root) {
   const file = JOURNEYS_PATH;
   try {
-    const when = execFileSync11("git", ["log", "-1", "--format=%H", "--", file], { cwd: root, encoding: "utf8" }).trim();
+    const when = execFileSync10("git", ["log", "-1", "--format=%H", "--", file], { cwd: root, encoding: "utf8" }).trim();
     if (when === "") return [];
-    const names2 = execFileSync11("git", ["diff", "--name-only", when, "HEAD", "--", "app", "pages"], { cwd: root, encoding: "utf8" });
+    const names2 = execFileSync10("git", ["diff", "--name-only", when, "HEAD", "--", "app", "pages"], { cwd: root, encoding: "utf8" });
     const changed = new Set(names2.split(/\r?\n/).filter((n) => n !== ""));
     if (changed.size === 0) return [];
     return pagePaths(root).filter((path5) => [...changed].some((filePath) => filePath.replace(/\\/g, "/").includes(path5.slice(1).split("/")[0] ?? "")));
@@ -41175,13 +41175,13 @@ __export(post_comment_exports, {
   retryBody: () => retryBody,
   retryForecast: () => retryForecast
 });
-import { execFileSync as execFileSync15 } from "node:child_process";
+import { execFileSync as execFileSync14 } from "node:child_process";
 import { readFileSync as readFileSync48 } from "node:fs";
 function repoFromRemote(url2) {
   const m = /github\.com[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url2.trim());
   return m === null ? null : `${m[1]}/${m[2]}`;
 }
-function resolveRepo(flag2, env = process.env, origin = () => execFileSync15("git", ["remote", "get-url", "origin"], { encoding: "utf8" })) {
+function resolveRepo(flag2, env = process.env, origin = () => execFileSync14("git", ["remote", "get-url", "origin"], { encoding: "utf8" })) {
   if (flag2 !== void 0 && flag2 !== "") return flag2;
   const fromEnv = env["GITHUB_REPOSITORY"];
   if (fromEnv !== void 0 && fromEnv !== "") return fromEnv;
@@ -41315,7 +41315,7 @@ __export(browser_host_exports, {
   withRemoteBrowser: () => withRemoteBrowser,
   withSecureOrigin: () => withSecureOrigin
 });
-import { spawn as spawn6, execFileSync as execFileSync16 } from "node:child_process";
+import { spawn as spawn6, execFileSync as execFileSync15 } from "node:child_process";
 import { existsSync as existsSync45, mkdirSync as mkdirSync24, openSync as openSync3, readFileSync as readFileSync49, writeFileSync as writeFileSync26 } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname as dirname19, join as join53 } from "node:path";
@@ -41435,7 +41435,7 @@ async function browserServe(opts) {
   if (!sandboxSettings(yaml).openNetwork) return done(false, "sandbox.open_network is off: the browser stays in the agent's container, behind the sandbox's egress list");
   let globalRoot;
   try {
-    globalRoot = execFileSync16("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+    globalRoot = execFileSync15("npm", ["root", "-g"], { encoding: "utf8" }).trim();
   } catch (e) {
     return done(false, `could not find npm's global folder (${e.message}); the browser stays in the agent's container`);
   }
@@ -41444,13 +41444,13 @@ async function browserServe(opts) {
   const temp = process.env["RUNNER_TEMP"] ?? "/tmp";
   const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: process.env["PLAYWRIGHT_BROWSERS_PATH"] ?? join53(temp, "gh-aw", "playwright-browsers") };
   try {
-    execFileSync16(process.execPath, [cli, "install", "chromium"], { env, stdio: "ignore", timeout: 3e5 });
+    execFileSync15(process.execPath, [cli, "install", "chromium"], { env, stdio: "ignore", timeout: 3e5 });
   } catch {
   }
   try {
     if (process.platform === "linux" && !/\bhost\.docker\.internal\b/.test(readFileSync49("/etc/hosts", "utf8"))) {
-      const ip = bridgeAddress(() => execFileSync16("ip", ["-4", "-o", "addr", "show", "docker0"], { encoding: "utf8" }));
-      execFileSync16("sudo", ["sh", "-c", `echo '${ip} host.docker.internal' >> /etc/hosts`], { stdio: "ignore" });
+      const ip = bridgeAddress(() => execFileSync15("ip", ["-4", "-o", "addr", "show", "docker0"], { encoding: "utf8" }));
+      execFileSync15("sudo", ["sh", "-c", `echo '${ip} host.docker.internal' >> /etc/hosts`], { stdio: "ignore" });
     }
   } catch {
     log("could not map host.docker.internal on the runner; pages that name it may not load");
@@ -46132,7 +46132,7 @@ __export(guardrail_finder_exports, {
   proposalProblems: () => proposalProblems,
   requestBody: () => requestBody
 });
-import { execFileSync as execFileSync17 } from "node:child_process";
+import { execFileSync as execFileSync16 } from "node:child_process";
 import { existsSync as existsSync58, mkdirSync as mkdirSync35, readFileSync as readFileSync63, writeFileSync as writeFileSync36 } from "node:fs";
 import { join as join65 } from "node:path";
 function proposalProblems(doc) {
@@ -46240,7 +46240,7 @@ var init_guardrail_finder = __esm({
     MAX_PROPOSALS = 8;
     git2 = (root, args) => {
       try {
-        return execFileSync17("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }).trim();
+        return execFileSync16("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 32 * 1024 * 1024 }).trim();
       } catch {
         return null;
       }
@@ -46262,7 +46262,7 @@ __export(picture_command_exports, {
   surfaceGuidance: () => surfaceGuidance,
   writePicture: () => writePicture
 });
-import { execFileSync as execFileSync18 } from "node:child_process";
+import { execFileSync as execFileSync17 } from "node:child_process";
 import { existsSync as existsSync59, mkdirSync as mkdirSync36, readFileSync as readFileSync64, readdirSync as readdirSync29, writeFileSync as writeFileSync37 } from "node:fs";
 import { dirname as dirname27, join as join66 } from "node:path";
 function changeSince(root, since2, files2) {
@@ -46471,7 +46471,7 @@ var init_picture_command = __esm({
     init_factory_fault();
     git3 = (root, args) => {
       try {
-        return execFileSync18("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).trim();
+        return execFileSync17("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).trim();
       } catch {
         return null;
       }
@@ -46504,7 +46504,7 @@ __export(evidence_command_exports, {
   evidenceCommand: () => evidenceCommand,
   notLookedSentence: () => notLookedSentence
 });
-import { execFileSync as execFileSync19 } from "node:child_process";
+import { execFileSync as execFileSync18 } from "node:child_process";
 import { existsSync as existsSync60, mkdirSync as mkdirSync37, readFileSync as readFileSync65, writeFileSync as writeFileSync38 } from "node:fs";
 import { dirname as dirname28, extname as extname9, join as join67, resolve as resolve7, sep as sep9 } from "node:path";
 function defaultEvidenceDir(role) {
@@ -46518,7 +46518,7 @@ function headCommit() {
   const env = process.env["COMMIT"] ?? process.env["BSF_COMMIT"];
   if (env !== void 0 && env !== "") return env;
   try {
-    return execFileSync19("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync18("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
@@ -47798,7 +47798,7 @@ var init_product_intent = __esm({
 });
 
 // src/commands/guardrails-summary.ts
-import { execFileSync as execFileSync20 } from "node:child_process";
+import { execFileSync as execFileSync19 } from "node:child_process";
 function summarize2(list2, files2) {
   const active = activeOf(list2);
   const ofKind = (k) => active.filter((g) => g.kind === k);
@@ -47820,7 +47820,7 @@ function summarize2(list2, files2) {
   };
 }
 function repoFiles(root) {
-  const out = execFileSync20("git", ["-C", root, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const out = execFileSync19("git", ["-C", root, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return out.split(/\r?\n/).filter((l) => l !== "").map((l) => l.replace(/\\/g, "/"));
 }
 var init_guardrails_summary = __esm({
@@ -48901,7 +48901,7 @@ __export(garden_audit_exports, {
   withFilesChecked: () => withFilesChecked,
   worthReading: () => worthReading
 });
-import { execFileSync as execFileSync21 } from "node:child_process";
+import { execFileSync as execFileSync20 } from "node:child_process";
 import { createHash as createHash20 } from "node:crypto";
 function ruleVersion(g) {
   return short(JSON.stringify([g.id, g.kind, g.rule, g.scope ?? [], g.bad ?? "", g.good ?? "", g.steps ?? [], g.must_be_true ?? [], g.covers ?? []]));
@@ -48916,7 +48916,7 @@ function fileListVersion(rules) {
   return short(rules.map(ruleVersion).sort().join(","));
 }
 function trackedHashes(root) {
-  const out = execFileSync21("git", ["ls-files", "-s", "-z"], { cwd: root, maxBuffer: 256 * 1024 * 1024 }).toString("utf8");
+  const out = execFileSync20("git", ["ls-files", "-s", "-z"], { cwd: root, maxBuffer: 256 * 1024 * 1024 }).toString("utf8");
   const files2 = /* @__PURE__ */ new Map();
   for (const entry of out.split("\0")) {
     const m = /^(\d+) ([0-9a-f]+) \d\t(.+)$/s.exec(entry);
@@ -48951,14 +48951,14 @@ function withFilesChecked(audit, checked, tracked) {
 }
 function changedBetween(root, from, to = "HEAD") {
   try {
-    const out = execFileSync21("git", ["diff", "--name-only", "-z", `${from}`, to], { cwd: root, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
+    const out = execFileSync20("git", ["diff", "--name-only", "-z", `${from}`, to], { cwd: root, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
     return out.split("\0").filter((f) => f !== "");
   } catch {
     return null;
   }
 }
 function headCommit2(root) {
-  return execFileSync21("git", ["rev-parse", "HEAD"], { cwd: root }).toString("utf8").trim();
+  return execFileSync20("git", ["rev-parse", "HEAD"], { cwd: root }).toString("utf8").trim();
 }
 var AUDIT_PATH, short, NOT_TEXT, NOT_WORTH, WHY_ORDER;
 var init_garden_audit = __esm({
@@ -83885,7 +83885,7 @@ var init_talk_limits = __esm({
 });
 
 // src/commands/talk-tools.ts
-import { execFileSync as execFileSync22 } from "node:child_process";
+import { execFileSync as execFileSync21 } from "node:child_process";
 import { closeSync, openSync as openSync4, readFileSync as readFileSync77, readSync, readdirSync as readdirSync30, realpathSync as realpathSync3, statSync as statSync21 } from "node:fs";
 import { isAbsolute as isAbsolute5, join as join82, relative as relative9, resolve as resolve12, sep as sep11 } from "node:path";
 function confine(root, asked) {
@@ -83914,7 +83914,7 @@ function isBinary(path5) {
 }
 function git4(root, args) {
   try {
-    return execFileSync22("git", ["-C", root, "-c", "core.quotepath=off", ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+    return execFileSync21("git", ["-C", root, "-c", "core.quotepath=off", ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) {
     const err = e;
     if (err.status === 1 && (err.stderr ?? "") === "") return "";
@@ -85197,7 +85197,7 @@ __export(local_hook_agents_exports, {
   withoutHermesHook: () => withoutHermesHook,
   withoutNestedHook: () => withoutNestedHook
 });
-import { execFileSync as execFileSync23, spawn as spawn10 } from "node:child_process";
+import { execFileSync as execFileSync22, spawn as spawn10 } from "node:child_process";
 import { existsSync as existsSync72, mkdirSync as mkdirSync46, readFileSync as readFileSync78, rmSync as rmSync14, writeFileSync as writeFileSync46 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { delimiter, dirname as dirname35, join as join83, posix as posix2, resolve as resolve13, win32 as win322 } from "node:path";
@@ -85745,7 +85745,7 @@ export default { id: "bsf-local-hook", server };
     EXCLUDE_MARK = "# software factory: personal correction hook (this computer only)";
     git5 = (repoPath, args) => {
       try {
-        return execFileSync23("git", ["-C", repoPath, ...args], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
+        return execFileSync22("git", ["-C", repoPath, ...args], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
       } catch {
         return null;
       }
@@ -86777,7 +86777,7 @@ var init_acceptance2 = __esm({
 });
 
 // src/cli.ts
-import { execFileSync as execFileSync24 } from "node:child_process";
+import { execFileSync as execFileSync23 } from "node:child_process";
 
 // src/lib/branch-point.ts
 import { execFileSync } from "node:child_process";
@@ -87127,7 +87127,7 @@ init_store();
 
 // src/commands/uninstall.ts
 init_store();
-import { execFileSync as execFileSync12 } from "node:child_process";
+import { execFileSync as execFileSync11 } from "node:child_process";
 import { existsSync as existsSync29, readFileSync as readFileSync31, realpathSync as realpathSync2, rmSync as rmSync7 } from "node:fs";
 import { join as join35, resolve as resolve2, sep as sep6 } from "node:path";
 
@@ -87498,7 +87498,7 @@ function isFactoryTrackingName(name) {
 function listFactoryBranches(root) {
   const git6 = (args) => {
     try {
-      return execFileSync12("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+      return execFileSync11("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
     } catch {
       return "";
     }
@@ -87518,14 +87518,14 @@ function removeLocalFactoryBranches(root) {
   for (const name of listed.local) {
     if (name === listed.current) continue;
     try {
-      execFileSync12("git", ["-C", root, "branch", "-D", name], { stdio: "ignore" });
+      execFileSync11("git", ["-C", root, "branch", "-D", name], { stdio: "ignore" });
       deletedLocal.push(name);
     } catch {
     }
   }
   for (const name of listed.tracking) {
     try {
-      execFileSync12("git", ["-C", root, "branch", "-dr", name], { stdio: "ignore" });
+      execFileSync11("git", ["-C", root, "branch", "-dr", name], { stdio: "ignore" });
       deletedTracking.push(name);
     } catch {
     }
@@ -87544,13 +87544,13 @@ function comparablePath(p) {
 function listFactoryWorktrees(root) {
   let text2;
   try {
-    text2 = execFileSync12("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+    text2 = execFileSync11("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
   } catch {
     return [];
   }
   let here2 = comparablePath(root);
   try {
-    here2 = comparablePath(execFileSync12("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
+    here2 = comparablePath(execFileSync11("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
   } catch {
   }
   const inside2 = `${comparablePath(join35(root, LOCAL_FACTORY_DIR))}/`;
@@ -87567,14 +87567,14 @@ function listFactoryWorktrees(root) {
 }
 function removeFactoryWorktrees(root) {
   try {
-    execFileSync12("git", ["-C", root, "worktree", "prune"], { stdio: "ignore" });
+    execFileSync11("git", ["-C", root, "worktree", "prune"], { stdio: "ignore" });
   } catch {
   }
   const removed = [];
   const kept = [];
   for (const w of listFactoryWorktrees(root)) {
     try {
-      execFileSync12("git", ["-C", root, "worktree", "remove", "--", w.path], { stdio: "pipe" });
+      execFileSync11("git", ["-C", root, "worktree", "remove", "--", w.path], { stdio: "pipe" });
       removed.push(w.path);
     } catch (e) {
       const stderr = String(e.stderr ?? "").trim();
@@ -88248,7 +88248,7 @@ init_gates();
 init_gates_run();
 init_enforcement();
 init_schema();
-import { execFileSync as execFileSync13 } from "node:child_process";
+import { execFileSync as execFileSync12 } from "node:child_process";
 import { existsSync as existsSync32, readFileSync as readFileSync35, readdirSync as readdirSync17 } from "node:fs";
 import { join as join39 } from "node:path";
 init_guardrails();
@@ -88306,7 +88306,7 @@ function referencedInWorkflows(root) {
 function execBitProblems(root) {
   let out;
   try {
-    out = execFileSync13("git", ["ls-files", "-s", "--", ".factory/bin"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    out = execFileSync12("git", ["ls-files", "-s", "--", ".factory/bin"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
@@ -88323,7 +88323,7 @@ function isLauncher(path5) {
 }
 function restoreExecBits(root, files2) {
   try {
-    execFileSync13("git", ["update-index", "--chmod=+x", "--", ...files2], { cwd: root, stdio: "ignore" });
+    execFileSync12("git", ["update-index", "--chmod=+x", "--", ...files2], { cwd: root, stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -89152,7 +89152,7 @@ init_run_plan();
 // src/commands/step-report.ts
 init_awf_cost();
 init_prices();
-import { execFileSync as execFileSync14 } from "node:child_process";
+import { execFileSync as execFileSync13 } from "node:child_process";
 import { readFileSync as readFileSync38, existsSync as existsSync35, writeFileSync as writeFileSync20, mkdirSync as mkdirSync17 } from "node:fs";
 
 // src/lib/session.ts
@@ -89282,7 +89282,7 @@ function round4(n) {
 }
 function changedFilesFromGit(root) {
   try {
-    const out = execFileSync14("git", ["status", "--porcelain=v1"], { cwd: root, encoding: "utf8" });
+    const out = execFileSync13("git", ["status", "--porcelain=v1"], { cwd: root, encoding: "utf8" });
     return out.split("\n").map((l) => l.slice(3).trim()).filter((l) => l !== "").map((l) => l.includes(" -> ") ? l.split(" -> ")[1] : l);
   } catch {
     return [];
@@ -91064,7 +91064,7 @@ function requireRepo() {
 }
 function repoFromCheckout() {
   try {
-    const out = execFileSync24("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync23("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return repoSlug(out);
   } catch {
     return null;
@@ -93884,8 +93884,8 @@ async function uninstallCommand(args) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const gh = new GitHub({ repo: requireRepo() });
   const branch = typeof args["branch"] === "string" ? args["branch"] : await gh.defaultBranch();
-  const { execFileSync: execFileSync25 } = await import("node:child_process");
-  const tracked = execFileSync25("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
+  const { execFileSync: execFileSync24 } = await import("node:child_process");
+  const tracked = execFileSync24("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
   const agents = await Promise.resolve().then(() => (init_local_hook_agents(), local_hook_agents_exports));
   const hookEnv = agents.realEnv();
   const hooked = agents.installedAgents(hookEnv, root);
