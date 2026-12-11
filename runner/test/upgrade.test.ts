@@ -201,7 +201,8 @@ describe("the pull request text", () => {
   // Seen live: an upgrade deleted the rule pack the repository wrote for its
   // own lint rules, and the next check said those guardrails pointed at nothing.
   it("keeps a rule pack the repository wrote, and removes one an earlier release shipped and this one dropped", () => {
-    installed("2.0.0");
+    // A candidate of the release being applied: always older than it, in the same major, whatever number the release has.
+    installed(`${readFileSync(join(REPO_ROOT, "skill/runner/VERSION"), "utf8").trim().split(/\s+/)[0]}-rc.1`);
     put(".factory/rules/mine.yaml", "rules: []\n");
     put(".factory/rules/dropped.yaml", "rules: []\n");
     put(".factory/bin/MANIFEST", `${"a".repeat(64)}  .factory/rules/dropped.yaml\n`);
