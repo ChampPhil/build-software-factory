@@ -18,8 +18,11 @@ const stored = (answers: PromiseAnswer[]): StoredReport => ({
 describe("the report schema", () => {
   const base = { schema: "pr-report/2", summary: ["x"], blocks: [] };
   const check = (a: unknown) => validate("pr-report", { ...base, answers: [a] });
-  it("refuses not_checked with no reason kind", () => {
-    expect(check({ promise: P, answer: "not_checked", why: "I did not try" }).ok).toBe(false);
+  it("still reads an old stored answer with no reason kind (a role is refused one when it writes it: see agent-check)", () => {
+    expect(check({ promise: P, answer: "not_checked", why: "I did not try" }).ok).toBe(true);
+  });
+  it("refuses a reason kind that is not one of the three", () => {
+    expect(check({ promise: P, answer: "not_checked", reason_kind: "lazy", why: "x" }).ok).toBe(false);
   });
   it("refuses not_checked with no sentence", () => {
     expect(check({ promise: P, answer: "not_checked", reason_kind: "not_tried" }).ok).toBe(false);

@@ -188,6 +188,10 @@ function answerKindProblems(answers: readonly PromiseAnswer[], ctx: Ctx): string
     const guard = isGuardrailCheck(a.promise) || fresh;
     if (a.answer === "not_checked" && guard) {
       out.push(`the guardrail check "${short(a.promise)}" is answered "not_checked", which is not an answer for a guardrail check. Do it in the running app and answer holds or broken. If this change cannot affect it, answer "not_affected" and say why. If the sandbox lacks something it needs, answer "could_not_do", say what is missing, and write sandbox-report.json`);
+    } else if (a.answer === "not_checked" && !guard && (a as { reason_kind?: string }).reason_kind === undefined) {
+      // Required here, when a role writes the answer, and not in the stored shape: reports
+      // written before this existed must stay readable.
+      out.push(`the promise "${a.promise.slice(0, 80)}" is answered "not_checked" with no reason_kind. Add "reason_kind": tried_and_blocked (you tried and something stopped you), not_possible_here (this sandbox truly cannot do it) or not_tried (you did not try; it will be sent back to be tried). Then say why in one plain sentence`);
     } else if (a.answer === "not_checked" && !guard && (a.why ?? "").trim() === "") {
       out.push(`the promise "${a.promise.slice(0, 80)}" is answered "not_checked" with no sentence saying why. Add "why": what you tried and what happened, or why this sandbox cannot do it, or that you did not try. Say it in one plain sentence`);
     } else if ((a.answer === "not_affected" || a.answer === "could_not_do") && !guard) {

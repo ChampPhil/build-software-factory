@@ -442,6 +442,12 @@ describe("bsf check and the answers for guardrail checks", () => {
     expect(await verifierSays([...base, own({ answer: "not_checked", reason_kind: "tried_and_blocked", why: "w" })], { promises: ["It works", "It is fast", check, fresh] })).toBe("");
   });
 
+  it("refuses a not_checked answer with no reason_kind when a role writes it, and says what to add", async () => {
+    const what = await verifierSays([okCheck, okFresh, { promise: "It is fast", answer: "not_checked", why: "w" }], { promises: ["It works", "It is fast", check, fresh] });
+    expect(what).toContain("no reason_kind");
+    expect(what).toContain("not_tried");
+  });
+
   it("refuses could_not_do with no sandbox report, and takes it when the report names the same missing thing", async () => {
     const stuck = { promise: check, answer: "could_not_do", why: "tried to sign up and the mail service is missing", missing: "a test mail service" };
     expect(await verifierSays([stuck, okFresh])).toContain("there is no sandbox-report.json");

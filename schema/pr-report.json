@@ -338,8 +338,7 @@
             },
             "then": {
               "required": [
-                "why",
-                "reason_kind"
+                "why"
               ],
               "properties": {
                 "why": true,
