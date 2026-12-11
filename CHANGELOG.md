@@ -4,6 +4,10 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v1.0.0
+
+- The numbering starts again at 1.0.0 so the public version is easy to understand. The code is exactly what was released as 2.0.13: nothing about how the factory works changed. The earlier 1.x and 2.x entries below are its history, and they belong to the numbering that came before. A repository on an earlier 2.x release does not see 1.0.0 as an update, because the number is lower. Install it once by hand (re-run the setup skill's update step), and from then on upgrades arrive as usual.
+
 ## v2.0.13
 
 - The dashboard's Talk tab drew a person's message and the factory's plan as full-width cards, then capped the words inside at a narrower line length, so the right half of the card sat empty and the text looked squeezed. A person's message card now fits its words (up to a readable width), and the plan card's words fill the card. No other page had text narrower than the box around it.
