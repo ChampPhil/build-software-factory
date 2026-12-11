@@ -9,6 +9,8 @@ import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
 import { shownBefore } from "@/components/evidence";
 import { Proof } from "@/components/proof";
+import { JudgePanel, useRequestWaiting } from "@/components/judge";
+import { draftWords } from "@/lib/judge";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
@@ -80,6 +82,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const checks = useCheckRuns(client, sha);
   const proof = useProofReports(client, workItem);
   const second = useSecondLook(client, workItem);
+  const request = useRequestWaiting(client, workItem);
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -185,6 +188,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
           </ul>
         </section>
       )}
+
+      <JudgePanel client={client} workItem={workItem} head={p.head.sha} checks={checks.state === "ready" ? checks.data : []} request={request.state === "ready" ? request.data : null} />
 
       <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
@@ -331,7 +336,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       {open && p.draft && (
         <div className="mergebar draft">
           <div className="in">
-            <span className="what">Draft: the factory hasn&rsquo;t finished with this.</span>
+            <span className="what">{draftWords(request.state === "ready" ? request.data?.waiting : null, request.state === "ready" ? request.data?.status : null)}</span>
             <button className="btn quiet" type="button" onClick={() => void close()}>
               Close without merging
             </button>

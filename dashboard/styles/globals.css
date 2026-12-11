@@ -1342,3 +1342,25 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .pr-second { margin: 0 0 1.25rem; }
 .pr-second ul { margin: 0; padding-left: 1.1rem; }
 .pr-second li { margin-bottom: .4rem; }
+
+/* The acceptance judge and the note on why a change is parked. Amber is waiting or "no"; red is kept for what is broken. */
+.judge { max-width: var(--measure); margin: 0 0 1.5rem; padding: 1rem 1.2rem; border-radius: 14px; background: var(--busy-wash); box-shadow: inset 4px 0 0 var(--ink-3); }
+.judge.no, .judge.stalled { background: var(--care-wash); box-shadow: inset 4px 0 0 var(--care); }
+.judge.yes { background: var(--done-wash); box-shadow: inset 4px 0 0 var(--done); }
+.judge.broke { background: var(--stop-wash); box-shadow: inset 4px 0 0 var(--stop); }
+.judge .sect { margin: 0 0 .4rem; }
+.judge p { margin: .3rem 0; }
+.judge-lead { font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+.judge-surfaces { list-style: none; margin: .8rem 0 .4rem; padding: 0; display: grid; gap: .9rem; }
+.judge-surface-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.judge-problem { margin: .5rem 0 0 1.6rem; }
+.judge-problem p { margin: 0 0 .4rem; }
+.judge-shot { display: block; width: 100%; max-width: 32rem; max-height: 22rem; object-fit: contain; object-position: top left; border-radius: 10px; box-shadow: 0 0 0 1px var(--rule); background: var(--sheet); }
+.judge-shot.gone { padding: .8rem 1rem; color: var(--ink-3); font-size: .9rem; }
+.judge-next { margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--rule); }
+.waiting-note { max-width: var(--measure); margin: 0 0 1.5rem; padding: 1rem 1.2rem; border-radius: 14px; background: var(--care-wash); box-shadow: inset 4px 0 0 var(--care); }
+.waiting-note.acting { background: var(--busy-wash); box-shadow: inset 4px 0 0 var(--ink-3); }
+.waiting-lead { margin: 0 0 .5rem; font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+.waiting-note dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+.waiting-note dt { color: var(--ink-3); }
+.waiting-note dd { margin: 0; }
