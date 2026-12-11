@@ -1183,8 +1183,9 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .convo { display: flex; flex-direction: column; gap: 1.6rem; padding: .25rem 0 1.5rem; }
 .convo .who { font-size: .85rem; color: var(--ink-3); display: flex; gap: .6rem; margin-bottom: .3rem; }
 /* The person's words sit in the same column as the factory's, set apart by a card and an accent edge, not by a narrower, right-hand column. */
-.said-p { align-self: stretch; max-width: none; background: var(--sheet); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--rule), inset 3px 0 0 var(--you); padding: .85rem 1.15rem .85rem 1.3rem; }
-.said-p .words, .said-f .words { max-width: 72ch; }
+.said-p { align-self: flex-start; max-width: min(100%, 64rem); background: var(--sheet); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--rule), inset 3px 0 0 var(--you); padding: .85rem 1.15rem .85rem 1.3rem; }
+.said-p .words { max-width: none; }
+.said-f .words { max-width: 72ch; }
 .said-p .words > * { margin-block: .35rem; }
 .said-p.sending { opacity: .65; }
 .said-act { align-self: flex-start; margin: -1rem 0 0; font-size: .9rem; color: var(--ink-3); }
@@ -1211,17 +1212,17 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .looked > summary, .plan-old > summary, .plan-changed > summary, .plan-details > summary { cursor: pointer; color: var(--ink-3); font-size: .9rem; width: fit-content; }
 .looked > summary:hover, .plan-old > summary:hover, .plan-changed > summary:hover, .plan-details > summary:hover { color: var(--ink); }
 .plan-details { margin-top: 1.2rem; }
-.plan-details > :not(summary) { margin-top: .6rem; color: var(--ink-2); font-size: .95rem; max-width: 44rem; }
+.plan-details > :not(summary) { margin-top: .6rem; color: var(--ink-2); font-size: .95rem; }
 
 /* What will be built: the one structured step, agreed to or corrected. */
-.plan { background: var(--sheet); border-radius: 22px; box-shadow: inset 0 0 0 2px var(--you), var(--shadow); padding: 1.8rem 2.1rem 1.7rem; max-width: none; animation: arrive .35s ease-out; }
+.plan { background: var(--sheet); border-radius: 22px; box-shadow: inset 0 0 0 2px var(--you), var(--shadow); padding: 1.8rem 2.1rem 1.7rem; max-width: 64rem; animation: arrive .35s ease-out; }
 .plan > header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .plan h2 { font-size: 1.05rem; font-weight: 650; margin: 0; color: var(--you); }
 .plan > header span { color: var(--ink-3); font-size: .9rem; }
-.plan-build { font-family: var(--voice); font-optical-sizing: auto; font-size: 1.5rem; line-height: 1.42; margin: .7rem 0 1.4rem; text-wrap: pretty; max-width: 44rem; }
+.plan-build { font-family: var(--voice); font-optical-sizing: auto; font-size: 1.5rem; line-height: 1.42; margin: .7rem 0 1.4rem; text-wrap: pretty; }
 .plan-goal { border-left: 3px solid var(--done); padding: .1rem 0 .1rem 1.1rem; }
 .plan h3, .plan-old h3 { font-size: .88rem; font-weight: 650; color: var(--ink-3); margin: 0 0 .3rem; }
-.plan-goal p { margin: 0; font-size: 1.12rem; font-weight: 560; max-width: 42rem; }
+.plan-goal p { margin: 0; font-size: 1.12rem; font-weight: 560; }
 .plan-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.4rem 2rem; margin-top: 1.5rem; }
 .plan-cols ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
 .plan-yes li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: .6rem; align-items: start; }
