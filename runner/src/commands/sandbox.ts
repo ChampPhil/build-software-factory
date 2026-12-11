@@ -3,7 +3,7 @@ import { livePhase } from "../lib/live-phase.js";
 import { sandboxSettings } from "../lib/settings.js";
 import { assertAgentCanSee, stringValues } from "../lib/agent-visible.js";
 import { PORT_POOL, planPorts, portsRecord, type PortPlan } from "../lib/ports.js";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { applyInterception, startStubs, type InterceptedStub } from "./stubs.js";
@@ -19,6 +19,8 @@ import { bootProblems, namesFromBootLog } from "./boot-checks.js";
 import type { CachedStep } from "./command-cache.js";
 import { serverOf, waysOf } from "../lib/ways.js";
 import { plainRun, since, StepRunner, tailOf, type Phase, type StepName, type StepOutcome } from "./step-runner.js";
+import { ensureHowToUse, HOW_TO_USE_PATH } from "../lib/how-to-use.js";
+import { networkNote, retryWhileNetworkTrouble } from "../lib/transient.js";
 
 export { tailOf, type StepAttempt, type StepOutcome, type Phase } from "./step-runner.js";
 
@@ -405,6 +407,36 @@ async function waitForServiceReady(
 }
 
 /**
+ * Start one service container, trying again when the failure is the network and not the service.
+ *
+ * A service image is fetched from a registry the first time it runs, and a registry
+ * fails for a minute now and then. That is not the change's fault, so it is tried
+ * again after a wait. Any other failure (a port taken, a bad setting) is reported at once.
+ *
+ * Returns whether it started, what it printed, and, when it still failed from the
+ * network, one plain sentence saying so.
+ */
+export async function runServiceContainer(
+  svc: { readonly name: string },
+  args: readonly string[],
+  log: (line: string) => void,
+  run: (args: readonly string[]) => { status: number | null; stdout: string; stderr: string } = (a) => {
+    const r = spawnSync("docker", [...a], { encoding: "utf8" });
+    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  },
+  sleep?: (s: number) => Promise<void>,
+): Promise<{ readonly ok: boolean; readonly status: number | null; readonly text: string; readonly note: string | null }> {
+  const out = await retryWhileNetworkTrouble(
+    () => {
+      const r = run(args);
+      return { ok: r.status === 0, status: r.status, text: `${r.stdout}\n${r.stderr}` };
+    },
+    { what: `starting ${svc.name}`, log, ...(sleep === undefined ? {} : { sleep }) },
+  );
+  return { ok: out.result.ok, status: out.result.status, text: out.result.text, note: out.trouble === null ? null : networkNote(out.trouble, out.tries) };
+}
+
+/**
  * Build the `docker run` argument vector for a declared sandbox service.
  *
  * Keeps container naming, port mapping (`port:container_port` plus `extra_ports`),
@@ -487,7 +519,8 @@ export async function startSandbox(opts: {
     clearContainer(`bsf-${svc.name}`);
     const args = dockerRunArgs(svc);
     log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
-    execFileSync("docker", args, { stdio: "inherit" });
+    const started = await runServiceContainer(svc, args, log);
+    if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `\n${started.note}`}`);
     if (!(await waitForServiceReady(svc, 90_000))) {
       throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
     }
@@ -522,6 +555,8 @@ export async function startSandbox(opts: {
     const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     if (!current.split("\n").includes(RUNTIME_ENV)) appendFileSync(exclude, `${RUNTIME_ENV}\n`);
   }
+  // The roles are told to follow how-to-use.md. A repository without one gets a default made from this recipe.
+  if (ensureHowToUse(opts.workspace, m, excludeFromGit)) log(`wrote a default ${HOW_TO_USE_PATH}: the repository has none`);
 
   if (m.commands.install !== null) {
     // Only the manifest's variables, plus what a shell needs to find tools.
@@ -990,13 +1025,13 @@ export async function trialSandbox(opts: {
     let all = true;
     for (const svc of m.services) {
       clearContainer(`bsf-${svc.name}`);
-      const r = spawnSync("docker", dockerRunArgs(svc), { encoding: "utf8" });
-      const up = r.status === 0 && (await waitForServiceReady(svc, 90_000));
+      const r = await runServiceContainer(svc, dockerRunArgs(svc), log);
+      const up = r.ok && (await waitForServiceReady(svc, 90_000));
       if (!up) {
         all = false;
         if (record) {
           steps.push({ step: "install", command: `docker run ${svc.image}`, ok: false, exit: r.status, seconds: 0,
-            tail: tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}\n${svc.name} did not open port ${svc.port}`) });
+            tail: tailOf(`${r.text}\n${svc.name} did not open port ${svc.port}${r.note === null ? "" : `\n${r.note}`}`) });
         }
       }
     }

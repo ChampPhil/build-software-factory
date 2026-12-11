@@ -103,8 +103,14 @@ export function dollars(n: number | null): string {
 
 export const BUDGET_REASON = "stopped on budget";
 
+/**
+ * What to change when a step ran out. A step is given its part of the month's money that is left:
+ * what is left, shared between the runs that may happen at once. So the two things that make a part
+ * larger are more money for the month and fewer runs sharing it. `limits.max_step_usd` only lowers a
+ * step's part, so it is not offered here: raising it changes nothing.
+ */
 export const BUDGET_REMEDY =
-  "Raise `limits.max_step_usd` in `.factory/definition/factory.yaml` (the most one step may spend), or this pipeline's share of the monthly budget (`budget.shares`, `budget.monthly_usd`), then comment `/retry`";
+  "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml` (every step is given a part of what is left this month), or lower `limits.concurrency.max_runs` (fewer runs share the money, so each step gets a bigger part). Gardening and reviews also have a share of it, `budget.shares`. Then comment `/retry`";
 
 /** One sentence: which step stopped, what it spent, and its cap. */
 export function budgetReason(role: string, stop: BudgetStop): string {

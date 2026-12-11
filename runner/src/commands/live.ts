@@ -301,6 +301,8 @@ export interface LiveIO {
   /** Bytes of the stream log after `offset`, and the new offset. */
   readonly readLog: (offset: number) => { readonly text: string; readonly offset: number };
   readonly readUsage: () => string;
+  /** Tell the agent where it stands: what the step has spent and what it may spend, in dollars. Called when the spending changes. */
+  readonly writeLimits?: (spentUsd: number, capUsd: number) => void;
   /** Lines of the phases file after `offset` (`bsf sandbox start` and the like write it). */
   readonly readPhases?: (offset: number) => { readonly text: string; readonly offset: number };
   readonly createCheck: (title: string, summary: string) => Promise<number>;
@@ -330,6 +332,7 @@ export class LiveReporter {
     const now = io.now().toISOString();
     this.state = { role: init.role, workItem: init.workItem, startedAt: now, lines: [], spentUsd: null, capUsd: init.capUsd, attempt: init.attempt, finished: null, heartbeatAt: now };
     this.clean = redactor(init.redactValues ?? []);
+    if (init.capUsd !== null) io.writeLimits?.(0, init.capUsd);
     this.links = init.links ?? {};
     this.planOf = init.plan ?? (() => null);
   }
@@ -375,7 +378,10 @@ export class LiveReporter {
       if (done.text === "Finished") agentDone = true;
       else finished = "neutral";
     }
-    if (spent !== null && spent !== this.state.spentUsd) changed = true;
+    if (spent !== null && spent !== this.state.spentUsd) {
+      changed = true;
+      if (this.state.capUsd !== null) this.io.writeLimits?.(spent, this.state.capUsd);
+    }
     if (changed) {
       this.state = {
         ...this.state,

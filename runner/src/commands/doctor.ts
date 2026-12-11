@@ -469,6 +469,16 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     if (f !== null) add("picture", f.severity, f.detail, f.repair);
   }
 
+  did("how to use the product");
+  if (existsSync(join(opts.root, ".factory/sandbox/manifest.json")) && !existsSync(join(opts.root, ".factory/sandbox/how-to-use.md"))) {
+    add(
+      "how to use the product",
+      "note",
+      "there is no .factory/sandbox/how-to-use.md, the page that tells the agents how to use the product. The factory writes a default one from the sandbox recipe on every run, so the agents are not left without it",
+      "to change what it says, commit your own .factory/sandbox/how-to-use.md; the factory then leaves yours alone",
+    );
+  }
+
   did("event policy");
   const policy = await eventPolicyFinding(opts.gh);
   if (policy !== null) add("event policy", "broken", policy.detail, policy.repair);

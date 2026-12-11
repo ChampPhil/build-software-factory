@@ -15,6 +15,7 @@
  * the first error turns it off for the rest of the run with one log line.
  */
 
+import { networkNote, networkTrouble, RETRY_WAITS_SECONDS, sleepSeconds } from "../lib/transient.js";
 import { spawnSync } from "node:child_process";
 import {
   CACHED_ORDER,
@@ -92,6 +93,8 @@ export class StepRunner {
   readonly restored: CachedStep[] = [];
   /** Steps that failed once and passed on the second attempt. */
   readonly unstable: StepName[] = [];
+  /** How a wait between tries is made; a test replaces it with one that returns at once. */
+  sleep: (seconds: number) => Promise<void> = sleepSeconds;
   private cache: CommandCacheFile | null;
   private cacheOn: boolean;
   private lastSnapshot: Map<string, string> | null = null;
@@ -254,6 +257,7 @@ export class StepRunner {
     attempts.push({ exit: first.status, seconds: since(t0), tail: tailOf(`${first.stdout}\n${first.stderr}`), traced: first.traced });
     this.mark(step, t0);
     let ok = first.status === 0;
+    let lastText = `${first.stdout}\n${first.stderr}`;
     if (!ok && opts.retry && (attempts[0]?.seconds ?? 0) <= SECOND_ATTEMPT_LIMIT_SECONDS) {
       if (opts.beforeRetry !== undefined) await opts.beforeRetry();
       this.log(`${step}: failed (exit ${String(first.status)}); trying once more without the tracer`);
@@ -262,7 +266,32 @@ export class StepRunner {
       attempts.push({ exit: second.status, seconds: since(t1), tail: tailOf(`${second.stdout}\n${second.stderr}`), traced: false });
       this.mark(`${step} (second attempt)`, t1);
       ok = second.status === 0;
+      lastText = `${second.stdout}\n${second.stderr}`;
       if (ok) this.unstable.push(step);
+    }
+    // A step that keeps failing with the network's words (a package server, a download host) is tried
+    // again after a wait, a few times. Anything else that failed is real and is not run again.
+    let trouble: string | null = null;
+    if (!ok && opts.retry && networkTrouble(lastText) !== null) {
+      for (const wait of RETRY_WAITS_SECONDS) {
+        trouble = networkTrouble(lastText);
+        if (trouble === null) break;
+        this.log(`${step}: failed because ${trouble}. Trying again in ${wait} seconds.`);
+        await this.sleep(wait);
+        if (opts.beforeRetry !== undefined) await opts.beforeRetry();
+        const t2 = Date.now();
+        const again = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
+        attempts.push({ exit: again.status, seconds: since(t2), tail: tailOf(`${again.stdout}\n${again.stderr}`), traced: false });
+        this.mark(`${step} (try ${attempts.length})`, t2);
+        lastText = `${again.stdout}\n${again.stderr}`;
+        ok = again.status === 0;
+        if (ok) {
+          this.unstable.push(step);
+          trouble = null;
+          break;
+        }
+        trouble = networkTrouble(lastText);
+      }
     }
 
     let notCached: string | undefined;
@@ -307,7 +336,7 @@ export class StepRunner {
       ok,
       exit: last.exit,
       seconds: Math.round(attempts.reduce((n, a) => n + a.seconds, 0)),
-      tail: last.tail,
+      tail: !ok && trouble !== null ? `${last.tail}\n${networkNote(trouble, attempts.length)}` : last.tail,
       attempts,
       ...(cached !== null && this.cacheActive ? { cache_seconds: seconds } : {}),
       ...(notCached === undefined ? {} : { not_cached: notCached }),

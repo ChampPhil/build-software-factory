@@ -448,6 +448,49 @@ describe("bsf check and the answers for guardrail checks", () => {
     expect(what).toContain("not_tried");
   });
 
+  describe("an answer that this sandbox cannot do it", () => {
+    const own = (why: string): unknown => ({ promise: "It is fast", answer: "not_checked", reason_kind: "not_possible_here", why });
+    const run = (why: string): Promise<string> => verifierSays([okCheck, okFresh, own(why)], { promises: ["It works", "It is fast", check, fresh] });
+    let agent: string;
+    beforeEach(() => {
+      agent = mkdtempSync(join(tmpdir(), "bsf-agent-"));
+      process.env["BSF_AGENT_DIR"] = agent;
+      delete process.env["BSF_CONTROL_URL"];
+    });
+    afterEach(() => {
+      delete process.env["BSF_AGENT_DIR"];
+      rmSync(agent, { recursive: true, force: true });
+    });
+
+    it("stands when the agent was given no way to restart the app", async () => {
+      expect(await run("The sandbox has no app to start.")).toBe("");
+    });
+    it("is refused when the agent has a way to restart the app and has not tried it", async () => {
+      writeFileSync(join(agent, "app.json"), JSON.stringify({ url: "http://x", control: 4321 }));
+      const what = await run("I cannot set the settings or restart it.");
+      expect(what).toContain("not_possible_here");
+      expect(what).toContain("sandbox restart --set NAME=value");
+      expect(what).toContain("No setting is involved");
+    });
+    it("stands once the agent has tried to restart it", async () => {
+      writeFileSync(join(agent, "app.json"), JSON.stringify({ url: "http://x", control: 4321 }));
+      writeFileSync(join(agent, "restart-attempts.log"), "2026-12-11T00:00:00Z\n");
+      expect(await run("I restarted it with the setting on and it still could not be reached.")).toBe("");
+    });
+    it("stands when the agent says no setting is involved", async () => {
+      writeFileSync(join(agent, "app.json"), JSON.stringify({ url: "http://x", control: 4321 }));
+      expect(await run("No setting is involved: the sandbox has no card network to call.")).toBe("");
+    });
+    it("is found from the environment's control address too", async () => {
+      process.env["BSF_CONTROL_URL"] = "http://host.docker.internal:4321";
+      try {
+        expect(await run("I cannot restart it.")).toContain("sandbox restart");
+      } finally {
+        delete process.env["BSF_CONTROL_URL"];
+      }
+    });
+  });
+
   it("refuses could_not_do with no sandbox report, and takes it when the report names the same missing thing", async () => {
     const stuck = { promise: check, answer: "could_not_do", why: "tried to sign up and the mail service is missing", missing: "a test mail service" };
     expect(await verifierSays([stuck, okFresh])).toContain("there is no sandbox-report.json");
