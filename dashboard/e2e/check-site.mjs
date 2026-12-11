@@ -263,6 +263,13 @@ try {
     const talk = await page.locator("main").innerText();
     check(/Done when/.test(talk) && /You decided/.test(talk) && /Not part of this/.test(talk) && /Version 1, replaced/.test(talk), "the summary card lays out the goal, decisions and what is left out, with the old version folded");
     check(!/\*\*|bsf:|▍/.test(talk), "with no Markdown or markers showing");
+    // A card must not be wider than its words: a message or plan card half empty on the right looks like squeezed text.
+    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".said-p, .plan")].filter((card) => {
+      const cs = getComputedStyle(card);
+      const inner = card.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return [...card.querySelectorAll(".words p, .plan-build, .plan-goal p")].some((t) => t.getBoundingClientRect().height > 60 && t.getBoundingClientRect().width < inner * 0.8);
+    }).length);
+    check(squeezed === 0, "message and plan cards are no wider than their text");
     check(/Looked at 3 things/.test(talk) && /\$0\.06 of \$1\.00/.test(talk), "a finished message folds its trail, and the spend is shown against the allowance");
     await page.getByRole("button", { name: "Something’s off" }).click();
     check(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Your reply", "disagreeing goes straight to the reply box");

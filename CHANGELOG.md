@@ -4,6 +4,10 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.13
+
+- The dashboard's Talk tab drew a person's message and the factory's plan as full-width cards, then capped the words inside at a narrower line length, so the right half of the card sat empty and the text looked squeezed. A person's message card now fits its words (up to a readable width), and the plan card's words fill the card. No other page had text narrower than the box around it.
+
 ## v2.0.12
 
 - The correction hook is one person's choice (it sends what they type), but Claude Code keeps it in `.claude/settings.local.json` inside the repository. If the repository tracks that file, a commit of everything would share the hook with the team. The install now tells git to keep that file out of their commits, on this computer only: a file git does not track goes in the checkout's own exclude list (`.git/info/exclude`), and a tracked one is marked so git ignores local edits. Nothing the team sees changes, and turning the hook off undoes it. The other agents already keep their hook in the person's home folder.
