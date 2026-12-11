@@ -364,6 +364,8 @@ a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%,
 .pr-promised h3.failed { color: var(--stop); }
 .pr-promised h3.unchecked-h { color: var(--care); }
 .pr-rows li[data-kind="unchecked"] .row-title { color: var(--ink); }
+.pr-rows .row-reason { display: inline-block; margin-left: .6rem; font-size: .8rem; color: var(--care); }
+.pr-rows .row-reason[data-reason="not_tried"], .pr-rows .row-reason[data-reason="unknown"] { font-weight: 700; padding: 0 .4rem; border-radius: .25rem; background: color-mix(in srgb, var(--care) 22%, transparent); }
 .row-more { margin-top: .25rem; }
 .row-more > summary { color: var(--ink-3); font-size: .9rem; cursor: pointer; }
 .row-more > p { margin: .35rem 0 .2rem; color: var(--ink-2); line-height: 1.5; font-size: .95rem; overflow-wrap: anywhere; }

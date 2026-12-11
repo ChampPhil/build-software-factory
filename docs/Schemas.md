@@ -387,7 +387,7 @@ Every adapter returns this report for every agent step; cost tracking, the run f
 Each role that works on a change writes one report. Every idea has one place.
 
 - `summary` (at most three short lines) and `blocks` (files and Mermaid diagrams, in the order to read them).
-- `answers`: one per promise, as written. `answer` is `holds` (add `seen`: `directly` if it was seen in the running app or its real output, `tests` if only tests show it; and `evidence`), `broken` (add `why`) or `not_checked` (add `why`: what was missing).
+- `answers`: one per promise, as written. `answer` is `holds` (add `seen`: `directly` if it was seen in the running app or its real output, `tests` if only tests show it; and `evidence`), `broken` (add `why`) or `not_checked` (add `reason_kind`: `tried_and_blocked`, `not_possible_here` or `not_tried`; and `why`: one plain sentence of what was tried and what happened, or why it cannot be done here). A promise left `not_tried` is sent back to be tried.
 - `problems`: anything wrong or left undone. Each has `what`, `blocks` (true if the change must not be accepted while it stands) and `next` (only the word `retry` or `needs_person`; `needs_person` adds `need`). It may add `where`, `expected`, `observed`, `promise` and `files`.
 - `focus`, `technical` and `conceptual` as before.
 

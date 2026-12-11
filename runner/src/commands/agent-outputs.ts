@@ -114,7 +114,7 @@ const REPORT_SHAPE = `{
   "answers": [
     { "promise": "<copied as written>", "answer": "holds", "seen": "directly", "evidence": "what you did and saw" },
     { "promise": "<copied as written>", "answer": "broken", "why": "why it is not true" },
-    { "promise": "<copied as written>", "answer": "not_checked", "why": "what was missing" },
+    { "promise": "<copied as written>", "answer": "not_checked", "reason_kind": "tried_and_blocked", "why": "what you tried and what happened" },
     { "promise": "Guardrail check: <copied as written>", "answer": "not_affected", "why": "why this change cannot affect it" },
     { "promise": "Guardrail check: <copied as written>", "answer": "could_not_do", "why": "what you tried and what stopped you", "missing": "what the sandbox lacks" }
   ],
@@ -124,7 +124,7 @@ const REPORT_SHAPE = `{
 }`;
 
 const ANSWER_HINT =
-  'Each answer is exactly one of: { "promise", "answer": "holds", "seen": "directly" or "tests", "evidence": "what you did and saw", "files"? } or { "promise", "answer": "broken", "why", "files"? } or { "promise", "answer": "not_checked", "why" } (only for the promises of this change) or { "promise", "answer": "not_affected", "why" } or { "promise", "answer": "could_not_do", "why", "missing" } (the last two for a guardrail check only; could_not_do needs a sandbox-report.json that names the same missing thing). "why" belongs to every answer but holds; "evidence" and "seen" belong to holds.';
+  'Each answer is exactly one of: { "promise", "answer": "holds", "seen": "directly" or "tests", "evidence": "what you did and saw", "files"? } or { "promise", "answer": "broken", "why", "files"? } or { "promise", "answer": "not_checked", "reason_kind", "why" } (only for the promises of this change; reason_kind is "tried_and_blocked" when you tried and something outside your control stopped you, and why says what you tried and what happened; "not_possible_here" when the sandbox truly cannot do it, and why says which and why; "not_tried" when you did not try, and a promise left not_tried is sent back to be tried) or { "promise", "answer": "not_affected", "why" } or { "promise", "answer": "could_not_do", "why", "missing" } (the last two for a guardrail check only; could_not_do needs a sandbox-report.json that names the same missing thing). "why" belongs to every answer but holds; "evidence" and "seen" belong to holds.';
 const PROBLEM_HINT =
   'Each problem is { "what", "where"?, "expected"?, "observed"?, "promise"?, "files"?, "blocks": true or false, "next": "retry" or "needs_person", "need": required when next is "needs_person" }. "next" is just the word, never an object.';
 
@@ -188,8 +188,10 @@ function answerKindProblems(answers: readonly PromiseAnswer[], ctx: Ctx): string
     const guard = isGuardrailCheck(a.promise) || fresh;
     if (a.answer === "not_checked" && guard) {
       out.push(`the guardrail check "${short(a.promise)}" is answered "not_checked", which is not an answer for a guardrail check. Do it in the running app and answer holds or broken. If this change cannot affect it, answer "not_affected" and say why. If the sandbox lacks something it needs, answer "could_not_do", say what is missing, and write sandbox-report.json`);
+    } else if (a.answer === "not_checked" && !guard && (a.why ?? "").trim() === "") {
+      out.push(`the promise "${a.promise.slice(0, 80)}" is answered "not_checked" with no sentence saying why. Add "why": what you tried and what happened, or why this sandbox cannot do it, or that you did not try. Say it in one plain sentence`);
     } else if ((a.answer === "not_affected" || a.answer === "could_not_do") && !guard) {
-      out.push(`the promise "${a.promise.slice(0, 80)}" is answered "${a.answer}", which only a guardrail check may be. A promise of this change that nobody checked is "not_checked", with why`);
+      out.push(`the promise "${a.promise.slice(0, 80)}" is answered "${a.answer}", which only a guardrail check may be. A promise of this change that nobody checked is "not_checked", with a reason_kind and why`);
     } else if (a.answer === "not_affected" && fresh) {
       out.push(`the new guardrail check "${short(a.promise)}" is answered "not_affected". This pull request adds or changes that check, so it must be done here: answer holds or broken, or "could_not_do" if the sandbox lacks something it needs`);
     } else if (a.answer === "not_affected" && audit) {
@@ -237,7 +239,7 @@ async function reportRules(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
     const promises = promisesOf(ctx.root);
     const said = new Set(answers.map((a) => a.promise.trim().replace(/\s+/g, " ").toLowerCase()));
     for (const p of promises) {
-      if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: ${isGuardrailCheck(p) || isNewGuardrailCheck(p) ? "holds, broken, not_affected or could_not_do (a new check cannot be not_affected)" : "holds, broken or not_checked"}`);
+      if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: ${isGuardrailCheck(p) || isNewGuardrailCheck(p) ? "holds, broken, not_affected or could_not_do (a new check cannot be not_affected)" : "holds, broken or not_checked (with reason_kind: tried_and_blocked, not_possible_here or not_tried)"}`);
     }
   }
   out.push(...answerKindProblems(answers, ctx));

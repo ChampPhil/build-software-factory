@@ -249,7 +249,7 @@
             "maxLength": 1500
           },
           "why": {
-            "description": "For broken: why it is not true. For not_checked: what was missing. For not_affected: why this change cannot affect the check. For could_not_do: what you tried and what stopped you.",
+            "description": "For broken: why it is not true. For not_checked: one plain sentence saying what you tried and what happened, or why it cannot be done here, or that you did not try. For not_affected: why this change cannot affect the check. For could_not_do: what you tried and what stopped you.",
             "type": "string",
             "minLength": 1,
             "maxLength": 1500
@@ -261,6 +261,14 @@
               "type": "string",
               "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
             }
+          },
+          "reason_kind": {
+            "description": "For not_checked, why it was not checked: tried_and_blocked (you tried and something outside your control stopped you; why says what you tried and what happened or the error), not_possible_here (the sandbox or its tools truly cannot do it; why says which and why), or not_tried (you did not try; a promise left not_tried is sent back to be tried).",
+            "enum": [
+              "tried_and_blocked",
+              "not_possible_here",
+              "not_tried"
+            ]
           },
           "missing": {
             "description": "For could_not_do: the one thing the sandbox lacks, in the same words as the sandbox report's needs.",
@@ -330,10 +338,12 @@
             },
             "then": {
               "required": [
-                "why"
+                "why",
+                "reason_kind"
               ],
               "properties": {
                 "why": true,
+                "reason_kind": true,
                 "seen": false,
                 "evidence": false,
                 "files": false,

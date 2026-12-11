@@ -302,6 +302,11 @@ try {
       check(mark !== null && mark !== stop, "a promise nobody could check is not drawn in the red of a failure");
       const heading = await page.evaluate(() => { const h = document.querySelector(".pr-promised h3.unchecked-h"); return h === null ? null : getComputedStyle(h).color; });
       check(heading !== null && heading !== stop, "and its Not checked heading is not red either");
+      // Each unchecked promise says why in plain words: a limit, a try that was blocked, a choice not to try, or nothing.
+      const reasons = await page.evaluate(() => [...document.querySelectorAll('.pr-rows li[data-kind="unchecked"] .row-reason')].map((e) => e.textContent));
+      for (const word of ["Tried, but blocked", "Can't be checked here", "Not tried", "No reason given"]) check(reasons.includes(word), `an unchecked promise says "${word}"`);
+      const untried = await page.evaluate(() => { const e = document.querySelector('.row-reason[data-reason="not_tried"]'); return e === null ? null : getComputedStyle(e).color; });
+      check(untried !== null && untried !== stop, "and \"Not tried\" is amber-marked, never red");
     }
     await page.goto(`${base}/?demo`).catch(() => {});
     check(![...seen.hosts.keys()].some((h) => h.includes("api.github.com")), "the demo makes no request to GitHub");
