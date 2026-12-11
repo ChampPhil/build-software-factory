@@ -36,7 +36,7 @@ function installed(version: string): void {
 }
 
 /** GitHub as the plan sees it: the latest release's tag, and what that tag points at. */
-function fakeGitHub(opts: { latest?: string | null; annotated?: boolean; open?: number[] }): GitHubReader & { calls: string[] } {
+function fakeGitHub(opts: { latest?: string | null; annotated?: boolean; open?: number[]; manifest?: string }): GitHubReader & { calls: string[] } {
   const calls: string[] = [];
   return {
     repo: "me/app",
@@ -50,6 +50,10 @@ function fakeGitHub(opts: { latest?: string | null; annotated?: boolean; open?: 
       if (path.includes("/git/ref/tags/")) return { object: opts.annotated === true ? { sha: "c".repeat(40), type: "tag" } : { sha: NEW_SHA, type: "commit" } } as T;
       if (path.includes("/git/tags/")) return { object: { sha: NEW_SHA } } as T;
       if (path.includes("/pulls?")) return (opts.open ?? []).map((number) => ({ number })) as T;
+      if (path.includes("/contents/skill/assets/MANIFEST")) {
+        if (opts.manifest === undefined) throw new Error("404");
+        return { content: Buffer.from(opts.manifest).toString("base64"), encoding: "base64" } as T;
+      }
       throw new Error(`unexpected ${path}`);
     },
   };
@@ -121,6 +125,38 @@ describe("the plan", () => {
     expect((await planUpgrade({ root, gh: fakeGitHub({ latest: null }) })).state).toBe("no-release");
   });
 
+  describe("the same version number", () => {
+    // The number does not change when the factory does, so the list of installed files is what tells a newer build.
+    it("is a newer build when the release installs different files, and says so", async () => {
+      installed("1.0.0");
+      put(".factory/bin/MANIFEST", "aaa  .factory/bin/VERSION\n");
+      const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.0", manifest: "bbb  .factory/bin/VERSION\n" }) });
+      expect(plan).toMatchObject({ state: "newer", tag: "v1.0.0", sha: NEW_SHA });
+      expect(plan.say).toContain("newer build of v1.0.0");
+    });
+    it("is current when the release installs the same files, even if line endings differ", async () => {
+      installed("1.0.0");
+      put(".factory/bin/MANIFEST", "aaa  .factory/bin/VERSION\n");
+      expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.0", manifest: "aaa  .factory/bin/VERSION\r\n" }) })).state).toBe("current");
+    });
+    it("is current when it cannot tell: no installed list, or the release's list cannot be read", async () => {
+      installed("1.0.0");
+      expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.0", manifest: "bbb  x\n" }) })).state).toBe("current");
+      put(".factory/bin/MANIFEST", "aaa  x\n");
+      expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.0" }) })).state).toBe("current");
+    });
+    it("applies a release that is the same number and a different build, and does nothing for the same build", () => {
+      const version = readFileSync(join(REPO_ROOT, "skill/runner/VERSION"), "utf8").trim().split(/\s+/)[0]!;
+      installed(version);
+      put(".factory/bin/MANIFEST", "aaa  .factory/bin/VERSION\n");
+      expect(applyUpgrade({ root, release: REPO_ROOT, sha: NEW_SHA, dryRun: true }).status).toBe("applied");
+      put(".factory/bin/MANIFEST", readFileSync(join(REPO_ROOT, "skill/assets/MANIFEST"), "utf8"));
+      const same = applyUpgrade({ root, release: REPO_ROOT, sha: NEW_SHA, dryRun: true });
+      expect(same.status).toBe("nothing");
+      expect(same.say).toContain("this build");
+    });
+  });
+
   it("does not move to a candidate", async () => {
     installed("1.0.2");
     expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.3-rc.1" }) })).state).toBe("no-release");
@@ -180,6 +216,12 @@ describe("the pull request text", () => {
   const result = (workflows: UpgradeResult["workflows"]): UpgradeResult => ({
     status: "applied", say: "", from: "1.0.2", to: "1.0.3", written: [".github/bsf/factory-role-spec.md", ".factory/bin/VERSION"], removed: [], executable: [],
     moved: [], kept: [{ path: "models.verifier", label: "verifier model", value: "mine", newDefault: "theirs" }], added: [], policyAdded: [], workflows, problems: [], sha: NEW_SHA, body: "",
+  });
+
+  it("says a newer build, not a new release, when the number is the same", () => {
+    const body = upgradeBody({ ...result({ known: true, changed: [], added: [], removed: [] }), from: "1.0.0", to: "1.0.0" }, []);
+    expect(body).toContain("The factory has a newer build of 1.0.0");
+    expect(body).toContain("an older build of 1.0.0");
   });
 
   it("asks for one thing, Approve, and lists a setting it kept", () => {

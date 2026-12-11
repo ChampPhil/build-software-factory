@@ -8577,6 +8577,110 @@ var init_job_facts = __esm({
   }
 });
 
+// ../shared/dist/mermaid.js
+function tidyMermaid(source) {
+  const all = source.split("\n").map((l) => l.trim());
+  const body = all[0] === "---" && all.indexOf("---", 1) > 0 ? all.slice(all.indexOf("---", 1) + 1) : all;
+  const first = body.find((l) => l !== "" && !l.startsWith("%%"));
+  if (first === void 0 || !/^(flowchart|graph)\b/i.test(first))
+    return source;
+  return source.split("\n").map((line) => /^\s*(%%|subgraph\b|end\b|classDef\b|class\b|style\b|linkStyle\b|click\b|direction\b)/.test(line) ? line : tidyLine(line)).join("\n");
+}
+function tidyLine(line) {
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "|") {
+      const end2 = line.indexOf("|", i + 1);
+      if (end2 === -1)
+        return out + line.slice(i);
+      out += line.slice(i, end2 + 1);
+      i = end2 + 1;
+      continue;
+    }
+    if (ch === "-" && /^--(?!>)\s/.test(line.slice(i, i + 4))) {
+      const end2 = line.indexOf("--", i + 2);
+      if (end2 === -1)
+        return out + line.slice(i);
+      out += line.slice(i, end2);
+      i = end2;
+      continue;
+    }
+    const prev = i === 0 ? "" : line[i - 1];
+    if (/[A-Za-z0-9_]/.test(prev) || !/[A-Za-z_]/.test(ch)) {
+      out += ch;
+      i++;
+      continue;
+    }
+    ID.lastIndex = i;
+    const m = ID.exec(line);
+    if (m === null) {
+      out += ch;
+      i++;
+      continue;
+    }
+    const id = m[0];
+    const open2 = line[i + id.length];
+    if (open2 === void 0 || !(open2 in CLOSER)) {
+      out += id;
+      i += id.length;
+      continue;
+    }
+    const start = i + id.length + 1;
+    const next = line[start];
+    if (open2 === "[" && (next === "[" || next === "(") || open2 === "(" && (next === "(" || next === "[") || open2 === "{" && next === "{") {
+      out += id + open2;
+      i = start;
+      continue;
+    }
+    const end = closeOf(line, start, open2);
+    if (end === -1) {
+      out += id + open2;
+      i = start;
+      continue;
+    }
+    const inner = line.slice(start, end);
+    const done = id + (shapeOk(open2, inner) ? open2 + inner : `${open2}"${inner.replace(/"/g, "#quot;")}"`) + CLOSER[open2];
+    out += done;
+    i = end + 1;
+  }
+  return out;
+}
+function closeOf(line, from, open2) {
+  const close = CLOSER[open2];
+  if (line[from] === '"') {
+    const q = line.indexOf('"', from + 1);
+    return q !== -1 && line[q + 1] === close ? q + 1 : -1;
+  }
+  if (open2 !== "(")
+    return line.indexOf(close, from);
+  let depth = 1;
+  for (let j = from; j < line.length; j++) {
+    if (line[j] === "(")
+      depth++;
+    else if (line[j] === ")" && --depth === 0)
+      return j;
+  }
+  return -1;
+}
+function shapeOk(open2, inner) {
+  if (inner.startsWith('"') && inner.endsWith('"') && inner.length >= 2)
+    return true;
+  if (open2 === "[" && /^[/\\].*[/\\]$/.test(inner) && inner.length >= 2)
+    return true;
+  return !RISKY.test(inner);
+}
+var RISKY, ID, CLOSER;
+var init_mermaid = __esm({
+  "../shared/dist/mermaid.js"() {
+    "use strict";
+    RISKY = /[/\\()[\]{}"#;<>|&]/;
+    ID = /[A-Za-z_][A-Za-z0-9_]*/y;
+    CLOSER = { "[": "]", "(": ")", "{": "}" };
+  }
+});
+
 // ../shared/dist/index.js
 var init_dist = __esm({
   "../shared/dist/index.js"() {
@@ -8586,6 +8690,7 @@ var init_dist = __esm({
     init_spend();
     init_promises();
     init_job_facts();
+    init_mermaid();
   }
 });
 
@@ -19848,7 +19953,8 @@ function summarizeGates(input) {
     const result = input.results[gate];
     const passed = result === "success" || !planned && (result === "skipped" || result === "");
     if (!passed) ok = false;
-    lines.push(`${gate}: ${planned ? "planned" : "not planned"}, ${result === "" ? "did not run" : result}${passed ? "" : " \u2014 FAILED"}`);
+    const note = passed ? "" : result === "skipped" ? " \u2014 did not run, because an earlier gate failed" : " \u2014 FAILED";
+    lines.push(`${gate}: ${planned ? "planned" : "not planned"}, ${result === "" ? "did not run" : result}${note}`);
   }
   return { conclusion: ok ? "success" : "failure", lines };
 }
@@ -32987,7 +33093,7 @@ function renderBlock(repo, stored, b, all = []) {
   }
   if (b.type === "diagram") return `**${b.title}**
 
-${fence(b.mermaid, "mermaid")}`;
+${fence(tidyMermaid(b.mermaid), "mermaid")}`;
   const ext2 = extname6(b.file).toLowerCase();
   if (IMAGE_EXT.has(ext2)) return `![${b.caption}](${url(repo, stored, b.file, true)})
 <sub>${b.caption}</sub>`;
@@ -34024,7 +34130,7 @@ function failureEntry(workItem, attempt, head, at, checks, verifier) {
     kind: "attempt_failed",
     attempt,
     head_sha: head,
-    gates: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({ check: c.name, title: c.title })),
+    gates: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({ check: c.name, title: c.title })),
     findings: [
       ...(verifier?.findings ?? []).map((f) => ({ check: f.check, ...f.route === void 0 ? {} : { route: f.route }, observed: f.observed })),
       // What the acceptance judge said no to counts like any finding, so the same one failing again is noticed.
@@ -34052,7 +34158,7 @@ function gateFailures(checks, headSha2, attempt, now, extra = {}) {
       final_attempt: true,
       note: "This is the last attempt before a person takes over. Patching the same approach again has not worked: read `history`, and if the same check failed before, change the approach rather than the details."
     } : {},
-    items: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({
+    items: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({
       check: c.name,
       conclusion: c.conclusion,
       title: c.title,
@@ -40433,6 +40539,7 @@ var init_role_steps = __esm({
 var tests_gate_exports = {};
 __export(tests_gate_exports, {
   bothWays: () => bothWays,
+  collapseRepeats: () => collapseRepeats,
   missingManifestTests: () => missingManifestTests,
   pickWays: () => pickWays,
   runTestsGate: () => runTestsGate,
@@ -40491,9 +40598,25 @@ async function readExistingCheck(opts) {
   }
 }
 async function runCommand2(opts) {
+  const first = await runCommandOnce(opts);
+  if (first.conclusion !== "failure" || first.cannotRun === true) return first;
+  const second = await runCommandOnce(opts);
+  if (second.conclusion !== "success") return first;
+  const command = opts.command;
+  return {
+    conclusion: "success",
+    source: "ran_tests",
+    flaky: true,
+    summary: `\`${command}\` passed on the second run. It failed the first time on this same commit, so a test may fail now and then without the change being at fault.`,
+    detail: `What the first run printed, at its end:
+${first.detail ?? ""}`
+  };
+}
+async function runCommandOnce(opts) {
   const command = opts.command;
   try {
-    const { stdout, stderr } = await exec4("bash", ["-c", command], {
+    const { stdout, stderr } = await exec4("bash", ["-c", `exec 2>&1
+${command}`], {
       cwd: opts.root,
       maxBuffer: 64 * 1024 * 1024,
       env: { ...opts.env ?? process.env, CI: "true", NO_COLOR: "1" }
@@ -40519,8 +40642,21 @@ async function runCommand2(opts) {
   }
 }
 function tail(text2, lines = 80, maxChars = 6e4) {
-  const kept = text2.split("\n").slice(-lines).join("\n");
+  const kept = collapseRepeats(text2.split("\n")).slice(-lines).join("\n");
   return kept.length <= maxChars ? kept : kept.slice(kept.length - maxChars);
+}
+function collapseRepeats(lines) {
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    let j = i;
+    while (j + 1 < lines.length && lines[j + 1] === lines[i]) j++;
+    const n = j - i + 1;
+    if (n > 2 && lines[i].trim() !== "") out.push(`${lines[i]} (this line came ${n} times in a row)`);
+    else out.push(...lines.slice(i, j + 1));
+    i = j + 1;
+  }
+  return out;
 }
 function missingManifestTests(setupFinished) {
   if (!setupFinished) {
@@ -40572,6 +40708,7 @@ ${now.detail ?? ""}`;
   return {
     conclusion: old.conclusion === "neutral" ? now.conclusion : "success",
     source: old.source,
+    ...old.flaky === true || now.flaky === true ? { flaky: true } : {},
     summary: `This pull request changes how tests run. Both ways passed. ${now.summary}`,
     detail
   };
@@ -41820,6 +41957,7 @@ var init_settings_merge = __esm({
 });
 
 // src/commands/upgrade.ts
+import { createHash as createHash16 } from "node:crypto";
 import { chmodSync, existsSync as existsSync46, lstatSync as lstatSync2, mkdirSync as mkdirSync25, readdirSync as readdirSync25, readFileSync as readFileSync52, rmSync as rmSync9, writeFileSync as writeFileSync27 } from "node:fs";
 import { dirname as dirname19, join as join55 } from "node:path";
 function parseVersion(text2) {
@@ -41849,6 +41987,13 @@ function trustedRepository(root) {
   const m = /^\s*FACTORY_REPOSITORY:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s*$/m.exec(readFileSync52(file, "utf8"));
   return m === null ? null : m[1];
 }
+function buildIdentity(manifest) {
+  return createHash16("sha256").update(manifest.replace(/\r\n/g, "\n")).digest("hex");
+}
+function installedBuild(root) {
+  const file = join55(root, RUNNER_DIR, "MANIFEST");
+  return existsSync46(file) ? buildIdentity(readFileSync52(file, "utf8")) : null;
+}
 async function latestRelease(gh, repo) {
   let tag;
   try {
@@ -41861,6 +42006,15 @@ async function latestRelease(gh, repo) {
   let sha = ref.object.sha;
   if (ref.object.type === "tag") sha = (await gh.get(`repos/${repo}/git/tags/${sha}`)).object.sha;
   return /^[0-9a-f]{40}$/.test(sha) ? { tag, sha } : null;
+}
+async function releaseBuild(gh, repo, sha) {
+  try {
+    const f = await gh.get(`repos/${repo}/contents/skill/assets/MANIFEST?ref=${sha}`);
+    if (typeof f.content !== "string" || f.encoding !== "base64") return null;
+    return buildIdentity(Buffer.from(f.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
 }
 async function openUpgradePull(gh) {
   const owner = gh.repo.split("/")[0] ?? "";
@@ -41886,6 +42040,21 @@ async function planUpgrade(opts) {
     return { ...base, state: "no-release", repo: source, openPull: openPull2, say: `${source} has no published release to upgrade to.` };
   }
   const newest2 = parseVersion(latest.tag);
+  if (compareVersions(newest2, have) === 0) {
+    const mine = installedBuild(opts.root);
+    const theirs = mine === null ? null : await releaseBuild(opts.gh, source, latest.sha);
+    if (mine !== null && theirs !== null && mine !== theirs) {
+      return {
+        ...base,
+        state: "newer",
+        repo: source,
+        tag: latest.tag,
+        sha: latest.sha,
+        openPull: openPull2,
+        say: `A newer build of ${latest.tag} is out. This repository has the same version number (${installed}), but its files are not the release's files.`
+      };
+    }
+  }
   if (compareVersions(newest2, have) <= 0) {
     return { ...base, state: "current", repo: source, tag: latest.tag, sha: latest.sha, openPull: openPull2, say: `The factory is up to date: ${installed} is the newest release.` };
   }
@@ -42025,8 +42194,16 @@ function applyUpgrade(opts) {
   const have = parseVersion(from);
   if (next === null || have === null) return refuse(`The versions could not be read (${from} installed, ${to === "" ? "none" : to} in the release), so nothing was changed.`, from, to);
   if (!/^[0-9a-f]{40}$/.test(sha)) return refuse("The release's commit is not a full commit hash, so nothing was changed.", from, to);
-  if (compareVersions(next, have) <= 0) {
+  if (compareVersions(next, have) < 0) {
     return { ...refuse(`This repository already has ${from}; the release holds ${to}, which is not newer.`, from, to), status: "nothing" };
+  }
+  if (compareVersions(next, have) === 0) {
+    const mine = installedBuild(root);
+    const manifestFile = join55(assets, "MANIFEST");
+    const theirs = existsSync46(manifestFile) ? buildIdentity(readFileSync52(manifestFile, "utf8")) : null;
+    if (mine === null || theirs === null || mine === theirs) {
+      return { ...refuse(`This repository already has this build of ${from}, so there is nothing newer to take.`, from, to), status: "nothing" };
+    }
   }
   if (next.core[0] > have.core[0]) return refuse(MAJOR_JUMP_SAY, from, to);
   const recorded = versionLine.split(/\s+/)[1];
@@ -42123,10 +42300,11 @@ function githubSaid(e) {
 }
 function upgradeBody(r, notes) {
   const to = r.to ?? "the new release";
+  const sameNumber = r.from !== null && r.to !== null && r.from === r.to;
   const out = [
-    `## The factory has a new release: ${to}`,
+    sameNumber ? `## The factory has a newer build of ${to}` : `## The factory has a new release: ${to}`,
     "",
-    `The factory is the set of files in your repository that run your agents. This repository has ${r.from ?? "an older release"}. A newer copy has been published, and this pull request brings yours up to date.`,
+    `The factory is the set of files in your repository that run your agents. This repository has ${sameNumber ? `an older build of ${r.from}` : r.from ?? "an older release"}. A newer copy has been published, and this pull request brings yours up to date.`,
     "",
     WHAT_TO_DO_AUTO,
     "",
@@ -42951,7 +43129,7 @@ __export(setup_steps_exports, {
   startStep: () => startStep,
   statusStep: () => statusStep
 });
-import { createHash as createHash16 } from "node:crypto";
+import { createHash as createHash17 } from "node:crypto";
 import { cpSync as cpSync3, existsSync as existsSync49, mkdirSync as mkdirSync28, readFileSync as readFileSync56, rmSync as rmSync11, writeFileSync as writeFileSync30 } from "node:fs";
 import { dirname as dirname21, join as join58 } from "node:path";
 async function writerWasRefused(world) {
@@ -43341,7 +43519,7 @@ async function bootStep(world) {
   if (unread.problems.length > 0) {
     return failStep2(world, { step: "boot", code: "research-unread", detail: unread.problems.join("\n") }, "recipe");
   }
-  const sha = createHash16("sha256").update(readFileSync56(manifest)).digest("hex");
+  const sha = createHash17("sha256").update(readFileSync56(manifest)).digest("hex");
   const secrets = await world.bsf(["sandbox", "secrets", "--file", manifest]);
   if (secrets.code !== 0) {
     return failStep2(world, { step: "boot", code: "password-in-recipe", detail: secrets.out.trim() }, "recipe");
@@ -43958,7 +44136,7 @@ var init_setup_pr = __esm({
 });
 
 // src/commands/setup-state.ts
-import { createHash as createHash17 } from "node:crypto";
+import { createHash as createHash18 } from "node:crypto";
 import { appendFileSync as appendFileSync8, existsSync as existsSync52, mkdirSync as mkdirSync31, readFileSync as readFileSync58, rmSync as rmSync13, writeFileSync as writeFileSync33 } from "node:fs";
 import { dirname as dirname23, join as join61 } from "node:path";
 function bootProgress(r) {
@@ -43993,7 +44171,7 @@ function isLocalSetupStep(value) {
 }
 function fingerprintBootError(raw) {
   const normalized = raw.toLowerCase().replace(/\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?z?/g, "<ts>").replace(/\b[0-9a-f]{7,40}\b/g, "<hex>").replace(/\b\d{6,}\b/g, "<num>").replace(/\s+/g, " ").trim().slice(0, 600);
-  return createHash17("sha256").update(normalized).digest("hex").slice(0, 12);
+  return createHash18("sha256").update(normalized).digest("hex").slice(0, 12);
 }
 function ensureStateExcludedFromGit(root) {
   const excludePath = join61(root, ".git", "info", "exclude");
@@ -45115,7 +45293,7 @@ __export(setup_boot_exports, {
 });
 import { appendFileSync as appendFileSync9, existsSync as existsSync56, mkdirSync as mkdirSync33, readdirSync as readdirSync28, readFileSync as readFileSync62, statSync as statSync20 } from "node:fs";
 import { dirname as dirname25, join as join63 } from "node:path";
-import { createHash as createHash18 } from "node:crypto";
+import { createHash as createHash19 } from "node:crypto";
 function realBootWorld(root) {
   const run5 = (cmd, args) => {
     const r = spawnSyncPortable(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -45176,7 +45354,7 @@ function trialReading(t) {
 }
 function tailHash(tail2) {
   const normalized = tail2.toLowerCase().replace(/\d{4}-\d{2}-\d{2}t[\d:.]+z?/g, "<ts>").replace(/\b[0-9a-f]{7,40}\b/g, "<hex>").replace(/\d+(\.\d+)?\s*(ms|s)\b/g, "<t>").replace(/\s+/g, " ").trim();
-  return createHash18("sha256").update(normalized).digest("hex").slice(0, 12);
+  return createHash19("sha256").update(normalized).digest("hex").slice(0, 12);
 }
 function findFiles(dir, name) {
   if (!existsSync56(dir)) return [];
@@ -48433,7 +48611,7 @@ __export(garden_audit_exports, {
   worthReading: () => worthReading
 });
 import { execFileSync as execFileSync21 } from "node:child_process";
-import { createHash as createHash19 } from "node:crypto";
+import { createHash as createHash20 } from "node:crypto";
 function ruleVersion(g) {
   return short(JSON.stringify([g.id, g.kind, g.rule, g.scope ?? [], g.bad ?? "", g.good ?? "", g.steps ?? [], g.must_be_true ?? [], g.covers ?? []]));
 }
@@ -48498,7 +48676,7 @@ var init_garden_audit = __esm({
     init_guardrails();
     init_ui_paths();
     AUDIT_PATH = "garden/audit.json";
-    short = (text2) => createHash19("sha256").update(text2).digest("hex").slice(0, 16);
+    short = (text2) => createHash20("sha256").update(text2).digest("hex").slice(0, 16);
     NOT_TEXT = /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|svgz|pdf|zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|o|a|so|dll|dylib|exe|bin|wasm|woff2?|ttf|otf|eot|mp[34]|mov|webm|mkv|avi|wav|ogg|flac|psd|sketch|ai|parquet|sqlite3?|db|lockb?)$/i;
     NOT_WORTH = /(^|\/)(node_modules|vendor|dist|build|coverage|\.next|\.git)\/|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|\.min\.(js|css)$|\.map$/;
     WHY_ORDER = { new: 0, rule: 1, changed: 2 };
@@ -94870,7 +95048,7 @@ ${test.errors.join("\n")}`;
   await maybeReportCheck(
     args,
     result.conclusion,
-    result.conclusion === "success" ? "Tests passed" : result.conclusion === "neutral" ? "No tests" : "Tests failed",
+    result.flaky === true ? "Passed on the second run" : result.conclusion === "success" ? "Tests passed" : result.conclusion === "neutral" ? "No tests" : "Tests failed",
     `${result.summary}
 
 ${result.detail ?? ""}`,

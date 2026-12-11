@@ -53,6 +53,8 @@ export type TestsGateResult = {
   readonly detail?: string;
   /** The command could not start at all (not found, not runnable), as opposed to starting and failing. */
   readonly cannotRun?: boolean;
+  /** The tests failed the first time and passed the second, on the same commit. The pass stands; this says so. */
+  readonly flaky?: boolean;
 };
 
 interface CheckRun {
@@ -125,13 +127,42 @@ async function readExistingCheck(opts: TestsGateOptions): Promise<TestsGateResul
   }
 }
 
+/**
+ * Run the tests; if they fail, run them once more on the same commit.
+ *
+ * A test that fails once and passes on the next run says nothing about the
+ * change, and a whole retry of the change (a new build, new checks, many
+ * minutes) is a poor answer to it. So a pass on the second run stands, and the
+ * result says plainly that the first run failed and what it printed. A
+ * failure that repeats is the change's to answer for, as before. A command
+ * that could not start at all is not run again: running it again cannot help.
+ */
 async function runCommand(opts: TestsGateOptions): Promise<TestsGateResult> {
+  const first = await runCommandOnce(opts);
+  if (first.conclusion !== "failure" || first.cannotRun === true) return first;
+  const second = await runCommandOnce(opts);
+  if (second.conclusion !== "success") return first;
+  const command = opts.command as string;
+  return {
+    conclusion: "success",
+    source: "ran_tests",
+    flaky: true,
+    summary: `\`${command}\` passed on the second run. It failed the first time on this same commit, so a test may fail now and then without the change being at fault.`,
+    detail: `What the first run printed, at its end:\n${first.detail ?? ""}`,
+  };
+}
+
+async function runCommandOnce(opts: TestsGateOptions): Promise<TestsGateResult> {
   const command = opts.command as string;
   try {
     // Through a shell, as the manifest's other commands are: a test command
     // is often `npm ci && npm test` or carries a variable, and splitting it
     // on spaces ran the first word with the rest as its arguments.
-    const { stdout, stderr } = await exec("bash", ["-c", command], {
+    // One stream, in the order the command wrote it. Read as two blocks (all of the
+    // normal output, then all of the error output) the end of the text is whatever
+    // wrote to the error stream last, which is often a build's warnings and not the
+    // test results that came before them.
+    const { stdout, stderr } = await exec("bash", ["-c", `exec 2>&1\n${command}`], {
       cwd: opts.root,
       maxBuffer: 64 * 1024 * 1024,
       env: { ...(opts.env ?? process.env), CI: "true", NO_COLOR: "1" },
@@ -159,8 +190,23 @@ async function runCommand(opts: TestsGateOptions): Promise<TestsGateResult> {
 
 /** The last of the output, bounded so a check summary stays postable. */
 export function tail(text: string, lines = 80, maxChars = 60_000): string {
-  const kept = text.split("\n").slice(-lines).join("\n");
+  const kept = collapseRepeats(text.split("\n")).slice(-lines).join("\n");
   return kept.length <= maxChars ? kept : kept.slice(kept.length - maxChars);
+}
+
+/** A line printed again and again, one after the other, becomes the line once and how many times it came. */
+export function collapseRepeats(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    let j = i;
+    while (j + 1 < lines.length && lines[j + 1] === lines[i]) j++;
+    const n = j - i + 1;
+    if (n > 2 && lines[i]!.trim() !== "") out.push(`${lines[i]!} (this line came ${n} times in a row)`);
+    else out.push(...lines.slice(i, j + 1));
+    i = j + 1;
+  }
+  return out;
 }
 
 /**
@@ -286,6 +332,7 @@ ${now.detail ?? ""}`;
   return {
     conclusion: old.conclusion === "neutral" ? now.conclusion : "success",
     source: old.source,
+    ...(old.flaky === true || now.flaky === true ? { flaky: true } : {}),
     summary: `This pull request changes how tests run. Both ways passed. ${now.summary}`,
     detail,
   };

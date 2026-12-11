@@ -1,4 +1,4 @@
-import { promiseOverview, reportSummary, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
+import { promiseOverview, reportSummary, tidyMermaid, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -705,7 +705,8 @@ export function renderBlock(repo: string, stored: StoredReport, b: Block, all: r
     const rendered = renderBlock(repo, from, { type: "file", file: artifact?.file ?? m[2]!, caption: b.caption, ...poster }, all);
     return notes.length === 0 ? rendered : `${rendered}\n<sub>${notes.join(" · ")}</sub>`;
   }
-  if (b.type === "diagram") return `**${b.title}**\n\n${fence(b.mermaid, "mermaid")}`;
+  // Labels Mermaid cannot read are quoted first, so GitHub draws the diagram instead of an error.
+  if (b.type === "diagram") return `**${b.title}**\n\n${fence(tidyMermaid(b.mermaid), "mermaid")}`;
   const ext = extname(b.file).toLowerCase();
   if (IMAGE_EXT.has(ext)) return `![${b.caption}](${url(repo, stored, b.file, true)})\n<sub>${b.caption}</sub>`;
   if (VIDEO_EXT.has(ext)) {

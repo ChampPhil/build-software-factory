@@ -303,6 +303,19 @@ describe("finishRun", () => {
     expect(failures.items[0].text).toContain("no-unused-vars");
   });
 
+  it("lists only checks that ended badly under what failed, never one that is still waiting", async () => {
+    const { gh } = fakeGh([[
+      { name: "factory/pr-report", status: "in_progress", conclusion: null },
+      { name: "factory/gate-static", status: "completed", conclusion: "failure", text: "lib/a.ts:3 no-unused-vars" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]]);
+    await finishRun({ ...base, gh, attempt: 1, pr: 5 });
+    const failures = JSON.parse(files.get(gateFailuresPath(WI))!);
+    const named = failures.items.map((i: { check: string }) => i.check);
+    expect(named).toContain("factory/gate-static");
+    expect(named).not.toContain("factory/pr-report");
+  });
+
   it("a retry pushes to the same PR on every attempt and never opens or closes another (fix 19)", async () => {
     const failing = [
       { name: "factory/gate-static", status: "completed", conclusion: "failure", text: "lib/a.ts:3 no-unused-vars" },

@@ -622,6 +622,9 @@ try {
         role: "briefer", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
         report: { schema: "pr-report/2", summary: ["s"], blocks: [
           { type: "diagram", title: "Where the count comes from", mermaid: "flowchart TD\n  A[Invoice list] --> B[Count]\n  B --> C[Heading]" },
+          // The two diagrams a briefer really wrote: labels that start with a slash, which Mermaid cannot read as they stand.
+          { type: "diagram", title: "What happens when a crawl ends", mermaid: "flowchart TD\n  A[Crawl ends: extract_done] --> B[decide_onboarding_next_path_after_crawl]\n  B --> C{Workspace unclaimed?}\n  C -- no --> D[/autopilots]\n  C -- yes --> E{Already waitlisted_at?}\n  E -- yes --> F[/waitlist]\n  E -- no --> G{customer_workspace_waitlist_is_full?}\n  G -- no --> D\n  G -- yes --> H[Stamp waitlisted_at]\n  H --> F" },
+          { type: "diagram", title: "How a waitlisted visitor is kept on /waitlist", mermaid: "flowchart LR\n  A[Browser call] --> B[resolve_customer_workspace_for_caller]\n  B -->|waitlisted_at set| C[403 customer_workspace_waitlisted]\n  C --> D[fetchOurRoute fires window event]\n  D --> E[WaitlistRefusalRedirect]\n  E --> F[/waitlist]\n  F --> G[POST /customer-workspaces/waitlist]\n  G --> H[customer_workspace_waitlist_entries]" },
         ], technical: "The heading reads the count from the list.", conceptual: "People see how many invoices they have." },
       },
       "reports/wi-80/verifier.json": {
@@ -687,6 +690,12 @@ try {
     await page.locator(".proof-briefed svg").first().waitFor({ timeout: 15000 });
     check(/A second look/.test(await page.locator("main").innerText()) && /the heading moved/.test(await page.locator(".pr-second").innerText()), "a doubt from the second reader is shown, as on the pull request");
     check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
+    // Diagrams with labels Mermaid cannot read as written are tidied and drawn, and leave nothing behind on the page.
+    await page.waitForFunction(() => document.querySelectorAll(".proof-briefed figure.diagram svg").length >= 3, null, { timeout: 20000 });
+    check((await page.locator(".proof-briefed figure.diagram svg").count()) >= 3, "all three diagrams are drawn, including the two with a label that starts with a slash");
+    check((await page.locator(".proof-briefed figure.diagram figcaption").count()) === 0, "none of them fell back to showing its source");
+    check(!/Syntax error in text|mermaid version/.test(await page.locator("body").innerText()), "Mermaid's own error box is nowhere on the page");
+    check((await page.locator("body > div[id^='d']").count()) === 0, "and Mermaid left no stray element at the end of the page");
     check((await page.getByText("Technical breakdown").count()) === 1 && (await page.getByText("Conceptual breakdown").count()) === 1, "and the two longer write-ups are there, folded");
     check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
     check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GitHub } from "../lib/github.js";
@@ -118,6 +119,17 @@ export interface UpgradePlan {
 }
 
 /** What the plan needs from GitHub: read a path. A test hands in a fake with this one method. */
+/** The identity of one build of the factory: a digest of the list of files it installs (`.factory/bin/MANIFEST`). */
+export function buildIdentity(manifest: string): string {
+  return createHash("sha256").update(manifest.replace(/\r\n/g, "\n")).digest("hex");
+}
+
+/** The installed build's identity, or null when the list of installed files is missing. */
+export function installedBuild(root: string): string | null {
+  const file = join(root, RUNNER_DIR, "MANIFEST");
+  return existsSync(file) ? buildIdentity(readFileSync(file, "utf8")) : null;
+}
+
 export interface GitHubReader {
   get<T>(path: string): Promise<T>;
   readonly repo: string;
@@ -138,6 +150,17 @@ export async function latestRelease(gh: GitHubReader, repo: string): Promise<{ r
   // An annotated tag points at a tag object, which points at the commit.
   if (ref.object.type === "tag") sha = (await gh.get<{ object: { sha: string } }>(`repos/${repo}/git/tags/${sha}`)).object.sha;
   return /^[0-9a-f]{40}$/.test(sha) ? { tag, sha } : null;
+}
+
+/** The identity of the build a release holds, read from its list of installed files. Null when it cannot be read. */
+export async function releaseBuild(gh: GitHubReader, repo: string, sha: string): Promise<string | null> {
+  try {
+    const f = await gh.get<{ content?: string; encoding?: string }>(`repos/${repo}/contents/skill/assets/MANIFEST?ref=${sha}`);
+    if (typeof f.content !== "string" || f.encoding !== "base64") return null;
+    return buildIdentity(Buffer.from(f.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /** The open pull request on the upgrade branch, or null. */
@@ -166,6 +189,24 @@ export async function planUpgrade(opts: { readonly root: string; readonly gh: Gi
     return { ...base, state: "no-release", repo: source, openPull, say: `${source} has no published release to upgrade to.` };
   }
   const newest = parseVersion(latest.tag)!;
+  // The number does not change when the factory does (the owner keeps every change on one
+  // version), so a release with the same number can still be a newer build. The list of
+  // files it installs tells: if it differs from the one installed, there is something to take.
+  if (compareVersions(newest, have) === 0) {
+    const mine = installedBuild(opts.root);
+    const theirs = mine === null ? null : await releaseBuild(opts.gh, source, latest.sha);
+    if (mine !== null && theirs !== null && mine !== theirs) {
+      return {
+        ...base,
+        state: "newer",
+        repo: source,
+        tag: latest.tag,
+        sha: latest.sha,
+        openPull,
+        say: `A newer build of ${latest.tag} is out. This repository has the same version number (${installed}), but its files are not the release's files.`,
+      };
+    }
+  }
   if (compareVersions(newest, have) <= 0) {
     return { ...base, state: "current", repo: source, tag: latest.tag, sha: latest.sha, openPull, say: `The factory is up to date: ${installed} is the newest release.` };
   }
@@ -392,8 +433,17 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
   const have = parseVersion(from);
   if (next === null || have === null) return refuse(`The versions could not be read (${from} installed, ${to === "" ? "none" : to} in the release), so nothing was changed.`, from, to);
   if (!/^[0-9a-f]{40}$/.test(sha)) return refuse("The release's commit is not a full commit hash, so nothing was changed.", from, to);
-  if (compareVersions(next, have) <= 0) {
+  if (compareVersions(next, have) < 0) {
     return { ...refuse(`This repository already has ${from}; the release holds ${to}, which is not newer.`, from, to), status: "nothing" };
+  }
+  if (compareVersions(next, have) === 0) {
+    // Same number: take the release only if it is a different build, by the list of files it installs.
+    const mine = installedBuild(root);
+    const manifestFile = join(assets, "MANIFEST");
+    const theirs = existsSync(manifestFile) ? buildIdentity(readFileSync(manifestFile, "utf8")) : null;
+    if (mine === null || theirs === null || mine === theirs) {
+      return { ...refuse(`This repository already has this build of ${from}, so there is nothing newer to take.`, from, to), status: "nothing" };
+    }
   }
   if (next.core[0] > have.core[0]) return refuse(MAJOR_JUMP_SAY, from, to);
   // The runner is checked against the fingerprint its own VERSION records, so a release
@@ -543,10 +593,12 @@ export const SKILL_UPDATE_COMMAND = "npx skills update -g";
  */
 export function upgradeBody(r: UpgradeResult, notes: readonly string[]): string {
   const to = r.to ?? "the new release";
+  // The number does not change when the factory does, so say "build" when it is the same number.
+  const sameNumber = r.from !== null && r.to !== null && r.from === r.to;
   const out: string[] = [
-    `## The factory has a new release: ${to}`,
+    sameNumber ? `## The factory has a newer build of ${to}` : `## The factory has a new release: ${to}`,
     "",
-    `The factory is the set of files in your repository that run your agents. This repository has ${r.from ?? "an older release"}. A newer copy has been published, and this pull request brings yours up to date.`,
+    `The factory is the set of files in your repository that run your agents. This repository has ${sameNumber ? `an older build of ${r.from}` : (r.from ?? "an older release")}. A newer copy has been published, and this pull request brings yours up to date.`,
     "",
     WHAT_TO_DO_AUTO,
     "",

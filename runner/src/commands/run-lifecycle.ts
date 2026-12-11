@@ -308,7 +308,9 @@ export function failureEntry(workItem: string, attempt: number, head: string, at
     attempt,
     head_sha: head,
     gates: checks
-      .filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
+      // A check with no conclusion has not finished: it is waiting, not failing, and listing it
+      // under "what failed" told the builder and the person something untrue.
+      .filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({ check: c.name, title: c.title })),
     findings: [
       ...(verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
@@ -367,7 +369,7 @@ export function gateFailures(
         }
       : {}),
     items: checks
-      .filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
+      .filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({
         check: c.name,
         conclusion: c.conclusion,

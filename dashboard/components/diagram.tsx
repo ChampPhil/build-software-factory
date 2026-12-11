@@ -1,5 +1,6 @@
 "use client";
 
+import { tidyMermaid } from "@bsf/shared";
 import { useEffect, useId, useState } from "react";
 
 /**
@@ -9,6 +10,12 @@ import { useEffect, useId, useState } from "react";
  * with `securityLevel: "strict"`: a diagram's text cannot add links, HTML or
  * click handlers, because the text comes from agents. While it loads, and if
  * the source does not parse, the source itself is shown, so nothing is lost.
+ *
+ * Two things keep a diagram that cannot be drawn from spoiling the page. Labels
+ * Mermaid cannot read as written are quoted first (`tidyMermaid`). And the text
+ * is checked with `mermaid.parse` before it is drawn, with Mermaid's own error
+ * graphic turned off: left on, Mermaid drops that graphic ("Syntax error in
+ * text") into the end of the page and leaves it there.
  *
  * source: the Mermaid text, as written in a ```mermaid block.
  */
@@ -20,11 +27,16 @@ export function Diagram({ source }: { source: string }) {
     let alive = true;
     void import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral", fontFamily: "inherit" });
-        const out = await mermaid.render(id, source);
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral", fontFamily: "inherit", suppressErrorRendering: true });
+        const text = tidyMermaid(source);
+        await mermaid.parse(text);
+        const out = await mermaid.render(id, text);
         if (alive) setSvg(out.svg);
       })
       .catch(() => {
+        // Whatever Mermaid started drawing into the page is taken away again.
+        document.getElementById(id)?.remove();
+        document.getElementById(`d${id}`)?.remove();
         if (alive) setFailed(true);
       });
     return () => {
