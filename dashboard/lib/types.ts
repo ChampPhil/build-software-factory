@@ -353,6 +353,8 @@ export interface WorkItemDoc {
   readonly triage_reason?: string | null;
   readonly routing?: RoutingDoc;
   readonly blocked?: Blocked;
+  /** Why the factory parked this request, what ends the wait, and since when (written when it decides). */
+  readonly waiting?: { readonly state: string; readonly for: string; readonly ends_when: string; readonly since: string; readonly acting?: true };
   readonly build_anyway?: boolean;
   /** Evidence runs the item's findings came from; never its own runs. */
   readonly found_in?: readonly string[];

@@ -1,5 +1,6 @@
 import type { GitHub } from "../lib/github.js";
 import type { Finding } from "./pr-report.js";
+import { acceptanceSection, JUDGE_MEANS, whoSaidNo } from "../lib/acceptance.js";
 import type { VerifierOutcome } from "./verdict.js";
 
 /**
@@ -37,16 +38,29 @@ export function verdictBody(commit: string, outcome: VerifierOutcome): string {
     for (const n of needs) lines.push(`- ${n}`);
     return lines.join("\n");
   }
+  // Name the role that said no: the judge looks at what was made, the verifier runs the app.
+  const said = whoSaidNo(findings.length, outcome.acceptance);
+  const items = acceptanceSection(outcome.acceptance)?.items ?? [];
+  const count = findings.length + items.length;
   lines.push(
-    `**The verifier rejected \`${commit.slice(0, 7)}\`${findings.length === 0 ? "" : ` with ${findings.length} finding${findings.length === 1 ? "" : "s"}`}.** ` +
-      "The factory hands these to the builder for its next attempt.",
-    "",
+    said === "judge"
+      ? `**The acceptance judge said no to \`${commit.slice(0, 7)}\`${items.length === 0 ? "" : ` (${items.length} problem${items.length === 1 ? "" : "s"})`}.** ${JUDGE_MEANS} It would not accept this as finished. `
+      : said === "both"
+        ? `**The verifier and the acceptance judge both said no to \`${commit.slice(0, 7)}\` (${count} problems).** `
+        : `**The verifier rejected \`${commit.slice(0, 7)}\`${findings.length === 0 ? "" : ` with ${findings.length} finding${findings.length === 1 ? "" : "s"}`}.** `,
   );
+  lines[lines.length - 1] += "The factory hands these to the builder for its next attempt.";
+  lines.push("");
+  if (findings.length > 0 && said === "both") lines.push("What the verifier found by using the app:", "");
   for (const f of findings) {
     lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
     for (const e of f.evidence ?? []) lines.push(`  - ${e}`);
   }
-  if (findings.length === 0) lines.push("It gave no itemised findings; its report on this PR has the details.");
+  if (items.length > 0) {
+    if (said === "both") lines.push("", `What the acceptance judge saw when it looked at what was made:`, "");
+    for (const i of items) lines.push(`- ${i.surface === "" ? "" : `**${i.surface}**${i.where === undefined || i.where === i.surface ? "" : ` (\`${i.where}\`)`}: `}${i.what}${i.still_there === true ? " This was named before and is still there." : ""}`);
+  }
+  if (count === 0) lines.push("It gave no itemised findings; its report on this PR has the details.");
   return lines.join("\n");
 }
 

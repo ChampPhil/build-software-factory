@@ -22,6 +22,7 @@ import { acceptanceSection, type AcceptanceSection } from "../lib/acceptance.js"
 import type { Complete } from "./chief-of-staff.js";
 import { agentGate, failureKind, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
 import { LIMITS, limit } from "../lib/limits.js";
+import { waitingAfterRetry, waitingFor, withWaiting, type RetryNothing, type WaitCause } from "./waiting.js";
 
 /**
  * A work item's life through one factory-run: started, gated, then cleared,
@@ -146,7 +147,8 @@ export async function startRun(opts: {
   const ledger = await store.ledger(opts.now);
   // A hold that only time clears ends when the factory starts the item again.
   const { blocked: held, ...unheld } = item as WorkItemDoc & { blocked?: { who?: string } };
-  const next: WorkItemDoc = { ...(held?.who === "wait" ? unheld : item), status, runs: [...(item.runs ?? []), id], last_error: null };
+  // The run has the item: whatever it was parked for is over.
+  const next: WorkItemDoc = withWaiting({ ...(held?.who === "wait" ? unheld : item), status, runs: [...(item.runs ?? []), id], last_error: null }, null);
   const live = {
     schema: "live/1",
     run: id,
@@ -419,6 +421,8 @@ export interface AfterGatesReport {
    * builder changed no code, only what it showed, so the same commit is judged again.
    */
   readonly rejudge?: true;
+  /** Why the factory stopped or parked, when the decision alone does not say. The words a person reads come from it (`waitingFor`). */
+  readonly cause?: WaitCause;
 }
 
 /**
@@ -574,17 +578,17 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // question for more money; the person who asked decides.
     const nothing = buildRan && said === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === undefined ? "" : String(actionsRun)) : null;
     report = budget !== null
-      ? { next: "escalate", reason: budget, pr, attempt: opts.attempt }
+      ? { next: "escalate", reason: budget, pr, attempt: opts.attempt, cause: "budget" }
       : nothing !== null
       ? issueNumber(item.source?.ref) === null
-        ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt }
+        ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt, cause: "other" }
         : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt }
       : !buildRan
       ? requeues < 2
         ? { next: "requeued", reason: ended, pr, attempt: opts.attempt }
-        : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt }
+        : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt, cause: "other" }
       : opts.attempt >= opts.maxAttempts
-        ? { next: "escalate", reason: said === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt }
+        ? { next: "escalate", reason: said === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt, cause: "stopped_trying" }
         : { next: "retry", reason: said === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
   } else {
     // A run file exists once the pull request does, not only when the run
@@ -641,6 +645,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       reason: `this hardening PR changes files its correction did not name: ${stray.slice(0, 5).join(", ")}${stray.length > 5 ? ` and ${stray.length - 5} more` : ""}`,
       pr,
       attempt: opts.attempt,
+      cause: "other",
     };
     const deadline = Date.parse(opts.now()) + opts.waitMs;
     let head = (await opts.gh.pull(pr)).head.sha;
@@ -667,9 +672,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // The verifier's own stop is on the gates' check for the commit.
     budget ??= budgetGateReason(agg?.summary);
     if (budget !== null) {
-      report = { next: "escalate", reason: budget, pr, attempt: opts.attempt };
+      report = { next: "escalate", reason: budget, pr, attempt: opts.attempt, cause: "budget" };
     } else if (unbuilt) {
-      report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt };
+      report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt, cause: "other" };
     } else if (stray.length > 0) {
       report = strayReport;
     } else if ((agg === undefined || agg.status !== "completed") && opts.waitMs <= 0) {
@@ -695,7 +700,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       };
     } else {
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
-      report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
+      report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt, ...(d.next === "escalate" ? { cause: "stopped_trying" as const } : {}) };
       if (d.next === "retry" || d.next === "escalate") {
         // A verification the sandbox could not give is not the change's
         // failure. Rebuilding would spend the budget on the same verdict, so
@@ -717,7 +722,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         const reverifies = item.reverifies ?? 0;
         if (read.broke !== null) {
           // A stored record that cannot be read is not "never judged": verifying again would hide it.
-          report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt };
+          report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt, cause: "unreadable" };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
         } else if (stuck.length > 0 && kind !== "change_rejected") {
           // Only when nothing concrete was found. A verifier or judge that rejected the
@@ -739,6 +744,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
             reason: `the change could not be fully checked, and only you can give what is missing: ${needs.slice(0, 5).join("; ")}${needs.length > 5 ? ` and ${needs.length - 5} more` : ""}`,
             pr,
             attempt: opts.attempt,
+            cause: "needs_person",
           };
           failures = gateFailures(checks, head, opts.attempt, opts.now(), { verifier: verifierSection(opts.gh.repo, outcome), history: [], finalAttempt: true });
         } else if (kind === "infrastructure" && reverifies < limit("reverifies")) {
@@ -756,6 +762,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
             reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${limit("reverifies") + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
             pr,
             attempt: opts.attempt,
+            cause: "never_judged",
           };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
         } else {
@@ -770,7 +777,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           const limit = opts.requestAttempts ?? DEFAULT_REQUEST_ATTEMPTS;
           const used = failedAttempts(withEntries(earlierHistory, [thisFailure]));
           const stopped = d.next === "retry" && used >= limit;
-          if (stopped) report = { next: "escalate", reason: stopReason(earlierHistory, thisFailure, limit), pr, attempt: opts.attempt };
+          if (stopped) report = { next: "escalate", reason: stopReason(earlierHistory, thisFailure, limit), pr, attempt: opts.attempt, cause: "stopped_trying" };
           const ending = stopped || d.next === "escalate";
           requestHistory = {
             path: historyPath(requestKey(item)),
@@ -798,7 +805,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           body: `The factory would ${report.next === "retry" ? "have a builder fix this change again" : "have run the verifier again"}, but this PR carries the \`${HOLD_LABEL}\` label, so it stopped. Remove the label and comment \`/retry\` to let it carry on.`,
         })
         .catch(() => undefined);
-      report = { next: "timed_out", reason: `the PR is on hold (${HOLD_LABEL}); the factory stopped acting on it`, pr, attempt: opts.attempt };
+      report = { next: "timed_out", reason: `the PR is on hold (${HOLD_LABEL}); the factory stopped acting on it`, pr, attempt: opts.attempt, cause: "hold" };
       failures = null;
     }
   }
@@ -810,7 +817,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, now);
     await store.put(
       [
-        { path: workItemPath(item.id), content: json({ ...item, status: "in_review", pr }) },
+        { path: workItemPath(item.id), content: json(withWaiting({ ...item, status: "in_review", pr }, waitingFor(report, now, opts.maxAttempts))) },
         { path: LEDGER, content: json(withStatus(ledger, item, "in_review", pr, now)) },
         { path: handoffPath(opts.runId), content: json(doc) },
         ...(opened === null ? [] : [opened]),
@@ -828,7 +835,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   if (report.next === "reverify" && pr !== null) {
     const at = opts.now();
     const ledger = await store.ledger(at);
-    const waiting: WorkItemDoc = { ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null };
+    const waiting: WorkItemDoc = withWaiting({ ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null }, waitingFor(report, at, opts.maxAttempts));
     // The run stays open, and its record already says how each gate came out.
     const sofar = record(report, finalChecks, finalHead, "in_review");
     await store.put(
@@ -889,7 +896,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   const ledger = await store.ledger(now);
   // New news about the item, so the one reminder it may get starts over.
   const unreminded = Object.fromEntries(Object.entries(item).filter(([k]) => k !== "nudged_at")) as unknown as WorkItemDoc;
-  const next: WorkItemDoc = {
+  const next: WorkItemDoc = withWaiting({
     ...unreminded,
     status,
     ...(pr === null ? {} : { pr }),
@@ -900,7 +907,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     ...(report.next === "requeued" || report.next === "escalate"
       ? { last_error: report.reason.slice(0, 500) }
       : { last_error: null }),
-  };
+  }, waitingFor(report, now, opts.maxAttempts));
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
@@ -1007,10 +1014,18 @@ export function retryComment(
     "",
   ];
   const findings = failures?.verifier?.findings ?? [];
-  if (findings.length > 0) {
-    lines.push("The verifier ran the change in the real app and found:", "");
-    for (const f of findings) {
-      lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
+  const judged = (failures as { acceptance?: AcceptanceSection } | null)?.acceptance?.items ?? [];
+  if (findings.length > 0 || judged.length > 0) {
+    if (findings.length > 0) {
+      lines.push("The verifier ran the change in the real app and found:", "");
+      for (const f of findings) {
+        lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
+      }
+    }
+    if (judged.length > 0) {
+      if (findings.length > 0) lines.push("");
+      lines.push("The acceptance judge looked at what the change made and would not accept it:", "");
+      for (const i of judged) lines.push(`- ${i.surface === "" ? "" : `**${i.surface}**: `}${i.what}`);
     }
     lines.push("", "The builder reads exactly these, reproduces each, and fixes the cause.");
   } else if ((failures?.items ?? []).length > 0) {
@@ -1068,7 +1083,7 @@ export async function clearHeldChange(opts: {
   if (doc !== null && open.status === "escalated") {
     await store.put(
       [
-        { path: workItemPath(open.work_item), content: json({ ...doc, status: "in_review" }) },
+        { path: workItemPath(open.work_item), content: json(withWaiting({ ...doc, status: "in_review" }, null)) },
         { path: LEDGER, content: json(withStatus(ledger, doc, "in_review", opts.pr, now)) },
       ],
       `${open.work_item} cleared: its gates passed after a sandbox repair`,
@@ -1091,6 +1106,8 @@ export interface RetryReviewedReport {
   readonly kind: "retried" | "reverified" | "nothing" | "not_reviewed";
   readonly attempt?: number;
   readonly reason: string;
+  /** For `nothing`: why nothing was done. Each cause is classified in `RETRY_NOTHING`. */
+  readonly cause?: RetryNothing;
 }
 
 /**
@@ -1135,32 +1152,40 @@ export async function retryReviewedItem(opts: {
   const checks = await gateChecks(opts.gh, head);
   const agg = checks.find((c) => c.name === GATES_CHECK);
   const asked = opts.feedback;
+  // A change this answer leaves parked says why on the item, so the pull request never goes quiet.
+  const park = async (cause: RetryNothing, reason: string): Promise<RetryReviewedReport> => {
+    const waiting = waitingAfterRetry("nothing", cause, undefined, opts.now(), opts.maxAttempts);
+    if (waiting !== null) {
+      await store.put([{ path: workItemPath(item.id), content: json(withWaiting(item, waiting)) }], `${item.id}: waiting (${cause})`).catch(ifBroken("the work item's waiting note", undefined, "The pull request does not say why it waits."));
+    }
+    return { kind: "nothing", reason, cause };
+  };
   // A reviewer's change request is about a change whose gates may well be
   // green, so the state of the gates does not decide whether it is acted on.
   if (asked === undefined && (agg === undefined || agg.status !== "completed")) {
-    return { kind: "nothing", reason: say.retryChecksRunning() };
+    return park("checks_running", say.retryChecksRunning());
   }
   if (asked === undefined && agg !== undefined && (agg.conclusion === "success" || agg.conclusion === "neutral" || agg.conclusion === "skipped")) {
-    return { kind: "nothing", reason: say.retryWaitingToMerge() };
+    return park("waiting_to_merge", say.retryWaitingToMerge());
   }
   if (asked !== undefined && (item.revisions ?? 0) >= limit("revisions")) {
-    return { kind: "nothing", reason: say.retryRevisedEnough(limit("revisions")) };
+    return park("revised_enough", say.retryRevisedEnough(limit("revisions")));
   }
   if ((await opts.gh.pull(pr)).labels.some((l) => l.name === HOLD_LABEL)) {
-    return { kind: "nothing", reason: say.retryHeldByLabel(HOLD_LABEL) };
+    return park("held", say.retryHeldByLabel(HOLD_LABEL));
   }
 
   const read = await verifierOutcomeOrFault(store, item.id, head);
-  if (read.broke !== null) return { kind: "nothing", reason: read.broke };
+  if (read.broke !== null) return park("unreadable", read.broke);
   const outcome = read.outcome;
   if (asked === undefined && failureKind(agentOnlyFailure(checks), outcome) !== "change_rejected") {
     // The builder is only handed a change the verifier rejected. Here it did
     // not: it never judged, or it could not finish checking. A builder has
     // nothing to fix (seen live: it made no commit, no check ran again, and the
     // request went straight back to stopped), so the verifier runs again.
-    if (item.status === "escalated") {
+    {
       const at = opts.now();
-      const back: WorkItemDoc = { ...item, status: "in_review", reverifies: 0, last_error: null };
+      const back: WorkItemDoc = withWaiting({ ...item, status: "in_review", reverifies: 0, last_error: null }, waitingAfterRetry("reverified", undefined, undefined, at, opts.maxAttempts));
       await store.put(
         [
           { path: workItemPath(item.id), content: json(back) },
@@ -1211,13 +1236,13 @@ export async function retryReviewedItem(opts: {
             `A trusted reviewer, @${asked.by}, asked for changes on this PR. What they said is in \`reviewer.text\`. ` +
             "Make what they ask on this same PR and nothing else: do not start the work over, and answer each point in the report's `focus`.",
         };
-  const running: WorkItemDoc = {
+  const running: WorkItemDoc = withWaiting({
     ...item,
     status: "running",
     reverifies: 0,
     last_error: null,
     ...(asked === undefined ? {} : { revisions: (item.revisions ?? 0) + 1 }),
-  };
+  }, waitingAfterRetry("retried", undefined, next, at, opts.maxAttempts));
   await store.put(
     [
       { path: workItemPath(item.id), content: json(running) },
@@ -1702,7 +1727,7 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
       });
     }
     if (requeue) {
-      changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
+      changes.push({ path: workItemPath(item.id), content: json(withWaiting({ ...item, status: "queued" }, waitingFor({ next: "requeued", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 }, now, 0))) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
     }
     reaped.push({ run: live.run, work_item: live.work_item, requeued: requeue });

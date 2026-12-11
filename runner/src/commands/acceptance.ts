@@ -11,6 +11,7 @@ import { MEDIA_REF } from "../lib/dataref.js";
 import type { EvidenceArtifact } from "../lib/evidence-manifest.js";
 import type { GitHub } from "../lib/github.js";
 import { ifBroken } from "../lib/factory-fault.js";
+import { askingProgress, callProgress, finishedProgress, judgePath, startedProgress, type JudgeProgress, type ProgressSink } from "../lib/judge-progress.js";
 import { loadContext } from "../lib/picture.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
@@ -86,6 +87,8 @@ export interface AcceptanceEnv {
   readonly notAffected?: readonly NotAffected[];
   /** The change's diff as text, for the second reader. */
   readonly diff?: string;
+  /** Where to write progress as the judge goes, and the record it has written so far. Absent: nothing is written. */
+  readonly progress?: { readonly start: JudgeProgress; readonly write: ProgressSink; readonly now: () => string };
 }
 
 export interface AcceptanceOutcome {
@@ -319,11 +322,23 @@ async function judgeChange(env: AcceptanceEnv): Promise<AcceptanceOutcome> {
   let cost: number | null = null;
   if (inputs.length > 0) {
     if (env.complete === null) return fault("no key for the model was given to this step (ANTHROPIC_API_KEY)", { earlier_asked: earlier });
+    // What the judge will look at, written before the question is put: the page shows it while the model reads.
+    let live = env.progress?.start;
+    const publish = async (next: JudgeProgress): Promise<void> => {
+      live = next;
+      await env.progress?.write(next).catch(() => undefined);
+    };
+    if (live !== undefined && env.progress !== undefined) {
+      const shown = inputs.map((i) => ({ name: i.name, kind: kindWords(i.kind), shown: i.captures.map((c) => c.file) }));
+      live = askingProgress(live, shown, env.progress.now());
+    }
     const request = judgeRequest({
       commit: env.commit, attempt: env.attempt, goal: env.item?.goal ?? null, promises: env.promises,
       leftOut: env.item?.agreed?.left_out ?? [], rules: env.rules, surfaces: inputs, earlier,
     });
-    const judged = await askJudge(env.complete, request, ask);
+    const judged = await askJudge(env.complete, request, ask, async (n, of) => {
+      if (live !== undefined && env.progress !== undefined) await publish(callProgress(live, n, of, env.progress.now()));
+    });
     cost = priceRequest(env.model, { tokensIn: judged.tokensIn, tokensOut: judged.tokensOut, cacheRead: 0, cacheWrite: 0 });
     if (!judged.ok) return fault(`${judged.reason} (asked ${judged.calls} times)`, { earlier_asked: earlier, cost_usd: cost });
     result = judged.result;
@@ -411,7 +426,14 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
   const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN && !isAnyGuardrailCheck(p));
   const notAffected = notAffectedOf(reports.find((r) => r.role === "verifier")?.report.answers ?? []);
   const files = notAffected.length === 0 || pr === null ? [] : await deps.gh.pullFiles(pr).catch(() => []);
+  // Progress is a courtesy to the page: a write that fails never fails the judge.
+  const started = startedProgress(workItem, commit, attempt, deps.now);
+  const write: ProgressSink = async (p) => {
+    await store.put([{ path: judgePath(workItem), content: json(p) }], `judge ${workItem}: ${p.state}`);
+  };
+  await write(started).catch(() => undefined);
   const outcome = await runAcceptance({
+    progress: { start: started, write, now: () => new Date().toISOString() },
     notAffected, diff: diffText(files),
     workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.lookAt ?? [], pictureUnreadable: ctx === null,
     couldNotPlace: (ctx?.picture?.unproven ?? []).filter((u) => u.kind === undefined || u.paths === undefined || u.paths.length === 0).map((u) => u.name), changed, reports, previous,
@@ -422,7 +444,16 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
       return b64 === null ? null : Buffer.from(b64, "base64");
     },
   });
-  await store.put([{ path: reportPath(workItem, ACCEPTANCE_ROLE), content: json(outcome.report) }], `acceptance for ${workItem}`);
+  // The last progress record goes in the same commit as the answer, so the page never shows one without the other.
+  const last = (await store.data.readJson<JudgeProgress>(judgePath(workItem)).catch(() => null)) ?? started;
+  const final = finishedProgress(last.commit === commit ? last : started, outcome.stored, new Date().toISOString());
+  await store.put(
+    [
+      { path: reportPath(workItem, ACCEPTANCE_ROLE), content: json(outcome.report) },
+      { path: judgePath(workItem), content: json(final) },
+    ],
+    `acceptance for ${workItem}`,
+  );
   out(`${workItem}: ${outcome.line}`);
   return outcome.stored.status === "fault" ? 1 : 0;
 }
