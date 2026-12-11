@@ -645,9 +645,10 @@ try {
     check(/A second look/.test(await page.locator("main").innerText()) && /the heading moved/.test(await page.locator(".pr-second").innerText()), "a doubt from the second reader is shown, as on the pull request");
     check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
     check((await page.getByText("Technical breakdown").count()) === 1 && (await page.getByText("Conceptual breakdown").count()) === 1, "and the two longer write-ups are there, folded");
-    check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as small previews, not full-width players");
-    const widths = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width));
-    check(widths.every((w) => w <= 290), `a recording preview stays small ${JSON.stringify(widths)}`);
+    check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
+    check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");
+    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".evidence").getBoundingClientRect().width));
+    check(ratios.every((r) => r > 0.97), `a recording preview is as wide as the text ${JSON.stringify(ratios)}`);
     // One viewer opens at a time: click a preview, read the video it plays, close it with Escape.
     const vids = [];
     const count = await page.locator(".proof-thumb.video").count();
