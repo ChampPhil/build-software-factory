@@ -85,7 +85,10 @@ export async function upgradeCommand(sub: string | undefined, args: Args, env: N
     if (typeof assets !== "string") return usage();
     const merged = mergeDefinitionInto(root, resolve(assets), args["dry-run"] === true);
     for (const line of settingsSection(merged)) say(line);
-    for (const p of merged.policyAdded) say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    for (const p of merged.policyAdded) {
+      if (p.list === "pipelines.gardening.may_change") say("- Gardening can now add or tighten guardrails. The usual checks still apply.");
+      else say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    }
     return 0;
   }
   if (sub === "pr") {

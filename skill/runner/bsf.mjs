@@ -41497,6 +41497,13 @@ function mergePolicyPaths(installed, defaults3, past = PAST_POLICY_PATHS) {
       added.push({ list: list2, path: e });
     }
   }
+  const gardenPermissions = ["pipelines", "gardening", "may_change"];
+  const current = doc.getIn(gardenPermissions, true);
+  const gardenDefault = wanted.pipelines?.gardening?.may_change;
+  if ((0, import_yaml11.isSeq)(current) && same(current.toJSON(), ["code", "tests"]) && same(gardenDefault, ["code", "tests", "guardrails:tighten"])) {
+    current.add(doc.createNode("guardrails:tighten"));
+    added.push({ list: "pipelines.gardening.may_change", path: "guardrails:tighten" });
+  }
   return { text: added.length === 0 ? installed : doc.toString({ lineWidth: 0 }), added };
 }
 var import_yaml11, same;
@@ -41871,7 +41878,10 @@ function upgradeBody(r, notes) {
   const goneRules = r.written.filter((p) => p.startsWith(".factory/rules/")).length;
   if (prompts > 0) out.push(`- The text each agent reads before it works (in \`.github/bsf\`): ${prompts} file${prompts === 1 ? "" : "s"} updated.`);
   if (goneRules > 0) out.push(`- The rule packs the factory ships (in \`.factory/rules\`): ${goneRules} file${goneRules === 1 ? "" : "s"} updated.`);
-  for (const p of r.policyAdded) out.push(`- A new protection is added to your policy: changes to \`${p.path}\` need a trusted person's approval, as workflow files already do.`);
+  for (const p of r.policyAdded) {
+    if (p.list === "pipelines.gardening.may_change") out.push("- Gardening can now add or tighten guardrails. The usual checks still apply.");
+    else out.push(`- A new protection is added to your policy: changes to \`${p.path}\` need a trusted person's approval, as workflow files already do.`);
+  }
   const fresh = r.written.filter((p) => /^\.factory\/(definition|guardrails)\//.test(p) && !["factory.yaml", "policy.yaml"].some((f) => p.endsWith(`/${f}`)));
   if (fresh.length > 0) out.push(`- New files this release adds: ${fresh.map((f) => `\`${f}\``).join(", ")}.`);
   if (r.removed.length > 0) out.push(`- ${r.removed.length} file${r.removed.length === 1 ? "" : "s"} the release no longer ships ${r.removed.length === 1 ? "is" : "are"} removed.`);
@@ -42070,7 +42080,10 @@ async function upgradeCommand(sub, args, env = process.env) {
     if (typeof assets !== "string") return usage();
     const merged = mergeDefinitionInto(root, resolve5(assets), args["dry-run"] === true);
     for (const line of settingsSection(merged)) say(line);
-    for (const p of merged.policyAdded) say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    for (const p of merged.policyAdded) {
+      if (p.list === "pipelines.gardening.may_change") say("- Gardening can now add or tighten guardrails. The usual checks still apply.");
+      else say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    }
     return 0;
   }
   if (sub === "pr") {

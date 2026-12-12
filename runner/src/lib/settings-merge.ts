@@ -213,9 +213,9 @@ export interface PolicyMerge {
 export function mergePolicyPaths(installed: string, defaults: string, past: Readonly<Record<string, readonly string[]>> = PAST_POLICY_PATHS): PolicyMerge {
   const doc = parseDocument(installed);
   if (doc.errors.length > 0 || !isMap(doc.contents)) return { text: installed, added: [], problem: "The policy file in your repository could not be read, so it was left as it is." };
-  let wanted: { paths?: Record<string, unknown> };
+  let wanted: { paths?: Record<string, unknown>; pipelines?: { gardening?: { may_change?: readonly string[] } } };
   try {
-    wanted = (parseYaml(defaults) ?? {}) as { paths?: Record<string, unknown> };
+    wanted = (parseYaml(defaults) ?? {}) as typeof wanted;
   } catch {
     return { text: installed, added: [], problem: "The release's policy could not be read, so your policy file was left as it is." };
   }
@@ -230,6 +230,13 @@ export function mergePolicyPaths(installed: string, defaults: string, past: Read
       have.add(doc.createNode(e));
       added.push({ list, path: e });
     }
+  }
+  const gardenPermissions = ["pipelines", "gardening", "may_change"];
+  const current = doc.getIn(gardenPermissions, true);
+  const gardenDefault = wanted.pipelines?.gardening?.may_change;
+  if (isSeq(current) && same(current.toJSON(), ["code", "tests"]) && same(gardenDefault, ["code", "tests", "guardrails:tighten"])) {
+    current.add(doc.createNode("guardrails:tighten"));
+    added.push({ list: "pipelines.gardening.may_change", path: "guardrails:tighten" });
   }
   return { text: added.length === 0 ? installed : doc.toString({ lineWidth: 0 }), added };
 }

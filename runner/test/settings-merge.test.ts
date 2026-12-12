@@ -247,3 +247,10 @@ it("removes retired budget and role settings while keeping the owner?s monthly c
   expect(merged.has("budget.shares.product_work")).toBe(false);
   expect(merged.has("models.acceptance")).toBe(false);
 });
+
+it("updates the original gardening permissions and preserves a custom policy", () => {
+  const prior = withSetting("pipelines.gardening.may_change", ["code", "tests"], POLICY);
+  const custom = withSetting("pipelines.gardening.may_change", ["code"], POLICY);
+  expect(mergePolicyPaths(prior, POLICY).added).toContainEqual({ list: "pipelines.gardening.may_change", path: "guardrails:tighten" });
+  expect(mergePolicyPaths(custom, POLICY).text).toBe(custom);
+});
