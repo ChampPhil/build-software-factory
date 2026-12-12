@@ -101,6 +101,19 @@ export interface AcceptanceOutcome {
 
 const same = (a: string, b: string): boolean => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
+/**
+ * What the picture says a named surface is, from the code (the picture
+ * agent's `evidence`, carried on the stored surface but not on the `Surface`
+ * type every other reader uses). Undefined when the picture does not name
+ * this surface or says nothing about it: the judge is then given no claim to
+ * check a capture against, exactly as before this field existed.
+ */
+function surfaceEvidence(env: AcceptanceEnv, name: string): string | undefined {
+  const found = env.surfaces.find((s) => same(s.name, name));
+  const ev = (found as { evidence?: string } | undefined)?.evidence;
+  return ev === undefined || ev.trim() === "" ? undefined : ev;
+}
+
 const TEXT_BYTES = 60_000;
 
 /** One stored capture, turned into what the judge can be shown. */
@@ -300,7 +313,10 @@ async function judgeChange(env: AcceptanceEnv): Promise<AcceptanceOutcome> {
   for (const s of touched) {
     const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine, !byCaptures);
     if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
-    else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
+    else {
+      const evidence = surfaceEvidence(env, s.name);
+      inputs.push({ name: s.name, kind: s.kind, captures: got.captures, ...(evidence === undefined ? {} : { evidence }) });
+    }
     locations.push(...got.where);
   }
   // No capture, no judgement: that is the change's to fix, and the next attempt is told so.

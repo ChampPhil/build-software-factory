@@ -139,6 +139,19 @@ describe("the judge looks at what was made", () => {
     expect(r.users[0]).toContain("Keep pages dense.");
     expect(out.report.report.problems).toBeUndefined();
   });
+  it("tells the judge what the picture says a surface is, so a capture of the wrong page has something to be checked against", async () => {
+    const withEvidence = SURFACES.map((s) => (s.name === "site" ? { ...s, evidence: "web/settings.html is the signed-in settings page; it lists every setting with a toggle." } : s));
+    const r = recorder([reply([YES])]);
+    const out = await runAcceptance(env({ surfaces: withEvidence, complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.users[0]).toContain("What this surface is, from the code: web/settings.html is the signed-in settings page; it lists every setting with a toggle.");
+  });
+  it("asks nothing about what a surface is when the picture gives no evidence for it", async () => {
+    const r = recorder([reply([YES])]);
+    const out = await runAcceptance(env({ complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.users[0]).not.toContain("What this surface is, from the code:");
+  });
   it("sends a terminal's output as text", async () => {
     const r = recorder([reply([{ surface: "cli", kind: "terminal_session", accept: true, problems: [] }])]);
     const log = artifact({ id: "out", kind: "log", file: "out.txt", surface: "cli", route: "tool run" });

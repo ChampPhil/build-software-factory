@@ -149,6 +149,8 @@ export interface SurfaceInput {
   readonly name: string;
   readonly kind: SurfaceKind;
   readonly captures: readonly LoadedCapture[];
+  /** What the picture of the repo says this surface is, from the code (`bsf picture show`'s evidence). Absent when the picture does not say. */
+  readonly evidence?: string;
 }
 
 /** A problem an earlier answer named, put to the judge again. */
@@ -201,6 +203,7 @@ How to judge:
 - Say no when you would send it back: it looks or reads as unfinished (large parts empty or missing, placeholder text, content cut off, parts drawn over each other, output that stops half way), it shows an error, it does not do what was agreed, or it offers something that was agreed to be left out.
 - Say no when the repo's own written rules say it should look or read differently.
 - A picture that is blank, unreadable or does not show the surface is a no: say what it shows instead.
+- Each surface may come with one line saying what it is, read from the repo's own code. A capture tagged with that surface but showing something else (the wrong page, a sign-in screen instead of what is described, an empty state where the description says there is data) is a no: say what you see instead of what was claimed.
 - Do not say no for taste that nobody wrote down.
 - Say no only for what this change made or what was agreed. Something that was already like that before, and that the request does not touch, is not a reason to send it back.
 - The note beside a capture is what its author claims. It can be wrong. Believe what you see.
@@ -240,6 +243,7 @@ export function judgeRequest(input: JudgeInput): { readonly system: string; read
   );
   for (const s of input.surfaces) {
     lines.push(`## Surface "${s.name}" (${kindWords(s.kind)})`, "");
+    if (s.evidence !== undefined && s.evidence.trim() !== "") lines.push(`What this surface is, from the code: ${s.evidence.trim()}`, "");
     const shown = s.captures.slice(0, MAX_CAPTURES_PER_SURFACE);
     if (s.captures.length > shown.length) lines.push(`(${s.captures.length - shown.length} more captures of this surface are not shown.)`, "");
     for (const c of shown) {

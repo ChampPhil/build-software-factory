@@ -153,6 +153,14 @@ describe("the question put to the judge", () => {
     expect(content[0]).toMatchObject({ type: "text" });
     expect(content).toContainEqual({ type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } });
   });
+  it("tells the judge what a surface is, from the picture's evidence, when the picture says so", () => {
+    const r = judgeRequest(input([{ name: "site", kind: "web_page", captures: [png("home")], evidence: "app/dashboard/page.tsx renders the signed-in dashboard, with the spend chart and the run list." }]));
+    expect(r.user).toContain("What this surface is, from the code: app/dashboard/page.tsx renders the signed-in dashboard, with the spend chart and the run list.");
+  });
+  it("says nothing about what a surface is when the picture gives no evidence", () => {
+    const r = judgeRequest(input([{ name: "site", kind: "web_page", captures: [png("home")] }]));
+    expect(r.user).not.toContain("What this surface is, from the code:");
+  });
   it("sends a terminal's output, a response or a document as text, with no picture", () => {
     const r = judgeRequest(input([{ name: "cli", kind: "terminal_session", captures: [text] }]));
     expect(r.images).toEqual([]);
