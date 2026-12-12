@@ -17,10 +17,10 @@ import { redact } from "./mine.js";
  * opens a run or a PR itself). This reads both, and files at most ONE
  * hardening item for everything new across both. It files nothing when
  * nothing is new, when hardening already has an open item, when the breaker
- * has tripped, or when a day has not passed.
+ * has tripped, or when two days have not passed.
  */
 export const SCHEDULE_STATE = "schedule/hardening.json";
-export const SCHEDULE_EVERY_MS = 24 * 3600_000;
+export const SCHEDULE_EVERY_MS = 48 * 3600_000;
 
 interface State {
   readonly schema: "hardening-schedule/1";
@@ -70,6 +70,26 @@ export function scheduledBody(c: readonly Captured[]): string {
   ].join("\n");
 }
 
+interface PrComment {
+  readonly body?: string | null;
+  readonly html_url?: string;
+  readonly updated_at?: string;
+  readonly user?: { readonly login: string; readonly type?: string } | null;
+}
+
+export async function recentPrComments(gh: GitHub, since: string): Promise<readonly Captured[]> {
+  const query = `since=${encodeURIComponent(since)}&per_page=100`;
+  const [conversation, inline] = await Promise.all([
+    gh.get<PrComment[]>(`repos/${gh.repo}/issues/comments?${query}`, { paginate: true }),
+    gh.get<PrComment[]>(`repos/${gh.repo}/pulls/comments?${query}`, { paginate: true }),
+  ]);
+  return [...conversation, ...inline].flatMap((comment) => {
+    const { body, html_url: url, updated_at: at, user } = comment;
+    if (!body?.trim() || !url || !at || !user || !/\/pull\/\d+[#/]/.test(url) || user.type === "Bot" || user.login.endsWith("[bot]")) return [];
+    return [{ at, by: user.login, kind: "pull request comment", text: redact(body), url }];
+  });
+}
+
 export interface ScheduleResult {
   readonly filed: string | null;
   readonly why: string;
@@ -82,6 +102,7 @@ export async function scheduleHardening(o: {
   readonly openHardening: boolean;
   /** "Run now" on the dashboard skips the wait. */
   readonly force?: boolean;
+  readonly includeRepositoryComments?: boolean;
 }): Promise<ScheduleResult> {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
@@ -89,10 +110,20 @@ export async function scheduleHardening(o: {
   // A schedule record that cannot be read stops the step: reading it as "never filed" would file hardening again.
   const state = await store.data.readJson<State>(SCHEDULE_STATE);
   if (o.force !== true && state !== null && Date.parse(o.now) - Date.parse(state.last_filed_at) < SCHEDULE_EVERY_MS) {
-    return { filed: null, why: "hardening ran less than a day ago" };
+    return { filed: null, why: "hardening ran less than two days ago" };
   }
   const hookSaid = await readHookSaid(store);
-  const fresh = capturedSince(o.runs, hookSaid, state?.through ?? null);
+  const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
+  const since = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
+  const comments = o.includeRepositoryComments === true ? await recentPrComments(o.gh, since) : [];
+  const seen = new Set<string>();
+  const fresh = [...captured, ...comments].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
+    if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
+    const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (fresh.length === 0) return { filed: null, why: "nothing new was captured" };
 
   const id = workItemId(Date.parse(o.now) || Date.now());

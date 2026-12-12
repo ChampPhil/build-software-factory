@@ -47,6 +47,8 @@ export interface RollupOptions {
   readonly runWorkflow?: string;
   readonly ref?: string;
   readonly plan?: boolean;
+  readonly forceHardening?: boolean;
+  readonly includeHardeningComments?: boolean;
   /** Whether the budget has room for a sandbox amendment. */
   readonly amendmentFits?: () => Promise<{ readonly ok: boolean; readonly reason: string }>;
   /** Squash the media ref when the month changed since the last squash. */
@@ -195,6 +197,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
       const { scheduleHardening } = await import("./schedule-hardening.js");
       const filed = await scheduleHardening({
         gh: opts.gh, now: opts.now, runs: runs,
+        force: opts.forceHardening === true,
+        includeRepositoryComments: opts.includeHardeningComments === true,
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status)),
       });
       if (filed.filed !== null) {

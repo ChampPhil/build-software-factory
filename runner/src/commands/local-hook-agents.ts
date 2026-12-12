@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, posix, resolve, win32 } from "node:path";
 import { isMap, isSeq, parseDocument } from "yaml";
 import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture, type SaidLine } from "./local-hook.js";
-import { lastAgentTurn } from "./mine-stores.js";
+import { lastAgentTurn, locateSessions, type HistoryRoots } from "./mine-stores.js";
 import { redact } from "./mine.js";
 import type { CorrectionRecord } from "./corrections.js";
 
@@ -301,15 +301,15 @@ export interface HookRun {
   readonly capture: LocalCapture;
   /**
    * The agent's own last turn before this message, read from the session's
-   * transcript, redacted, for context. Only Claude Code's hook gives a
-   * transcript to read. Absent when there is none to read or nothing to send.
+   * transcript and redacted for context. Read only for Claude Code or Cursor
+   * when the hook can identify the exact session.
    */
   readonly priorTurn?: string;
 }
 
 /**
  * Decide what one message from an agent records. Reads at most the session's
- * own transcript file, for the prior-turn context Claude Code can give; writes
+ * own transcript file for context; writes
  * nothing.
  *
  * - `agent`: which agent the message came from.
@@ -330,6 +330,7 @@ export function runHook(a: {
   readonly who: string;
   readonly now: string;
   readonly platform?: NodeJS.Platform;
+  readonly historyRoots?: HistoryRoots;
 }): HookRun {
   const platform = a.platform ?? process.platform;
   const stdout = a.agent === "cursor" ? '{"continue":true}' : a.agent === "gemini-cli" ? "{}" : "";
@@ -348,10 +349,15 @@ export function runHook(a: {
     agent: a.agent,
     session: msg.input.session_id ?? "",
     folder: msg.dirs[0] ?? "",
-    text: msg.input.prompt ?? "",
+    text: redact(msg.input.prompt ?? ""),
   };
   const capture = captureLocal(msg.input, a.who, a.now);
-  const read = capture.send && msg.input.transcript_path !== undefined ? lastAgentTurn(msg.input.transcript_path) : null;
+  let transcript = msg.input.transcript_path;
+  if (capture.send && a.agent === "cursor" && a.repoPath !== undefined && msg.input.session_id !== undefined) {
+    const sessions = locateSessions(a.repoPath, a.historyRoots).sessions;
+    transcript = sessions.find((session) => session.source === "cursor" && session.session === msg.input.session_id)?.file;
+  }
+  const read = capture.send && transcript !== undefined ? lastAgentTurn(transcript) : null;
   const priorTurn = read === null ? undefined : redact(read);
   return { stdout, said, capture, ...(priorTurn === undefined ? {} : { priorTurn }) };
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { capturedSince, scheduledBody } from "../src/commands/schedule-hardening.js";
+import { capturedSince, recentPrComments, scheduledBody } from "../src/commands/schedule-hardening.js";
+import type { GitHub } from "../src/lib/github.js";
 import type { HookSaidRecord } from "../src/lib/store.js";
 
 const run = (id: string, at: string[]) => ({ id, human_corrections: at.map((a, i) => ({ at: a, by: "p", kind: "review_comment", text: `fix ${i}` })) });
@@ -42,4 +43,11 @@ describe("scheduled hardening reads what was captured since its last run (FEEDBA
     // Nothing a person said to the hook is evidence tied to a run.
     expect(body).not.toContain("(run ");
   });
+});
+
+it("reads human comments from pull requests outside factory runs", async () => {
+  const since = "2026-12-03T10:00:00Z";
+  const expected = { body: "Check the empty state as well.", html_url: "https://github.com/o/r/pull/102#issuecomment-5", updated_at: since, user: { login: "p", type: "User" } };
+  const gh = { repo: "o/r", get: async (path: string) => path.includes("/issues/comments") ? [expected, { ...expected, html_url: "https://github.com/o/r/issues/103#issuecomment-6" }] : [{ ...expected, user: { login: "factory[bot]", type: "Bot" } }] } as unknown as GitHub;
+  expect(await recentPrComments(gh, since)).toEqual([{ at: since, by: "p", kind: "pull request comment", text: expected.body, url: expected.html_url }]);
 });

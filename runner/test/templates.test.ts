@@ -380,7 +380,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
 
   it("does not restate what code now decides: no verdict word, no grading its own work", () => {
     expect(promptBody("verifier")).toContain("The factory decides pass or fail from your answers");
-    expect(promptBody("builder")).toContain("does not certify anything");
+    expect(promptBody("builder")).toContain("A separate verifier checks the promises");
   });
 
   it("puts the strong judges in the default models: Opus plans, Sonnet or better verifies", () => {

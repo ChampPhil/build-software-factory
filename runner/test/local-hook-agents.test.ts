@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { encodeCursorProject } from "../src/commands/mine-stores.js";
 import {
   AGENT_LABEL,
   HOOK_AGENTS,
@@ -191,6 +192,18 @@ describe("what the real agents sent, recorded on Windows", () => {
     expect(m?.input.prompt).toContain("don't mock the database");
     expect(m?.dirs).toEqual(["C:\\Users\\me\\AppData\\Local\\Temp\\bsf-live\\repo"]);
   });
+});
+
+it("reads the exact consenting Cursor session for context", () => {
+  const home = mkdtempSync(join(tmpdir(), "bsf-cursor-hook-"));
+  const repoPath = join(home, "checkout");
+  const folder = join(home, ".cursor", "projects", encodeCursorProject(repoPath), "agent-transcripts");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "active.jsonl"), JSON.stringify({ role: "assistant", message: { content: "I mocked the database client." } }));
+  writeFileSync(join(folder, "other.jsonl"), JSON.stringify({ role: "assistant", message: { content: "This is an unrelated conversation." } }));
+  const run = runHook({ agent: "cursor", stdin: JSON.stringify({ prompt: CORRECTION, workspace_roots: [repoPath], conversation_id: "active" }),
+    repoPath, consents: [{ agent: "cursor", repoPath, repo: "o/r", at: NOW }], who: "p", now: NOW, historyRoots: { home } });
+  expect(run.priorTurn).toBe("I mocked the database client.");
 });
 
 describe("what the engine does with a message", () => {

@@ -37896,6 +37896,7 @@ __export(schedule_hardening_exports, {
   SCHEDULE_EVERY_MS: () => SCHEDULE_EVERY_MS,
   SCHEDULE_STATE: () => SCHEDULE_STATE,
   capturedSince: () => capturedSince,
+  recentPrComments: () => recentPrComments,
   scheduleHardening: () => scheduleHardening,
   scheduledBody: () => scheduledBody
 });
@@ -37926,16 +37927,38 @@ function scheduledBody(c) {
     )
   ].join("\n");
 }
+async function recentPrComments(gh, since2) {
+  const query = `since=${encodeURIComponent(since2)}&per_page=100`;
+  const [conversation, inline] = await Promise.all([
+    gh.get(`repos/${gh.repo}/issues/comments?${query}`, { paginate: true }),
+    gh.get(`repos/${gh.repo}/pulls/comments?${query}`, { paginate: true })
+  ]);
+  return [...conversation, ...inline].flatMap((comment) => {
+    const { body, html_url: url2, updated_at: at, user } = comment;
+    if (!body?.trim() || !url2 || !at || !user || !/\/pull\/\d+[#/]/.test(url2) || user.type === "Bot" || user.login.endsWith("[bot]")) return [];
+    return [{ at, by: user.login, kind: "pull request comment", text: redact(body), url: url2 }];
+  });
+}
 async function scheduleHardening(o) {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
   if (hardeningBreaker(o.runs).tripped && o.force !== true) return { filed: null, why: "hardening is paused: runs in a row produced no merged change" };
   const state = await store.data.readJson(SCHEDULE_STATE);
   if (o.force !== true && state !== null && Date.parse(o.now) - Date.parse(state.last_filed_at) < SCHEDULE_EVERY_MS) {
-    return { filed: null, why: "hardening ran less than a day ago" };
+    return { filed: null, why: "hardening ran less than two days ago" };
   }
   const hookSaid = await readHookSaid(store);
-  const fresh = capturedSince(o.runs, hookSaid, state?.through ?? null);
+  const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
+  const since2 = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
+  const comments = o.includeRepositoryComments === true ? await recentPrComments(o.gh, since2) : [];
+  const seen = /* @__PURE__ */ new Set();
+  const fresh = [...captured, ...comments].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
+    if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
+    const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (fresh.length === 0) return { filed: null, why: "nothing new was captured" };
   const id = workItemId(Date.parse(o.now) || Date.now());
   const ledger = await store.ledger(o.now);
@@ -37982,7 +38005,7 @@ var init_schedule_hardening = __esm({
     init_rollup();
     init_mine();
     SCHEDULE_STATE = "schedule/hardening.json";
-    SCHEDULE_EVERY_MS = 24 * 36e5;
+    SCHEDULE_EVERY_MS = 48 * 36e5;
   }
 });
 
@@ -38093,6 +38116,8 @@ async function runRollupCommand(opts) {
         gh: opts.gh,
         now: opts.now,
         runs,
+        force: opts.forceHardening === true,
+        includeRepositoryComments: opts.includeHardeningComments === true,
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status))
       });
       if (filed.filed !== null) {
@@ -83835,10 +83860,15 @@ function runHook(a) {
     agent: a.agent,
     session: msg.input.session_id ?? "",
     folder: msg.dirs[0] ?? "",
-    text: msg.input.prompt ?? ""
+    text: redact(msg.input.prompt ?? "")
   };
   const capture3 = captureLocal(msg.input, a.who, a.now);
-  const read = capture3.send && msg.input.transcript_path !== void 0 ? lastAgentTurn(msg.input.transcript_path) : null;
+  let transcript = msg.input.transcript_path;
+  if (capture3.send && a.agent === "cursor" && a.repoPath !== void 0 && msg.input.session_id !== void 0) {
+    const sessions = locateSessions(a.repoPath, a.historyRoots).sessions;
+    transcript = sessions.find((session) => session.source === "cursor" && session.session === msg.input.session_id)?.file;
+  }
+  const read = capture3.send && transcript !== void 0 ? lastAgentTurn(transcript) : null;
   const priorTurn = read === null ? void 0 : redact(read);
   return { stdout, said: said3, capture: capture3, ...priorTurn === void 0 ? {} : { priorTurn } };
 }
@@ -90878,6 +90908,8 @@ async function rollupCommand(args) {
     },
     health: await measuredHealth(gh, cfg),
     amendmentFits: () => amendmentFits(gh, cfg),
+    forceHardening: args["force-hardening"] === true,
+    includeHardeningComments: true,
     ...args["plan"] === true ? { plan: true } : {}
   });
   process.stdout.write(

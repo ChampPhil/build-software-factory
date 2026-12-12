@@ -8,6 +8,10 @@ name: factory-rollup
 
 on:
   workflow_call:
+    inputs:
+      force_hardening:
+        type: boolean
+        default: false
   workflow_dispatch:
   # The backstop for every factory run, however it ended. A cancelled or
   # crashed run never reaches its own rollup, and a run that succeeded can
@@ -115,7 +119,9 @@ jobs:
         if: github.event.workflow_run.path != '.github/workflows/factory-gates.yml'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-        run: bsf rollup
+          FORCE_HARDENING: ${{ inputs.force_hardening }}
+        run: |
+          if [ "$FORCE_HARDENING" = true ]; then bsf rollup --force-hardening; else bsf rollup; fi
       # The two records of spend must agree to the cent, and the month's
       # billed minutes are reported beside the dollars. A difference files a
       # factory-health item; neither stops the rollup.

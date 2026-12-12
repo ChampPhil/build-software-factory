@@ -37,7 +37,7 @@ Dependencies are installed and services are running. In every shell you start th
 - Use the product the way its users do, as `.factory/sandbox/how-to-use.md` describes. For a web page, it covers the sign-in (`session_file`; never type into an outside login page) and the browser (`playwright-cli`).
 - Its `services` are reachable at the addresses it lists; source `.factory/sandbox/.agent.env` when you run scripts yourself.
 - Run tests and builds beside the app with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run test|build|coverage|check NAME`, hiding secrets.
-- Set or unset an app variable for this check with `bsf sandbox edit --label for_this_check --why "reason" --set NAME=value` or `--unset NAME`. Use `--secret-as NAME=STORED_NAME` for a stored test credential.
+- Set or unset an app variable for this check with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox edit --label for_this_check --why "reason" --set NAME=value` or `--unset NAME`. Use `--secret-as NAME=STORED_NAME` for a stored test credential.
 
 ## How to work
 
@@ -54,7 +54,7 @@ Write the PR report to `/tmp/gh-aw/agent/bsf/report/`.
 - `blocks` are the evidence its consumer would see (a page, a command and its output, a response, a file); files go under `report/files/`. A change with nothing to watch says so in `conceptual.md`. List what you did not observe.
 - **Record a short video of the change working** with a `poster` still. Follow the app guide and keep the recording focused on the journey.
 - **Record each artifact you keep**, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role builder --kind screenshot --file files/after.png --surface "<the surface's name>" --check "<the spec check>" --observed holds --line "One factual sentence, in everyday words, about what it shows."` Open the artifact and check what it shows before recording your observation. Add `--route` and `--viewport` for a web page; `--observed`: `holds`, `does_not_hold`, `informational`, `not_viewed` (when you could not look).
-- Open each capture. Use `bsf picture show --guidance` for surface names, dimensions and repository tools. If proof shows a break, fix it and capture again.
+- Open each capture. Use `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` for surface names, dimensions and repository tools. If proof shows a break, fix it and capture again.
 - `focus`: the biggest changes a reviewer should know (a changed contract, a migration, a new dependency).
 - `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code; read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role builder` before you finish and fix what it lists; it also runs when you try to stop.
 - Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is `retry`. For a missing owner setting, use `needs_person` and name the missing setting in `need`. Use the agreement to resolve product decisions and record them in the pull request. `blocks: true` stops the work being called ready. Work left out because it was not needed, or because these instructions say not to do it, is not a problem.
