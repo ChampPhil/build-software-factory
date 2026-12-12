@@ -2,8 +2,8 @@ import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/s
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
 import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, type GuardrailList } from "../lib/guardrails.js";
-import type { FactoryStore } from "../lib/store.js";
-import { workItemPath } from "../lib/store.js";
+import type { GitHub } from "../lib/github.js";
+import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
 
 /**
@@ -311,6 +311,34 @@ export async function rerunFailedGates(opts: {
     if (waited >= opts.waitMs) throw new Error(`no finished factory-gates run for ${opts.sha.slice(0, 7)} within ${Math.round(opts.waitMs / 60_000)} minutes`);
     await sleep(opts.pollMs);
     waited += opts.pollMs;
+  }
+}
+
+const GATE_RETRIES = "gate-retries/";
+
+/** Record the retry before the gate job exits. Rollup handles it when GitHub marks that run complete. */
+export const gateRetry = (pr: number, sha: string) => ({
+  path: `${GATE_RETRIES}${pr}-${sha}.json`,
+  content: json({ pr, sha }),
+});
+
+export async function retryFinishedGates(gh: GitHub, head?: string): Promise<void> {
+  const store = new FactoryStore(gh);
+  for (const path of await store.data.list(GATE_RETRIES)) {
+    const match = /^gate-retries\/(\d+)-([a-f\d]{40})\.json$/.exec(path);
+    if (match === null) continue;
+    const [, rawPr, sha] = match;
+    if (sha === undefined || (head !== undefined && sha !== head)) continue;
+    try {
+      const pr = await gh.pull(Number(rawPr));
+      if (pr.state === "open" && pr.head.sha === sha) {
+        const said = await rerunFailedGates({ gh, sha, waitMs: 0, pollMs: 0 });
+        process.stdout.write(`${said}\n`);
+      }
+      await store.put([{ path, content: null }], "gate retry handled");
+    } catch (error) {
+      process.stdout.write(`Gate retry for PR #${rawPr} is still pending: ${(error as Error).message}\n`);
+    }
   }
 }
 

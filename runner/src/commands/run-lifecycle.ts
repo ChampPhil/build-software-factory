@@ -19,7 +19,7 @@ import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
 import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
 import type { Complete } from "./chief-of-staff.js";
-import { agentGate, failureKind, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
+import { agentGate, failureKind, gateRetry, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
 import { LIMITS, limit } from "../lib/limits.js";
 import { waitingAfterRetry, waitingFor, withWaiting, type RetryNothing, type WaitCause } from "./waiting.js";
 
@@ -828,9 +828,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const waiting: WorkItemDoc = withWaiting({ ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null }, waitingFor(report, at, opts.maxAttempts));
     // The run stays open, and its record already says how each gate came out.
     const sofar = record(report, finalChecks, finalHead, "in_review");
+    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await store.put(
       [
         { path: workItemPath(item.id), content: json(waiting) },
+        gateRetry(pr, head),
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
@@ -839,18 +841,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
-    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head }).catch(async (e: unknown) => {
-      // A repo that has not installed the workflow yet must not hang: the
-      // reason is said on the PR and a person can re-run the failed job.
-      await opts.gh
-        .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-          body:
-            `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${(e as Error).message.split("\n")[0] ?? "dispatch failed"}). ` +
-            "Re-run all jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
-        })
-        .catch(() => undefined);
-    });
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
         body: report.rejudge === true
@@ -1171,12 +1161,13 @@ export async function retryReviewedItem(opts: {
       await store.put(
         [
           { path: workItemPath(item.id), content: json(back) },
+          gateRetry(pr, head),
           { path: LEDGER, content: json(withStatus(await store.ledger(at), back, "in_review", pr, at)) },
         ],
         `${item.id}: checked again after a person asked`,
       );
     }
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head });
+    await opts.gh.dispatchWorkflow("factory-rollup.yml", undefined, {});
     return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
 

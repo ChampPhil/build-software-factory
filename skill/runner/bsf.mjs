@@ -33111,11 +33111,13 @@ __export(verdict_exports, {
   agentVerifiedOn: () => agentVerifiedOn,
   auditPromises: () => auditPromises,
   failureKind: () => failureKind,
+  gateRetry: () => gateRetry,
   judged: () => judged,
   problemsOf: () => problemsOf,
   promisesOf: () => promisesOf,
   readStoredOrBreak: () => readStoredOrBreak,
   rerunFailedGates: () => rerunFailedGates,
+  retryFinishedGates: () => retryFinishedGates,
   verifierOutcome: () => verifierOutcome,
   verifierOutcomeOrFault: () => verifierOutcomeOrFault
 });
@@ -33256,6 +33258,27 @@ async function rerunFailedGates(opts) {
     waited += opts.pollMs;
   }
 }
+async function retryFinishedGates(gh, head) {
+  const store = new FactoryStore(gh);
+  for (const path5 of await store.data.list(GATE_RETRIES)) {
+    const match2 = /^gate-retries\/(\d+)-([a-f\d]{40})\.json$/.exec(path5);
+    if (match2 === null) continue;
+    const [, rawPr, sha] = match2;
+    if (sha === void 0 || head !== void 0 && sha !== head) continue;
+    try {
+      const pr = await gh.pull(Number(rawPr));
+      if (pr.state === "open" && pr.head.sha === sha) {
+        const said3 = await rerunFailedGates({ gh, sha, waitMs: 0, pollMs: 0 });
+        process.stdout.write(`${said3}
+`);
+      }
+      await store.put([{ path: path5, content: null }], "gate retry handled");
+    } catch (error) {
+      process.stdout.write(`Gate retry for PR #${rawPr} is still pending: ${error.message}
+`);
+    }
+  }
+}
 function agentGate(job, outcome) {
   if (job !== "success") return { result: job, note: null };
   if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
@@ -33285,7 +33308,7 @@ function failureKind(onlyAgentFailed, outcome) {
   if (outcome.verdict === "fail") return "change_rejected";
   return (outcome.needs ?? []).length > 0 ? "needs_person" : "infrastructure";
 }
-var TESTS_STILL_RUN, forCommit, AGENT_PASS_LINE;
+var TESTS_STILL_RUN, forCommit, GATE_RETRIES, gateRetry, AGENT_PASS_LINE;
 var init_verdict = __esm({
   "src/commands/verdict.ts"() {
     "use strict";
@@ -33297,6 +33320,11 @@ var init_verdict = __esm({
     init_pr_report();
     TESTS_STILL_RUN = "Everything that tested the code before still tests it: no test was skipped, deleted or switched off to get a green result, and if the way tests run was changed, the new way runs at least everything the old way did";
     forCommit = (r, commit) => r !== null && (r.commit === void 0 || r.commit === commit);
+    GATE_RETRIES = "gate-retries/";
+    gateRetry = (pr, sha) => ({
+      path: `${GATE_RETRIES}${pr}-${sha}.json`,
+      content: json({ pr, sha })
+    });
     AGENT_PASS_LINE = "agent: the verifier passed this commit";
   }
 });
@@ -33961,9 +33989,11 @@ async function finishRun(opts) {
     const ledger2 = await store.ledger(at);
     const waiting = withWaiting({ ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null }, waitingFor(report, at, opts.maxAttempts));
     const sofar = record(report, finalChecks, finalHead, "in_review");
+    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await store.put(
       [
         { path: workItemPath(item.id), content: json(waiting) },
+        gateRetry(pr, head),
         { path: LEDGER, content: json(withStatus(ledger2, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...JSON.parse(sofar.content), outcome: "draft_pr", escalated: false }) }
       ],
@@ -33972,12 +34002,6 @@ async function finishRun(opts) {
     await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps2), new Date(at));
-    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head }).catch(async (e) => {
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-        body: `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${e.message.split("\n")[0] ?? "dispatch failed"}). Re-run all jobs of the latest \`factory-gates\` run, or upgrade the factory so it can do this itself.`
-      }).catch(() => void 0);
-    });
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
       body: report.rejudge === true ? `**The builder fixed what it showed, not the code.** This commit's checks ran before that, so they are running again to look at the new proof (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.` : `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.
 
@@ -34176,12 +34200,13 @@ async function retryReviewedItem(opts) {
       await store.put(
         [
           { path: workItemPath(item.id), content: json(back) },
+          gateRetry(pr, head),
           { path: LEDGER, content: json(withStatus(await store.ledger(at2), back, "in_review", pr, at2)) }
         ],
         `${item.id}: checked again after a person asked`
       );
     }
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head });
+    await opts.gh.dispatchWorkflow("factory-rollup.yml", void 0, {});
     return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
   const lastRun = (item.runs ?? []).at(-1);
@@ -88727,7 +88752,6 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
 
-  bsf gates reverify --pr N --sha SHA
       Run the failed jobs of a commit's gates again, once the run that asked for
       it has ended: for a failure that was not the change's fault (a crashed
       agent, a lost runner).
@@ -89585,16 +89609,7 @@ async function main(argv) {
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
-      if (second === "reverify") {
-        const sha = typeof args["sha"] === "string" ? args["sha"] : "";
-        if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
-        const { rerunFailedGates: rerunFailedGates2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
-        const said3 = await rerunFailedGates2({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 6e4, pollMs: 15e3 });
-        process.stdout.write(`${said3}
-`);
-        return 0;
-      }
-      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record|reverify");
+      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       const verifyLabelName = typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify";
@@ -90744,8 +90759,15 @@ async function preloadRecords(gh, prefixes) {
   await new DataRefStore2(gh).preload(prefixes);
 }
 async function rollupCommand(args) {
-  const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
+  const { retryFinishedGates: retryFinishedGates2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
+  if (typeof args["gate-retry-head"] === "string") {
+    if (!/^[a-f\d]{40}$/.test(args["gate-retry-head"])) die("expected a gate run commit SHA");
+    await retryFinishedGates2(gh, args["gate-retry-head"]);
+    return 0;
+  }
+  const cfg = await factoryConfig();
+  if (args["plan"] !== true) await retryFinishedGates2(gh);
   const now = nowIso();
   await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
   if (args["plan"] !== true) {

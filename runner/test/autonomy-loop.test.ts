@@ -348,7 +348,8 @@ describe("a failed verification (the PR #72 case)", () => {
     const r = await finishRun({ ...base, gh, attempt: 1, pr: 5 });
 
     expect(r.next).toBe("reverify");
-    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    expect(dispatched).toEqual([]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     expect(JSON.parse(files.get(`work-items/${WI}.json`)!)).toMatchObject({ status: "in_review", reverifies: 1 });
     expect(files.has(`gate-failures/${WI}.json`)).toBe(false);
   });
@@ -370,7 +371,8 @@ describe("a failed verification (the PR #72 case)", () => {
     const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
 
     expect(r).toMatchObject({ next: "reverify", attempt: 3, rejudge: true });
-    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    expect(dispatched).toEqual([]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     const comment = sent.find((s) => s.path.endsWith("/issues/5/comments"))!.body.body!;
     expect(comment).toContain("fixed what it showed");
     expect(comment).not.toContain("could not run its checks");
@@ -503,7 +505,8 @@ describe("retryReviewedItem (Retry on a draft in review)", () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("in_review")));
     const { gh, dispatched } = fakeGh(gatesFailed);
     expect((await ask(gh)).kind).toBe("reverified");
-    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-reverify.yml"]);
+    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-rollup.yml"]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
   });
 
   it("lets a person start a fresh round of attempts after the cap", async () => {
@@ -522,7 +525,8 @@ describe("retryReviewedItem (Retry on a draft in review)", () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("escalated")));
     const { gh, dispatched } = fakeGh(gatesFailed);
     expect((await ask(gh)).kind).toBe("reverified");
-    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-reverify.yml"]);
+    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-rollup.yml"]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
   });
 

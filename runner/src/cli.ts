@@ -117,7 +117,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
 
-  bsf gates reverify --pr N --sha SHA
       Run the failed jobs of a commit's gates again, once the run that asked for
       it has ended: for a failure that was not the change's fault (a crashed
       agent, a lost runner).
@@ -1036,17 +1035,7 @@ async function main(argv: readonly string[]): Promise<number> {
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
-      if (second === "reverify") {
-        // `bsf gates reverify --pr N --sha SHA`: run the failed jobs of the
-        // commit's gates again, after the run that asked for it has ended.
-        const sha = typeof args["sha"] === "string" ? args["sha"] : "";
-        if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
-        const { rerunFailedGates } = await import("./commands/verdict.js");
-        const said = await rerunFailedGates({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 60_000, pollMs: 15_000 });
-        process.stdout.write(`${said}\n`);
-        return 0;
-      }
-      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record|reverify");
+      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       // A label is a reason to judge only when it is the one that asks for
@@ -2515,8 +2504,15 @@ async function preloadRecords(gh: GitHub, prefixes: readonly string[]): Promise<
 }
 
 async function rollupCommand(args: Args): Promise<number> {
-  const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
+  const { retryFinishedGates } = await import("./commands/verdict.js");
+  if (typeof args["gate-retry-head"] === "string") {
+    if (!/^[a-f\d]{40}$/.test(args["gate-retry-head"])) die("expected a gate run commit SHA");
+    await retryFinishedGates(gh, args["gate-retry-head"]);
+    return 0;
+  }
+  const cfg = await factoryConfig();
+  if (args["plan"] !== true) await retryFinishedGates(gh);
   const now = nowIso();
   await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
   if (args["plan"] !== true) {

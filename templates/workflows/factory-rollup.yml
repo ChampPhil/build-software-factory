@@ -14,7 +14,7 @@ on:
   # still leave work queued behind it: an answer that landed during its
   # teardown sat 85 minutes when this skipped successful runs.
   workflow_run:
-    workflows: [factory-run]
+    workflows: [factory-run, factory-gates]
     types: [completed]
   schedule:
     # The daily sweep. The backstop, not the mechanism.
@@ -105,7 +105,14 @@ jobs:
           # the installation covers.
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Retry gates that just finished
+        if: github.event.workflow_run.path == '.github/workflows/factory-gates.yml'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: bsf rollup --gate-retry-head "$HEAD_SHA"
       - name: Rebuild the rollups and dispatch what there are slots for
+        if: github.event.workflow_run.path != '.github/workflows/factory-gates.yml'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: bsf rollup
@@ -113,6 +120,7 @@ jobs:
       # billed minutes are reported beside the dollars. A difference files a
       # factory-health item; neither stops the rollup.
       - name: Check the spend records agree
+        if: github.event.workflow_run.path != '.github/workflows/factory-gates.yml'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
