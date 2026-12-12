@@ -67,6 +67,8 @@ await build({
   // writes module paths relative to the working directory into the bundle,
   // and a build from the repo root differed from one inside runner/.
   absWorkingDir: runner,
+  // Record module paths from this checkout even when its dependencies are linked.
+  preserveSymlinks: true,
   entryPoints: [join(runner, "src/cli.ts")],
   bundle: true,
   platform: "node",
