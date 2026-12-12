@@ -14,18 +14,18 @@ import { GUARDRAIL_KINDS, loadGuardrails, type GuardrailKind } from "../lib/guar
  * guardrail, and proposes some.
  *
  * Its answers are filed as ONE hardening request per run, holding every
- * proposal, so one role builds and proves them and one finder run costs one
- * hardening run at most. The finder never writes a guardrail itself.
- * Hardening already caps a day's corrections at one request, but the
- * review's own requests have no such cap, so the finder keeps its own: it
- * files nothing while an earlier one of its requests is still open.
+ * proposal, however many there are, so one role builds and proves them and
+ * one finder run costs one hardening run at most. The finder never writes a
+ * guardrail itself. There is no cap on how many it may propose: guardrails
+ * should be stringent and vast, and the only size limit that holds is the
+ * one that already holds every other pull request a role opens. Hardening
+ * already caps a day's corrections at one request, but the review's own
+ * requests have no such cap, so the finder keeps its own: it files nothing
+ * while an earlier one of its requests is still open.
  */
 
 /** What marks a hardening request as the finder's, in the ledger. */
 export const FINDER_TAG = "guardrail-finder";
-
-/** The most proposals one run may file, so the one hardening run it causes stays a size one run can finish. */
-export const MAX_PROPOSALS = 8;
 
 export interface FinderProposal {
   readonly kind: GuardrailKind;
@@ -41,7 +41,6 @@ export function proposalProblems(doc: unknown): readonly string[] {
   const list = Array.isArray(doc) ? doc : (doc as { proposals?: unknown } | null)?.proposals;
   if (!Array.isArray(list)) return ['it must be { "proposals": [ ... ] }, one entry per guardrail you propose'];
   const out: string[] = [];
-  if (list.length > MAX_PROPOSALS) out.push(`it has ${list.length} proposals and one run may file ${MAX_PROPOSALS}; keep the ones that matter most`);
   list.forEach((p, i) => {
     const n = `proposal ${i + 1}`;
     if (p === null || typeof p !== "object" || Array.isArray(p)) {
@@ -120,7 +119,7 @@ export async function fileFinderItem(o: {
   const doc = JSON.parse(readFileSync(o.from, "utf8")) as unknown;
   const problems = proposalProblems(doc);
   if (problems.length > 0) throw new Error(`the finder's proposals cannot be read: ${problems.join("; ")}`);
-  const proposals = ((Array.isArray(doc) ? doc : (doc as { proposals: unknown[] }).proposals) as FinderProposal[]).slice(0, MAX_PROPOSALS);
+  const proposals = (Array.isArray(doc) ? doc : (doc as { proposals: unknown[] }).proposals) as FinderProposal[];
   if (proposals.length === 0) return { filed: null, why: "the finder found nothing to propose" };
 
   const store = new FactoryStore(o.gh);

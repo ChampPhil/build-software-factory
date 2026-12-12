@@ -284,6 +284,9 @@ jobs:
       - name: Gate 1 — static rules
         env:
           GH_TOKEN: ${{ github.token }}
+          # Reads this change against the written rules (prose guardrails);
+          # unused, and no cost, when none of them cover a file it touches.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: bsf gates static --report-check factory/gate-static
 
   # The proofs: formal guardrails, each a property a checking program proves.

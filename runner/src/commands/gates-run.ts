@@ -11,6 +11,7 @@ import {
   checkRatchet, checkWeakening, checkCoverage, countsFromBaselines, zeroFloorWithTests,
   type RuleCounts, type RatchetResult, type WeakeningFinding,
 } from "./gates.js";
+import { runProseGate, selectProse, type ProseAI, type ProseGateResult } from "./gates-prose.js";
 import {
   parseEslintSuppressions,
   readCoverage,
@@ -55,6 +56,12 @@ export interface StaticGateInput {
   readonly guardrailsAfter?: GuardrailList;
   /** Optional explicit before-state counts of declared ignore entries (tests / caller override). */
   readonly nativeSuppressionsBefore?: Readonly<Record<string, number>>;
+  /**
+   * The models that read the change against the written rules. Undefined
+   * when no model key is available: a change the rules cover then counts as
+   * a configured check that could not run, same as a tool that is missing.
+   */
+  readonly prose?: ProseAI;
 }
 
 export interface StaticGateResult {
@@ -65,6 +72,8 @@ export interface StaticGateResult {
   readonly weakening: readonly WeakeningFinding[];
   /** Always-loaded prose this change grew past its budget. */
   readonly prose: BudgetVerdict;
+  /** The written rules (guardrails of kind `prose`) read against this change; null when none cover it. */
+  readonly proseRules: ProseGateResult | null;
   readonly findings: readonly Finding[];
   readonly toolsRun: readonly string[];
   readonly toolsUnavailable: readonly { readonly tool: string; readonly detail: string }[];
@@ -335,6 +344,25 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   for (const p of paths) current[p] = prosePayload(root, p);
   const prose = budgetVerdict(scan, budgetBytes(input.policy), prior, current);
 
+  // The written rules (prose guardrails), read against the files this change
+  // touches. Only a change the rules cover owes a reading; with nothing
+  // covered there is nothing to read, and this stays null.
+  let proseRules: ProseGateResult | null = null;
+  if (input.guardrailsAfter !== undefined) {
+    const owed = selectProse(input.guardrailsAfter, input.changedFiles);
+    if (owed.length > 0) {
+      proseRules = input.prose === undefined
+        ? {
+            conclusion: "failure",
+            findings: [],
+            unread: owed.length,
+            stopped: "no model key was available",
+            summary: "A written rule covers a file this change touches, and no model key was available to read the change against it. A pass cannot be reported for a rule that was not checked.",
+          }
+        : await runProseGate({ root, list: input.guardrailsAfter, changedFiles: input.changedFiles, ai: input.prose });
+    }
+  }
+
   // A tool that could not run is not a pass, and neither is no tool at all:
   // both are neutral, so "nothing was checked" never shows as a green tick.
   const nothingRan = results.length === 0;
@@ -342,7 +370,9 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   // gate: its rules were not checked, and a green tick would say they were.
   const missingConfigured = unavailable.filter((u) => u.configured);
   const conclusion: StaticGateResult["conclusion"] =
-    ratchet.ok && weakening.length === 0 && guardrailProblems.length === 0 && prose.ok && missingConfigured.length === 0 ? (nothingRan ? "neutral" : "success") : "failure";
+    ratchet.ok && weakening.length === 0 && guardrailProblems.length === 0 && prose.ok && missingConfigured.length === 0 && proseRules?.conclusion !== "failure"
+      ? (nothingRan ? "neutral" : "success")
+      : "failure";
 
   return {
     conclusion,
@@ -350,14 +380,15 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
     guardrailProblems,
     weakening,
     prose,
+    proseRules,
     findings: results.flatMap((r) => r.findings),
     toolsRun: results.map((r) => r.tool),
     toolsUnavailable: unavailable,
     summary:
       nothingRan && unavailable.length === 0
         ? "No static check is declared for this repository, so nothing was checked. " +
-          "A check is declared in the sandbox record, with the command that runs it and the report it writes.\n\n" + summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable })
-        : summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable }),
+          "A check is declared in the sandbox record, with the command that runs it and the report it writes.\n\n" + summarizeStatic({ ratchet, weakening, guardrailProblems, prose, proseRules, results, unavailable })
+        : summarizeStatic({ ratchet, weakening, guardrailProblems, prose, proseRules, results, unavailable }),
   };
 }
 
@@ -381,10 +412,15 @@ function summarizeStatic(args: {
   weakening: readonly WeakeningFinding[];
   guardrailProblems?: readonly string[];
   prose?: BudgetVerdict;
+  proseRules?: ProseGateResult | null;
   results: readonly ToolRunResult[];
   unavailable: readonly { tool: string; detail: string }[];
 }): string {
   const lines: string[] = [];
+
+  if (args.proseRules !== undefined && args.proseRules !== null) {
+    lines.push(args.proseRules.summary, "");
+  }
 
   if (args.prose !== undefined && !args.prose.ok) {
     lines.push("## A conventions file grew past its budget", "");

@@ -95,7 +95,7 @@ describe("the guardrail finder's proposals", () => {
     expect(proposalProblems({ proposals: [ok] })).toEqual([]);
     expect(proposalProblems({ proposals: [] })).toEqual([]);
     expect(proposalProblems({ proposals: [{ ...ok, kind: "magic" }] }).length).toBeGreaterThan(0);
-    expect(proposalProblems({ proposals: Array(9).fill(ok) }).join()).toMatch(/one run may file/);
+    expect(proposalProblems({ proposals: Array(9).fill(ok) })).toEqual([]);
     expect(proposalProblems("x").length).toBe(1);
   });
   it("puts every proposal in one request", () => {

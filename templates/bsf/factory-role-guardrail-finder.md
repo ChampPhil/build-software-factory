@@ -43,7 +43,7 @@ One file, `/tmp/gh-aw/agent/bsf/finder/proposals.json`:
 ] }
 ```
 
-- At most 8. Keep the ones that matter most, most important first.
+- No cap on how many. Keep the ones that matter most, most important first: every proposal here is filed as one hardening request, which builds as many as hold up.
 - Plain, short English for someone who has never seen this repo. Start from the ground: say what a thing is before you say what is wrong. No internal names for the factory's own parts.
 - `scope`: paths for `static`, `formal` and `prose`; parts of the product for `runtime`.
 - If you find nothing worth proposing, write `{ "proposals": [] }`. That is a good answer; do not pad it.

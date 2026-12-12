@@ -1301,6 +1301,28 @@ async function maybeReportCheck(
   await gh.reportCheck({ name: name === "" ? fallbackName : name, headSha: headSha(), conclusion, title, summary });
 }
 
+/** The models that read a change against the written rules, when a key is here to pay for them. */
+async function proseGateAI(): Promise<import("./commands/gates-prose.js").ProseAI | undefined> {
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  if (key === "") return undefined;
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const { PRICES } = await import("./lib/prices.js");
+  const { GATE_PROSE_ALLOWANCE_USD } = await import("./commands/gates-prose.js");
+  const cfg = await factoryConfig();
+  const flagModel = modelFor(cfg, "garden_flag");
+  const confirmModel = modelFor(cfg, "garden_confirm");
+  for (const m of [flagModel, confirmModel]) {
+    if (PRICES[m] === undefined) die(`there is no list price for ${m}, so its spend cannot be capped. Set models.garden_flag and models.garden_confirm to priced models.`);
+  }
+  return {
+    flag: anthropicComplete(key, flagModel),
+    confirm: anthropicComplete(key, confirmModel),
+    flagModel,
+    confirmModel,
+    allowanceUsd: GATE_PROSE_ALLOWANCE_USD,
+  };
+}
+
 async function gatesStatic(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
@@ -1308,6 +1330,7 @@ async function gatesStatic(args: Args): Promise<number> {
   const beforeLoader = new RefLoader(base);
 
   const policy = await loadPolicy(disk);
+  const prose = await proseGateAI();
   const result = await runStaticGate({
     root,
     policy,
@@ -1320,6 +1343,7 @@ async function gatesStatic(args: Args): Promise<number> {
     proseBase: base,
     guardrailsBefore: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
     guardrailsAfter: listFromText(await disk.read(GUARDRAILS_PATH)),
+    ...(prose === undefined ? {} : { prose }),
   });
 
   process.stdout.write(`${result.summary}\n`);
