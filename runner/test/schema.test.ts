@@ -204,7 +204,7 @@ const valid: Record<SchemaName, unknown> = {
     files_changed: ["src/export/download.ts"], transcript: "/tmp/gh-aw/agent/bsf/run/builder-2.jsonl",
   },
   factory: {
-    schema: "factory/1", harness: "claude-code",
+    schema: "factory/2", harness: "claude-code",
     models: { triage: "m", spec: "m", builder: "m", verifier: "m", hardener: "m", scorer: "m" },
     pipelines: {
       product_work: { auto_merge: false },
@@ -213,7 +213,7 @@ const valid: Record<SchemaName, unknown> = {
     },
     review: { every_days: 3, run_early_at_runs: 50, skip_below_runs: 5 },
     limits: { retry_cap: 3, step_time_budget_sec: 2700, concurrency: { max_runs: 5 } },
-    budget: { monthly_usd: 200, monthly_actions_minutes: 2000, shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 }, product_work_hard_stop_pct: 110 },
+    budget: { monthly_usd: 200, monthly_actions_minutes: 2000, product_work_hard_stop_pct: 110 },
     triggers: { issues: true, comments: true, ci_failure_on_main: true, dashboard_dispatch: true },
     data: { location: "same_repo", repo: null, sessions: "auto", media_retention_months: 12 },
     enforcement: { merge_queue: "auto", branch_protection: "auto", audit_revert_pr: false },

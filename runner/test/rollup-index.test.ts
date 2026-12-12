@@ -39,7 +39,7 @@ describe("the rollup on a factory that has runs", () => {
     const gh = { repo: "o/r", dispatchWorkflow: vi.fn(async () => undefined), get: vi.fn(async () => ({ total_count: 0 })) } as never;
     await runRollupCommand({
       gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
-      budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
+      budget: { limitUsd: 100, limitMinutes: null, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
       guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
       health: {},
     });
@@ -59,7 +59,7 @@ describe("the rollup on a factory that has runs", () => {
     const gh = { repo: "o/r", dispatchWorkflow: vi.fn(async () => undefined), get: vi.fn(async () => ({ total_count: 0 })) } as never;
     await runRollupCommand({
       gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
-      budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
+      budget: { limitUsd: 100, limitMinutes: null, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
       guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
       health: {},
     });
@@ -83,7 +83,7 @@ describe("the rollup on a factory that has runs", () => {
     const gh = { repo: "o/r", dispatchWorkflow: vi.fn(async () => undefined), get: vi.fn(async () => ({ total_count: 0 })) } as never;
     await runRollupCommand({
       gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
-      budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
+      budget: { limitUsd: 100, limitMinutes: null, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
       guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
       health: {},
     });

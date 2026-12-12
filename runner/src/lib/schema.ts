@@ -61,7 +61,7 @@ export const SCHEMA_NAMES: readonly SchemaName[] = [
  * of the factory. `bsf schema-surface --freeze` refuses a breaking change that
  * does not.
  */
-const RAISED: Readonly<Partial<Record<SchemaName, number>>> = { "pr-report": 2 };
+const RAISED: Readonly<Partial<Record<SchemaName, number>>> = { "pr-report": 2, factory: 2 };
 export const SCHEMA_MAJOR: Readonly<Record<SchemaName, number>> = Object.freeze(
   Object.fromEntries(SCHEMA_NAMES.map((n) => [n, RAISED[n] ?? 1])) as Record<SchemaName, number>,
 );

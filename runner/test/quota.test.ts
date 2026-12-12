@@ -53,7 +53,7 @@ describe("a rollup that starts with the hour spent", () => {
 });
 
 describe("a role's daily limit, held by the factory", () => {
-  const limits: BudgetLimits = { monthlyUsd: 1000, shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 }, productHardStopPct: 90, dailyRoleUsd: 2 };
+  const limits: BudgetLimits = { monthlyUsd: 1000, productHardStopPct: 90, dailyRoleUsd: 2 };
   const ask = (key: string, role = "verifier") => ({ key, pipeline: "product_work", role, model: "claude-haiku-5-5", detectionCapCredits: 50 });
   const at = "2026-12-05T10:00:00Z";
 

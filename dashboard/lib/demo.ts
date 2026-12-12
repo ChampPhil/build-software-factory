@@ -40,7 +40,7 @@ const SHA64 = "64".repeat(20);
 const BOT = { login: "software-factory[bot]", type: "Bot" };
 const ME = { login: "maya", type: "User" };
 
-const SAMPLE_SETTINGS = `schema: factory/1
+const SAMPLE_SETTINGS = `schema: factory/2
 harness: claude-code
 pipelines:
   product_work:
@@ -52,10 +52,7 @@ pipelines:
     auto_merge: false
 budget:
   monthly_usd: 35
-  shares:
-    product_work: 60
-    gardening: 25
-    review_and_benchmarks: 15
+  product_work_hard_stop_pct: 110
 limits:
   brainstorm_usd: 1
 `;

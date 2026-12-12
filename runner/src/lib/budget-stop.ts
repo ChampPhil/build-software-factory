@@ -104,13 +104,13 @@ export function dollars(n: number | null): string {
 export const BUDGET_REASON = "stopped on budget";
 
 /**
- * What to change when a step ran out. A step is given its part of the month's money that is left:
- * what is left, shared between the runs that may happen at once. So the two things that make a part
- * larger are more money for the month and fewer runs sharing it. `limits.max_step_usd` only lowers a
- * step's part, so it is not offered here: raising it changes nothing.
+ * What to change when a step ran out. A step is given whatever is left of the
+ * month's money, up to `limits.max_step_usd` if that is set lower. So the fix
+ * is more money for the month (or, for product work waiting on a person, a
+ * higher hard-stop percentage) or a higher `limits.max_step_usd`.
  */
 export const BUDGET_REMEDY =
-  "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml` (every step is given a part of what is left this month), or lower `limits.concurrency.max_runs` (fewer runs share the money, so each step gets a bigger part). Gardening and reviews also have a share of it, `budget.shares`. Then comment `/retry`";
+  "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml`, or raise `limits.max_step_usd` if that is what capped this step. Product work and conflict resolution may spend past the plain budget up to `budget.product_work_hard_stop_pct` of it, since that is work a person is waiting on; raise that percentage if it is this kind of work that stopped. Then comment `/retry` — the same branch and pull request continue from where they stopped.";
 
 /** One sentence: which step stopped, what it spent, and its cap. */
 export function budgetReason(role: string, stop: BudgetStop): string {

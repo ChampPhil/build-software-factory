@@ -133,7 +133,7 @@ The clean step is part of setup. It keeps going until every guardrail count is z
 
 The skill writes the factory definition and installs the workflows.
 
-1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its shares from phase 6, and the repo's own test check (if any).
+1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its hard-stop grace from phase 6, and the repo's own test check (if any).
 2. **`policy.yaml`** with trust settings, guardrail paths (including existing tool configs found in phase 1) and per-pipeline path rules.
 3. **Seven role files** from templates, with the repo name, languages and conventions filled in.
 4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted proposals, `history.md` seeded from mined corrections.

@@ -1788,24 +1788,17 @@ async function runningRuns(gh: GitHub): Promise<number> {
 }
 
 function budgetLimits(cfg: FactoryConfig): BudgetLimits {
-  const shares = cfg.budget?.shares ?? {};
   return {
     monthlyUsd: cfg.budget?.monthly_usd ?? 0,
-    shares: {
-      product_work: shares["product_work"] ?? 60,
-      gardening: shares["gardening"] ?? 25,
-      review_and_benchmarks: shares["review_and_benchmarks"] ?? 15,
-    },
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
-    maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     ...(cfg.limits?.max_step_usd === undefined ? {} : { maxStepUsd: cfg.limits.max_step_usd }),
   };
 }
 
 /**
- * What dispatch and the rollup see of the budget: per share, what is spent
- * plus what running steps hold, from the one budget record the reserve and
- * settle steps keep (budget.json, schema budget/2).
+ * What dispatch and the rollup see of the budget: what is spent plus what
+ * running steps hold, per pipeline, from the one budget record the reserve
+ * and settle steps keep (budget.json, schema budget/2).
  */
 async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState> {
   const { FactoryStore } = await import("./lib/store.js");
@@ -1815,8 +1808,8 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
   const limits = budgetLimits(cfg);
   const spentUsd: Record<string, number> = {};
   if (doc !== null) {
-    for (const share of ["product_work", "gardening", "review_and_benchmarks"] as const) spentUsd[share] = used(doc, share).share;
-    spentUsd["setup"] = used(doc, null).total - Object.values(spentUsd).reduce((a, b) => a + b, 0);
+    for (const [pipeline, usd] of Object.entries(doc.spent_usd)) spentUsd[pipeline] = (spentUsd[pipeline] ?? 0) + usd;
+    for (const f of doc.inflight) spentUsd[f.pipeline] = (spentUsd[f.pipeline] ?? 0) + f.agent_ceiling_usd + f.detection_ceiling_usd;
   }
   // A pipeline is paused when nothing is left to give a step: its queued
   // work then waits rather than starting runs the budget would refuse.
@@ -1826,7 +1819,6 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
   return {
     limitUsd: limits.monthlyUsd,
     limitMinutes: cfg.budget?.monthly_actions_minutes ?? null,
-    shares: limits.shares,
     spentUsd,
     spentMinutes: {},
     productHardStopPct: limits.productHardStopPct,
@@ -3013,7 +3005,7 @@ async function budgetStatusCommand(): Promise<number> {
     return 0;
   }
   const spent = Object.values(doc.spent_usd).reduce((a, b) => a + b, 0);
-  const held = Math.max(0, Math.round((used(doc, null).total - spent) * 10_000) / 10_000);
+  const held = Math.max(0, Math.round((used(doc) - spent) * 10_000) / 10_000);
   process.stdout.write(
     `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held.toFixed(4)}, ` +
       `left $${(limit - spent - held).toFixed(4)} of $${limit.toFixed(2)}\n`,

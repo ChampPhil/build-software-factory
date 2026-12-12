@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-11",
+  "frozen_at": "2026-12-12",
   "schema_major": 2,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
@@ -1115,7 +1115,7 @@
         "additionalProperties": false
       },
       "/properties/schema": {
-        "const": "\"factory/1\""
+        "const": "\"factory/2\""
       },
       "/properties/harness": {
         "ref": "_common.json#/$defs/harness"
@@ -1420,12 +1420,10 @@
         "properties": [
           "monthly_actions_minutes",
           "monthly_usd",
-          "product_work_hard_stop_pct",
-          "shares"
+          "product_work_hard_stop_pct"
         ],
         "required": [
-          "monthly_usd",
-          "shares"
+          "monthly_usd"
         ],
         "additionalProperties": false
       },
@@ -1435,29 +1433,6 @@
       "/properties/budget/properties/monthly_actions_minutes": {
         "type": "null|number",
         "minimum": 0
-      },
-      "/properties/budget/properties/shares": {
-        "type": "object",
-        "properties": [
-          "gardening",
-          "product_work",
-          "review_and_benchmarks"
-        ],
-        "required": [
-          "gardening",
-          "product_work",
-          "review_and_benchmarks"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/budget/properties/shares/properties/product_work": {
-        "ref": "_common.json#/$defs/pct"
-      },
-      "/properties/budget/properties/shares/properties/gardening": {
-        "ref": "_common.json#/$defs/pct"
-      },
-      "/properties/budget/properties/shares/properties/review_and_benchmarks": {
-        "ref": "_common.json#/$defs/pct"
       },
       "/properties/budget/properties/product_work_hard_stop_pct": {
         "type": "number",

@@ -230,20 +230,19 @@ describe("metrics", () => {
   });
 });
 
-describe("criterion (v0.2): when gardening's budget share is used, gardening pauses while product work continues", () => {
+describe("criterion (v0.2): when the budget is used, every pipeline pauses except product work's grace", () => {
   const base: BudgetState = {
     limitUsd: 200, limitMinutes: 2000,
-    shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 },
     spentUsd: {}, spentMinutes: {}, productHardStopPct: 110,
   };
 
-  it("pauses gardening at its share and leaves product work running", () => {
-    const paused = pausedPipelines({ ...base, spentUsd: { gardening: 50, product_work: 10 } });
+  it("pauses gardening once the plain budget is spent, and leaves product work's grace running", () => {
+    const paused = pausedPipelines({ ...base, spentUsd: { gardening: 50, product_work: 150 } });
     expect(paused).toContain("gardening");
     expect(paused).not.toContain("product_work");
   });
 
-  it("lets product work use unspent shares up to the hard stop", () => {
+  it("lets product work spend past the plain budget, up to the hard stop", () => {
     const under = pausedPipelines({ ...base, spentUsd: { product_work: 150 } });
     expect(under).not.toContain("product_work");
     const over = pausedPipelines({ ...base, spentUsd: { product_work: 220 } });
@@ -251,7 +250,7 @@ describe("criterion (v0.2): when gardening's budget share is used, gardening pau
   });
 
   it("pauses on the minutes limit as well as the dollar limit", () => {
-    const paused = pausedPipelines({ ...base, spentMinutes: { gardening: 500 } });
+    const paused = pausedPipelines({ ...base, spentMinutes: { gardening: 2000 } });
     expect(paused).toContain("gardening");
   });
 
@@ -260,8 +259,8 @@ describe("criterion (v0.2): when gardening's budget share is used, gardening pau
     expect(paused).not.toContain("gardening");
   });
 
-  it("counts hardening against the gardening share", () => {
-    const paused = pausedPipelines({ ...base, spentUsd: { gardening: 50 } });
+  it("pauses hardening too, since it draws on the same pool as gardening", () => {
+    const paused = pausedPipelines({ ...base, spentUsd: { gardening: 200 } });
     expect(paused).toContain("hardening");
   });
 });

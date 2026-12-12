@@ -24,9 +24,6 @@ import { LIMITS, limit } from "../lib/limits.js";
 
 export const BUDGET_PATH = "budget.json";
 
-/** Pipelines whose spend counts against a share. */
-export type Share = "product_work" | "gardening" | "review_and_benchmarks";
-
 export interface InFlight {
   readonly key: string;
   readonly pipeline: string;
@@ -62,10 +59,12 @@ export interface BudgetDoc {
 
 export interface BudgetLimits {
   readonly monthlyUsd: number;
-  readonly shares: Readonly<Record<Share, number>>;
+  /**
+   * Product work (and conflict resolution, the same urgent kind of work) may
+   * run past the plain monthly budget, up to this percentage of it, since it
+   * is the work a person is waiting on. Everything else stops at 100%.
+   */
   readonly productHardStopPct: number;
-  /** Run slots, so concurrent steps share what is left. Default 5. */
-  readonly maxRuns?: number;
   /** An owner's own limit on any one step's allowance, in dollars. */
   readonly maxStepUsd?: number;
   /** The most one role may be charged in 24 hours, in dollars; absent for no daily limit. */
@@ -86,21 +85,9 @@ export const emptyBudget = (now: string): BudgetDoc => ({
   updated_at: now,
 });
 
-/** Which share a pipeline's spend counts against; setup counts only against the total. */
-export function shareOf(pipeline: string): Share | null {
-  switch (pipeline) {
-    case "product_work":
-    case "conflict":
-      return "product_work";
-    case "gardening":
-    case "hardening":
-      return "gardening";
-    case "review":
-    case "definition":
-      return "review_and_benchmarks";
-    default:
-      return null;
-  }
+/** Pipelines whose work is urgent enough to run past the plain monthly cap, up to the hard-stop percentage. */
+function isUrgent(pipeline: string): boolean {
+  return pipeline === "product_work" || pipeline === "conflict";
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -134,24 +121,11 @@ export function rollMonth(doc: BudgetDoc, now: string): BudgetDoc {
 
 const inflightUsd = (f: InFlight): number => f.agent_ceiling_usd + f.detection_ceiling_usd;
 
-/** Spent plus held, in total and for one share. */
-export function used(doc: BudgetDoc, share: Share | null): { total: number; share: number } {
+/** Spent plus held, in total across every pipeline. */
+export function used(doc: BudgetDoc): number {
   const spent = Object.values(doc.spent_usd);
   const held = doc.inflight.map(inflightUsd);
-  const shareSpent = share === null ? 0 : sum(Object.entries(doc.spent_usd).filter(([p]) => shareOf(p) === share).map(([, v]) => v));
-  const shareHeld = share === null ? 0 : sum(doc.inflight.filter((f) => shareOf(f.pipeline) === share).map(inflightUsd));
-  return { total: round4(sum(spent) + sum(held)), share: round4(shareSpent + shareHeld) };
-}
-
-/**
- * A share's limit. Gardening and review stay within their percentage. Product
- * work, the work people asked for, may also use what they leave unspent, up
- * to the whole budget and never past it: the total is a ceiling whatever the
- * shares say.
- */
-export function shareLimitUsd(limits: BudgetLimits, share: Share): number {
-  if (share === "product_work") return limits.monthlyUsd;
-  return (limits.monthlyUsd * (limits.shares[share] ?? 0)) / 100;
+  return round4(sum(spent) + sum(held));
 }
 
 export interface ReserveRequest {
@@ -168,25 +142,27 @@ export type ReserveOutcome =
   | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly holdUsd: number; readonly allowanceUsd: number }
   | { readonly ok: false; readonly doc: BudgetDoc; readonly reason: string };
 
-/** What is left to hand out for one pipeline: the month's total and its share, less what is spent and held. */
+/**
+ * What is left to hand out for one pipeline: everything else stops once the
+ * month's total spend and holds reach the monthly budget; product work (and
+ * conflict resolution) may keep going past it, up to the hard-stop
+ * percentage, because it is the work a person is waiting on.
+ */
 export function availableUsd(doc: BudgetDoc, limits: BudgetLimits, pipeline: string): { usd: number; because: string } {
-  const share = shareOf(pipeline);
-  const u = used(doc, share);
-  const total = limits.monthlyUsd - u.total;
-  if (share === null) return { usd: round4(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
-  const cap = shareLimitUsd(limits, share);
-  const left = cap - u.share;
-  return left < total
-    ? { usd: round4(Math.max(0, left)), because: `$${u.share.toFixed(2)} of ${share}'s $${cap.toFixed(2)} share is spent or held` }
-    : { usd: round4(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
+  const u = used(doc);
+  const cap = isUrgent(pipeline) ? round4((limits.monthlyUsd * limits.productHardStopPct) / 100) : limits.monthlyUsd;
+  const left = round4(Math.max(0, cap - u));
+  const because = isUrgent(pipeline)
+    ? `$${u.toFixed(2)} of the $${cap.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) is spent or held`
+    : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held`;
+  return { usd: left, because };
 }
 
-/** The agent allowance a step gets from what is available, in whole cents (AI credits). */
+/** The agent allowance a step gets from what is available, in whole cents (AI credits). No longer split by how many steps are running: a step gets what is left, capped only by the owner's own per-step limit. */
 export function allowanceFor(doc: BudgetDoc, limits: BudgetLimits, pipeline: string, detectionUsdCap: number, maxUsd?: number): number {
   const free = availableUsd(doc, limits, pipeline).usd - detectionUsdCap;
   if (free < limit("least_step_allowance_usd")) return 0;
-  const slots = Math.max(1, (limits.maxRuns ?? 5) - doc.inflight.length);
-  let a = Math.min(free, Math.max(free / slots, limit("min_step_allowance_usd")));
+  let a = free;
   for (const cap of [limits.maxStepUsd, maxUsd]) if (cap !== undefined && cap > 0) a = Math.min(a, cap);
   return Math.floor(a * 100 + 1e-6) / 100;
 }

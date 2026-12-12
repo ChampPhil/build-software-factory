@@ -1,6 +1,6 @@
 # Factory config. Part of the factory definition, so changes need a trusted
 # human's approval. Setup fills in the placeholders.
-schema: factory/1
+schema: factory/2
 
 harness: claude-code
 
@@ -113,18 +113,14 @@ limits:
 
 budget:
   # The most the factory spends on models in a month. Every agent step is given
-  # an allowance out of what this and its share (below) have left, and is
-  # stopped when it has spent it.
+  # an allowance out of what is left, and is stopped when it has spent it.
   monthly_usd: 35
   # Defaults to the plan's included minutes; null on public repos, where
   # standard runners are free.
   monthly_actions_minutes: 2000
-  shares:
-    product_work: 60
-    gardening: 25
-    review_and_benchmarks: 15
-  # Kept for compatibility and not read: product work may use what the
-  # other shares leave, and nothing passes monthly_usd.
+  # Product work (and fixing a merge conflict, the same urgent kind of work)
+  # may spend past the plain budget above, up to this percent of it, since
+  # that is work a person is waiting on. Everything else stops at 100%.
   product_work_hard_stop_pct: 110
 
 triggers:

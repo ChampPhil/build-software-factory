@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headlineSpend, medianRequestToPr, minutesFromSteps, oneTimeSetupUsd, outcomeLabel, shareFraction, sharesFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps } from "../lib/spend";
+import { headlineSpend, medianRequestToPr, minutesFromSteps, oneTimeSetupUsd, outcomeLabel, budgetFraction, totalFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentTotalFromSteps } from "../lib/spend";
 
 const step = (at: string, cost: number, minutes?: number) => ({ role: "x", run_id: "r", at, cost_usd: cost, billed_minutes: minutes });
 
@@ -10,9 +10,9 @@ describe("spend from step records", () => {
   it("sums billed minutes", () => {
     expect(minutesFromSteps([step("2026-11-02T00:00:00Z", 1, 3), step("2026-11-03T00:00:00Z", 1)], "2026-11")).toBe(3);
   });
-  it("divides a share by its slice of the budget", () => {
-    expect(shareFraction(5, 35, 50)).toBeCloseTo(5 / 17.5);
-    expect(shareFraction(5, 0, 50)).toBe(0);
+  it("divides spend by a percentage of the monthly budget", () => {
+    expect(budgetFraction(5, 35, 50)).toBeCloseTo(5 / 17.5);
+    expect(budgetFraction(5, 0, 50)).toBe(0);
   });
 });
 
@@ -28,18 +28,15 @@ describe("request to PR and outcome", () => {
   });
 });
 
-import { spentByShare } from "../lib/spend";
-describe("spend by share", () => {
-  it("charges each step to the share of its run's pipeline", () => {
+describe("spend total from steps", () => {
+  it("sums every step in the month, whatever pipeline its run belongs to", () => {
     const steps = [
       { role: "b", run_id: "r1", at: "2026-11-02T00:00:00Z", cost_usd: 2 },
       { role: "g", run_id: "r2", at: "2026-11-03T00:00:00Z", cost_usd: 1.5 },
       { role: "h", run_id: "r3", at: "2026-11-03T00:00:00Z", cost_usd: 0.5 },
-      { role: "x", run_id: "unknown", at: "2026-11-03T00:00:00Z", cost_usd: 9 },
       { role: "old", run_id: "r1", at: "2026-10-03T00:00:00Z", cost_usd: 9 },
     ];
-    const out = spentByShare(steps, { r1: "product_work", r2: "gardening", r3: "hardening" }, "2026-11");
-    expect(out).toEqual({ product_work: 2, gardening: 2, review_and_benchmarks: 0 });
+    expect(spentTotalFromSteps(steps, "2026-11")).toBe(4);
   });
 });
 
@@ -61,13 +58,9 @@ describe("budget.json", () => {
     expect(oneTimeSetupUsd(null)).toBe(0);
   });
 
-  it("fills the three share bars from those keys and leaves setup out of them", () => {
-    expect(sharesFromBudget({ setup: 0.5, product_work: 1.234, gardening: 0.2 })).toEqual({
-      product_work: 1.23,
-      gardening: 0.2,
-      review_and_benchmarks: 0,
-    });
-    expect(sharesFromBudget({ setup: 1 })).toBeUndefined();
+  it("totals the known pipeline keys and leaves setup out of it", () => {
+    expect(totalFromBudget({ setup: 0.5, product_work: 1.234, gardening: 0.2 })).toBe(1.43);
+    expect(totalFromBudget({ setup: 1 })).toBeUndefined();
   });
 
   it("does not turn real budget charges into zero when recent runs are empty", () => {

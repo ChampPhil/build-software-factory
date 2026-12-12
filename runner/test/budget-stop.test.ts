@@ -144,7 +144,7 @@ describe("a run with a step stopped on budget", () => {
     expect(f.dispatched).toEqual([]);
     expect(stored(`work-items/${WI}.json`)["status"]).toBe("escalated");
     expect(stored(`runs/${RUN}.json`)["summary"]).toMatch(/^Stopped on budget: the builder step spent \$0\.024 and reached its cap of \$0\.02/);
-    for (const words of ["stopped on budget", "$0.024", "$0.02", "budget.monthly_usd", "budget.shares", "/retry"]) expect(f.comments(145)).toContain(words);
+    for (const words of ["stopped on budget", "$0.024", "$0.02", "budget.monthly_usd", "budget.product_work_hard_stop_pct", "/retry"]) expect(f.comments(145)).toContain(words);
   });
 
   it("keeps the partial pull request as an unfinished draft, escalated, never ready or in review", async () => {

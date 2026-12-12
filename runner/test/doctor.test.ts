@@ -98,7 +98,7 @@ describe("a broken definition", () => {
   });
 
   it("catches factory.yaml that parses but does not match its schema", async () => {
-    writeFileSync(join(root, ".factory/definition/factory.yaml"), "schema: factory/1\nharness: nonsense\n");
+    writeFileSync(join(root, ".factory/definition/factory.yaml"), "schema: factory/2\nharness: nonsense\n");
     const r = await runDoctor({ root });
     expect(details(r)).toContain("does not match its schema");
   });

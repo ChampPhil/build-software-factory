@@ -12,34 +12,14 @@
       "help": "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it."
     },
     {
-      "id": "share_product_work",
-      "path": "budget.shares.product_work",
+      "id": "product_work_hard_stop_pct",
+      "path": "budget.product_work_hard_stop_pct",
       "kind": "integer",
-      "min": 0,
-      "max": 100,
+      "min": 100,
+      "max": 500,
       "unit": "percent",
-      "label": "Product work share",
-      "help": "Percent of the budget product work may use. The three shares add up to 100."
-    },
-    {
-      "id": "share_gardening",
-      "path": "budget.shares.gardening",
-      "kind": "integer",
-      "min": 0,
-      "max": 100,
-      "unit": "percent",
-      "label": "Gardening share",
-      "help": "Percent of the budget the nightly cleanup may use."
-    },
-    {
-      "id": "share_review",
-      "path": "budget.shares.review_and_benchmarks",
-      "kind": "integer",
-      "min": 0,
-      "max": 100,
-      "unit": "percent",
-      "label": "Review share",
-      "help": "Percent of the budget the scheduled review may use."
+      "label": "Product work's grace over budget",
+      "help": "Product work and conflict fixes may spend past the monthly budget, up to this percent of it, since that is work a person is waiting on. Everything else stops at 100%."
     },
     {
       "id": "auto_merge_product_work",

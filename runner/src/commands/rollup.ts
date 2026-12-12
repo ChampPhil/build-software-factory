@@ -286,54 +286,34 @@ function round3(n: number): number { return Math.round(n * 1000) / 1000; }
 export interface BudgetState {
   readonly limitUsd: number;
   readonly limitMinutes: number | null;
-  readonly shares: Readonly<Record<"product_work" | "gardening" | "review_and_benchmarks", number>>;
   readonly spentUsd: Readonly<Record<string, number>>;
   readonly spentMinutes: Readonly<Record<string, number>>;
+  /** Product work (and conflict resolution) may spend past the plain limit, up to this percentage of it. */
   readonly productHardStopPct: number;
   /** When given, the pipelines that cannot start a run now, decided from the budget record. */
   readonly paused?: readonly Pipeline[];
 }
 
-const SHARE_OF: Readonly<Record<Pipeline, "product_work" | "gardening" | "review_and_benchmarks">> = {
-  product_work: "product_work",
-  conflict: "product_work",
-  gardening: "gardening",
-  hardening: "gardening",
-  definition: "review_and_benchmarks",
-  // Filed for a person, never run, so it spends nothing (fix 8).
-  factory_health: "review_and_benchmarks",
-};
+const URGENT: ReadonlySet<Pipeline> = new Set(["product_work", "conflict"]);
+const ALL_PIPELINES: readonly Pipeline[] = ["product_work", "conflict", "gardening", "hardening", "definition", "factory_health"];
 
 /**
- * Each pipeline pauses when either of its shares is used. Product work may
- * also use what the others left unspent, up to the hard stop (doc 07).
+ * Every pipeline pauses once total spend and holds reach the monthly limit.
+ * Product work (and conflict resolution, the same urgent kind of work) may
+ * keep going past it, up to the hard-stop percentage, because it is the work
+ * a person is waiting on.
  */
 export function pausedPipelines(state: BudgetState): readonly Pipeline[] {
   if (state.paused !== undefined) return state.paused;
-  const paused: Pipeline[] = [];
   const totalUsd = Object.values(state.spentUsd).reduce((a, b) => a + b, 0);
   const totalMin = Object.values(state.spentMinutes).reduce((a, b) => a + b, 0);
-
-  for (const pipeline of Object.keys(SHARE_OF) as Pipeline[]) {
-    const share = SHARE_OF[pipeline];
-    const usdShare = (state.limitUsd * state.shares[share]) / 100;
-    const spentUsd = state.spentUsd[share] ?? 0;
-
-    const minShare = state.limitMinutes === null ? null : (state.limitMinutes * state.shares[share]) / 100;
-    const spentMin = state.spentMinutes[share] ?? 0;
-
-    if (share === "product_work") {
-      // Product work may spend into the others' unspent shares, then stops at
-      // the hard stop on either limit.
-      const hardUsd = (state.limitUsd * state.productHardStopPct) / 100;
-      const hardMin = state.limitMinutes === null ? null : (state.limitMinutes * state.productHardStopPct) / 100;
-      if (totalUsd >= hardUsd) { paused.push(pipeline); continue; }
-      if (hardMin !== null && totalMin >= hardMin) { paused.push(pipeline); continue; }
-      continue;
-    }
-
-    if (spentUsd >= usdShare) { paused.push(pipeline); continue; }
-    if (minShare !== null && spentMin >= minShare) { paused.push(pipeline); continue; }
+  const paused: Pipeline[] = [];
+  for (const pipeline of ALL_PIPELINES) {
+    const urgent = URGENT.has(pipeline);
+    const usdCap = urgent ? (state.limitUsd * state.productHardStopPct) / 100 : state.limitUsd;
+    const minCap = state.limitMinutes === null ? null : urgent ? (state.limitMinutes * state.productHardStopPct) / 100 : state.limitMinutes;
+    if (totalUsd >= usdCap) { paused.push(pipeline); continue; }
+    if (minCap !== null && totalMin >= minCap) { paused.push(pipeline); continue; }
   }
   return paused;
 }

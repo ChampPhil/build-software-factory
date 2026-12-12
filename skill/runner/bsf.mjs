@@ -7399,7 +7399,6 @@ __export(settings_exports, {
   replaceCron: () => replaceCron,
   sandboxSettings: () => sandboxSettings,
   settingById: () => settingById,
-  sharesProblem: () => sharesProblem,
   validateChanges: () => validateChanges
 });
 import { readFileSync } from "node:fs";
@@ -7421,12 +7420,6 @@ function valid(s, v) {
   if (s.min !== void 0 && v < s.min) return `${s.label} must be at least ${s.min}.`;
   if (s.max !== void 0 && v > s.max) return `${s.label} must be at most ${s.max}.`;
   return null;
-}
-function sharesProblem(doc) {
-  const shares = doc?.budget?.shares;
-  if (shares === void 0) return null;
-  const total = Object.values(shares).reduce((n, v) => n + (typeof v === "number" ? v : 0), 0);
-  return total === 100 ? null : `The budget shares add up to ${total}, not 100.`;
 }
 function validateChanges(changes) {
   const out = [];
@@ -7493,8 +7486,6 @@ function applySettings(yamlText, changes) {
   } else {
     for (const e of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, e.from) + e.text + out.slice(e.to);
   }
-  const shares = sharesProblem((0, import_yaml.parse)(out));
-  if (shares !== null) return { yaml: yamlText, cron: null, problems: [{ id: null, message: shares }] };
   return { yaml: out, cron, problems: [] };
 }
 function changedPaths(a, b, prefix2 = "") {
@@ -7524,8 +7515,6 @@ function diffSettings(baseYaml, headYaml) {
     const problem = s.kind === "cron_hour" ? cronHour(v) === null ? `${s.label} must be a daily hour.` : null : valid(s, v);
     if (problem !== null) invalid.push(problem);
   }
-  const shares = changed.some((p) => p.startsWith("budget.shares")) ? sharesProblem(head) : null;
-  if (shares !== null) invalid.push(shares);
   return { changed, outside, invalid };
 }
 function onlyCronLineChanged(patch) {
@@ -7588,34 +7577,14 @@ var init_settings = __esm({
           help: "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it."
         },
         {
-          id: "share_product_work",
-          path: "budget.shares.product_work",
+          id: "product_work_hard_stop_pct",
+          path: "budget.product_work_hard_stop_pct",
           kind: "integer",
-          min: 0,
-          max: 100,
+          min: 100,
+          max: 500,
           unit: "percent",
-          label: "Product work share",
-          help: "Percent of the budget product work may use. The three shares add up to 100."
-        },
-        {
-          id: "share_gardening",
-          path: "budget.shares.gardening",
-          kind: "integer",
-          min: 0,
-          max: 100,
-          unit: "percent",
-          label: "Gardening share",
-          help: "Percent of the budget the nightly cleanup may use."
-        },
-        {
-          id: "share_review",
-          path: "budget.shares.review_and_benchmarks",
-          kind: "integer",
-          min: 0,
-          max: 100,
-          unit: "percent",
-          label: "Review share",
-          help: "Percent of the budget the scheduled review may use."
+          label: "Product work's grace over budget",
+          help: "Product work and conflict fixes may spend past the monthly budget, up to this percent of it, since that is work a person is waiting on. Everything else stops at 100%."
         },
         {
           id: "auto_merge_product_work",
@@ -16872,7 +16841,7 @@ var init_schema = __esm({
       "guardrails",
       "garden-audit"
     ];
-    RAISED = { "pr-report": 2 };
+    RAISED = { "pr-report": 2, factory: 2 };
     SCHEMA_MAJOR = Object.freeze(
       Object.fromEntries(SCHEMA_NAMES.map((n) => [n, RAISED[n] ?? 1]))
     );
@@ -28457,7 +28426,7 @@ var init_budget_stop = __esm({
     });
     AGENT_LOG_DIR = "/tmp/gh-aw";
     BUDGET_REASON = "stopped on budget";
-    BUDGET_REMEDY = "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml` (every step is given a part of what is left this month), or lower `limits.concurrency.max_runs` (fewer runs share the money, so each step gets a bigger part). Gardening and reviews also have a share of it, `budget.shares`. Then comment `/retry`";
+    BUDGET_REMEDY = "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml`, or raise `limits.max_step_usd` if that is what capped this step. Product work and conflict resolution may spend past the plain budget up to `budget.product_work_hard_stop_pct` of it, since that is work a person is waiting on; raise that percentage if it is this kind of work that stopped. Then comment `/retry` \u2014 the same branch and pull request continue from where they stopped.";
     capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   }
 });
@@ -36865,40 +36834,25 @@ function round3(n) {
 }
 function pausedPipelines(state) {
   if (state.paused !== void 0) return state.paused;
-  const paused = [];
   const totalUsd = Object.values(state.spentUsd).reduce((a, b) => a + b, 0);
   const totalMin = Object.values(state.spentMinutes).reduce((a, b) => a + b, 0);
-  for (const pipeline of Object.keys(SHARE_OF)) {
-    const share = SHARE_OF[pipeline];
-    const usdShare = state.limitUsd * state.shares[share] / 100;
-    const spentUsd = state.spentUsd[share] ?? 0;
-    const minShare = state.limitMinutes === null ? null : state.limitMinutes * state.shares[share] / 100;
-    const spentMin = state.spentMinutes[share] ?? 0;
-    if (share === "product_work") {
-      const hardUsd = state.limitUsd * state.productHardStopPct / 100;
-      const hardMin = state.limitMinutes === null ? null : state.limitMinutes * state.productHardStopPct / 100;
-      if (totalUsd >= hardUsd) {
-        paused.push(pipeline);
-        continue;
-      }
-      if (hardMin !== null && totalMin >= hardMin) {
-        paused.push(pipeline);
-        continue;
-      }
-      continue;
-    }
-    if (spentUsd >= usdShare) {
+  const paused = [];
+  for (const pipeline of ALL_PIPELINES) {
+    const urgent = URGENT.has(pipeline);
+    const usdCap = urgent ? state.limitUsd * state.productHardStopPct / 100 : state.limitUsd;
+    const minCap = state.limitMinutes === null ? null : urgent ? state.limitMinutes * state.productHardStopPct / 100 : state.limitMinutes;
+    if (totalUsd >= usdCap) {
       paused.push(pipeline);
       continue;
     }
-    if (minShare !== null && spentMin >= minShare) {
+    if (minCap !== null && totalMin >= minCap) {
       paused.push(pipeline);
       continue;
     }
   }
   return paused;
 }
-var WAIT_HOLD_MINUTES, OPEN_STATUSES, SHARE_OF;
+var WAIT_HOLD_MINUTES, OPEN_STATUSES, URGENT, ALL_PIPELINES;
 var init_rollup = __esm({
   "src/commands/rollup.ts"() {
     "use strict";
@@ -36907,15 +36861,8 @@ var init_rollup = __esm({
     init_intake();
     WAIT_HOLD_MINUTES = 15;
     OPEN_STATUSES = /* @__PURE__ */ new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
-    SHARE_OF = {
-      product_work: "product_work",
-      conflict: "product_work",
-      gardening: "gardening",
-      hardening: "gardening",
-      definition: "review_and_benchmarks",
-      // Filed for a person, never run, so it spends nothing (fix 8).
-      factory_health: "review_and_benchmarks"
-    };
+    URGENT = /* @__PURE__ */ new Set(["product_work", "conflict"]);
+    ALL_PIPELINES = ["product_work", "conflict", "gardening", "hardening", "definition", "factory_health"];
   }
 });
 
@@ -40025,8 +39972,6 @@ __export(budget_exports, {
   rollMonth: () => rollMonth,
   scanUsage: () => scanUsage,
   settle: () => settle,
-  shareLimitUsd: () => shareLimitUsd,
-  shareOf: () => shareOf,
   spendMismatchItem: () => spendMismatchItem,
   sweepStale: () => sweepStale,
   unrecordedCharge: () => unrecordedCharge,
@@ -40035,20 +39980,8 @@ __export(budget_exports, {
 });
 import { existsSync as existsSync36, readFileSync as readFileSync39, readdirSync as readdirSync19, statSync as statSync13 } from "node:fs";
 import { join as join45 } from "node:path";
-function shareOf(pipeline) {
-  switch (pipeline) {
-    case "product_work":
-    case "conflict":
-      return "product_work";
-    case "gardening":
-    case "hardening":
-      return "gardening";
-    case "review":
-    case "definition":
-      return "review_and_benchmarks";
-    default:
-      return null;
-  }
+function isUrgent(pipeline) {
+  return pipeline === "product_work" || pipeline === "conflict";
 }
 function dailyRoleLimitUsd(setting) {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(setting ?? "");
@@ -40060,31 +39993,22 @@ function rollMonth(doc, now) {
   const month = now.slice(0, 7);
   return doc.month === month ? doc : { ...doc, month, spent_usd: {}, settled: doc.settled };
 }
-function used(doc, share) {
+function used(doc) {
   const spent = Object.values(doc.spent_usd);
   const held2 = doc.inflight.map(inflightUsd);
-  const shareSpent = share === null ? 0 : sum(Object.entries(doc.spent_usd).filter(([p]) => shareOf(p) === share).map(([, v]) => v));
-  const shareHeld = share === null ? 0 : sum(doc.inflight.filter((f) => shareOf(f.pipeline) === share).map(inflightUsd));
-  return { total: round42(sum(spent) + sum(held2)), share: round42(shareSpent + shareHeld) };
-}
-function shareLimitUsd(limits, share) {
-  if (share === "product_work") return limits.monthlyUsd;
-  return limits.monthlyUsd * (limits.shares[share] ?? 0) / 100;
+  return round42(sum(spent) + sum(held2));
 }
 function availableUsd(doc, limits, pipeline) {
-  const share = shareOf(pipeline);
-  const u = used(doc, share);
-  const total = limits.monthlyUsd - u.total;
-  if (share === null) return { usd: round42(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
-  const cap2 = shareLimitUsd(limits, share);
-  const left = cap2 - u.share;
-  return left < total ? { usd: round42(Math.max(0, left)), because: `$${u.share.toFixed(2)} of ${share}'s $${cap2.toFixed(2)} share is spent or held` } : { usd: round42(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
+  const u = used(doc);
+  const cap2 = isUrgent(pipeline) ? round42(limits.monthlyUsd * limits.productHardStopPct / 100) : limits.monthlyUsd;
+  const left = round42(Math.max(0, cap2 - u));
+  const because = isUrgent(pipeline) ? `$${u.toFixed(2)} of the $${cap2.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) is spent or held` : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held`;
+  return { usd: left, because };
 }
 function allowanceFor(doc, limits, pipeline, detectionUsdCap, maxUsd) {
   const free = availableUsd(doc, limits, pipeline).usd - detectionUsdCap;
   if (free < limit("least_step_allowance_usd")) return 0;
-  const slots = Math.max(1, (limits.maxRuns ?? 5) - doc.inflight.length);
-  let a = Math.min(free, Math.max(free / slots, limit("min_step_allowance_usd")));
+  let a = free;
   for (const cap2 of [limits.maxStepUsd, maxUsd]) if (cap2 !== void 0 && cap2 > 0) a = Math.min(a, cap2);
   return Math.floor(a * 100 + 1e-6) / 100;
 }
@@ -91994,16 +91918,9 @@ async function runningRuns(gh) {
   }
 }
 function budgetLimits(cfg) {
-  const shares = cfg.budget?.shares ?? {};
   return {
     monthlyUsd: cfg.budget?.monthly_usd ?? 0,
-    shares: {
-      product_work: shares["product_work"] ?? 60,
-      gardening: shares["gardening"] ?? 25,
-      review_and_benchmarks: shares["review_and_benchmarks"] ?? 15
-    },
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
-    maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     ...cfg.limits?.max_step_usd === void 0 ? {} : { maxStepUsd: cfg.limits.max_step_usd }
   };
 }
@@ -92015,8 +91932,8 @@ async function budgetState(cfg, gh) {
   const limits = budgetLimits(cfg);
   const spentUsd = {};
   if (doc !== null) {
-    for (const share of ["product_work", "gardening", "review_and_benchmarks"]) spentUsd[share] = used(doc, share).share;
-    spentUsd["setup"] = used(doc, null).total - Object.values(spentUsd).reduce((a, b) => a + b, 0);
+    for (const [pipeline, usd3] of Object.entries(doc.spent_usd)) spentUsd[pipeline] = (spentUsd[pipeline] ?? 0) + usd3;
+    for (const f of doc.inflight) spentUsd[f.pipeline] = (spentUsd[f.pipeline] ?? 0) + f.agent_ceiling_usd + f.detection_ceiling_usd;
   }
   const paused = ["product_work", "gardening", "hardening", "conflict", "definition"].filter(
     (p) => !canStart(doc, limits, p, nowIso()).ok
@@ -92024,7 +91941,6 @@ async function budgetState(cfg, gh) {
   return {
     limitUsd: limits.monthlyUsd,
     limitMinutes: cfg.budget?.monthly_actions_minutes ?? null,
-    shares: limits.shares,
     spentUsd,
     spentMinutes: {},
     productHardStopPct: limits.productHardStopPct,
@@ -93051,7 +92967,7 @@ async function budgetStatusCommand() {
     return 0;
   }
   const spent = Object.values(doc.spent_usd).reduce((a, b) => a + b, 0);
-  const held2 = Math.max(0, Math.round((used(doc, null).total - spent) * 1e4) / 1e4);
+  const held2 = Math.max(0, Math.round((used(doc) - spent) * 1e4) / 1e4);
   process.stdout.write(
     `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held2.toFixed(4)}, left $${(limit3 - spent - held2).toFixed(4)} of $${limit3.toFixed(2)}
 `

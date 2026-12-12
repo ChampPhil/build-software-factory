@@ -20,8 +20,7 @@ const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   merging: "Merging…",
 };
 
-const ORDER = ["monthly_budget", "share_product_work", "share_gardening", "share_review", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_secrets_guard", "gardening_hour"];
-const SHARE_IDS = ["share_product_work", "share_gardening", "share_review"];
+const ORDER = ["monthly_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_secrets_guard", "gardening_hour"];
 
 /**
  * The settings a person may change, each with its own control. Saving opens a
@@ -40,7 +39,6 @@ export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement:
   const changes = changesFrom(current, draft);
   const pending = Object.keys(changes).length;
   const problem = pending === 0 ? null : (applySettings(yaml, changes).problems[0]?.message ?? null);
-  const shareTotal = SHARE_IDS.reduce((n, id) => n + (typeof draft[id] === "number" ? draft[id] : 0), 0);
   const by = (id: string): Setting | undefined => SETTINGS.find((s) => s.id === id);
   const set = (id: string, v: SettingValue): void => setDraft((d) => ({ ...d, [id]: v }));
   const busy = stage !== null;
@@ -134,32 +132,7 @@ export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement:
         void save();
       }}
     >
-      {ORDER.filter((id) => !SHARE_IDS.includes(id)).slice(0, 1).map(row)}
-      <div className="setting">
-        <div>
-          <b>How the budget is shared</b>
-          <p className="muted small">
-            What each kind of work may use.{" "}
-            {shareTotal === 100 ? "Adds up to 100%." : <span className="warn">Adds up to {shareTotal}%; it has to be 100%.</span>}
-          </p>
-        </div>
-        <div className="shares">
-          {SHARE_IDS.map((id) => {
-            const s = by(id);
-            if (s === undefined) return null;
-            return (
-              <label key={id}>
-                {s.label.replace(/^Share for\s*/i, "").replace(/ share$/i, "")}
-                <span className="unit-in">
-                  <input className="field" type="number" min={0} max={100} value={draft[id] === null || draft[id] === undefined ? "" : String(draft[id])} disabled={busy} onChange={(e) => set(id, e.target.value === "" ? null : Number(e.target.value))} />
-                  <span>%</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-      {ORDER.filter((id) => !SHARE_IDS.includes(id)).slice(1).map(row)}
+      {ORDER.map(row)}
       <div className="acts">
         <button className="btn go" type="submit" disabled={pending === 0 || problem !== null || busy}>
           {saveButtonLabel(enforcement, pending)}

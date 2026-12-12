@@ -1,43 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { shareOf } from "../../runner/src/commands/budget";
-import { budgetRunsOutDay, cycleStats, runFigures, shareOfKey, sharesFromBudget, uncountedBudgetKeys, spendFromBudget, shareFraction } from "../lib/spend";
-import { shareUse } from "../lib/metrics";
+import { budgetRunsOutDay, cycleStats, runFigures, totalFromBudget, uncountedBudgetKeys, spendFromBudget, budgetFraction } from "../lib/spend";
+import { budgetUse } from "../lib/metrics";
 import { visibleRuns } from "../lib/run-list";
 import type { IndexFile } from "../lib/types";
 
 /** The month's real ledger from the v3 feedback (section 9.3). */
 const REAL = { product_work: 10.46, hardening: 7.79, setup: 0.54, gardening: 0.12, review: 0.09 };
 
-describe("the share bars use the runner's mapping", () => {
-  it("agrees with the runner's shareOf for every key", () => {
-    for (const k of ["product_work", "conflict", "gardening", "hardening", "review", "definition", "setup", "sandbox_upkeep", "nonsense"]) {
-      expect(shareOfKey(k), k).toBe(shareOf(k));
-    }
+describe("the budget-use bars read every pipeline key", () => {
+  it("adds every pipeline key into one total, the one-time setup charge aside (real numbers)", () => {
+    expect(totalFromBudget(REAL)).toBe(18.46);
   });
 
-  it("counts hardening and review spend in their bars (real numbers)", () => {
-    expect(sharesFromBudget(REAL)).toEqual({ product_work: 10.46, gardening: 7.91, review_and_benchmarks: 0.09 });
-  });
-
-  it("shows the gardening-and-hardening share as nearly used, not 1%", () => {
+  it("shows the bar as nearly used, not 1%, against the monthly budget", () => {
     const index = { metrics: { budget_usd: 35, by_pipeline: {} } } as unknown as IndexFile;
-    const bars = shareUse(index, { product_work: 60, gardening: 25, review_and_benchmarks: 15 }, sharesFromBudget(REAL));
-    const g = bars.find((b) => b.share === "gardening")!;
-    expect(g.spentUsd).toBe(7.91);
-    expect(g.fraction).toBeCloseTo(7.91 / 8.75, 4);
+    const bars = budgetUse(index, 35, 110, totalFromBudget(REAL));
+    const everything = bars.find((b) => b.label === "everything")!;
+    expect(everything.spentUsd).toBe(18.46);
+    expect(everything.fraction).toBeCloseTo(18.46 / 35, 4);
   });
 
-  it("every key carrying money is in some bar or is the named setup charge", () => {
+  it("every key carrying money is a known pipeline or is the named setup charge", () => {
     expect(uncountedBudgetKeys(REAL)).toEqual([]);
-    const shares = sharesFromBudget(REAL)!;
-    const inBars = Object.values(shares).reduce((a, b) => a + b, 0);
-    expect(Math.round((inBars + REAL.setup) * 100) / 100).toBe(spendFromBudget(REAL));
+    const total = totalFromBudget(REAL)!;
+    expect(Math.round((total + REAL.setup) * 100) / 100).toBe(spendFromBudget(REAL));
     // A key nobody maps is reported rather than silently dropped.
     expect(uncountedBudgetKeys({ ...REAL, mystery: 2 })).toEqual(["mystery"]);
   });
 
-  it("share fraction still divides by the share's allowance", () => {
-    expect(shareFraction(7.91, 35, 25)).toBeCloseTo(0.904, 3);
+  it("budget fraction still divides by the cap it is a percentage of", () => {
+    expect(budgetFraction(18.46, 35, 110)).toBeCloseTo(18.46 / 38.5, 3);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { assertValid } from "../src/lib/schema.js";
 import {
-  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart, spendMismatchItem, unrecordedCharge, verifySpend,
+  reserve, settle, sweepStale, used, creditsToUsd, emptyBudget, canStart, spendMismatchItem, unrecordedCharge, verifySpend,
   type BudgetDoc, type BudgetLimits, type ReserveRequest,
 } from "../src/commands/budget.js";
 import { priceRequest } from "../src/lib/prices.js";
@@ -12,9 +12,10 @@ import type { GitHub } from "../src/lib/github.js";
 const NOW = "2026-11-21T20:00:00.000Z";
 const LIMITS: BudgetLimits = {
   monthlyUsd: 35,
-  shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 },
   productHardStopPct: 110,
 };
+/** Product work's hard-stop grace, in dollars: the real ceiling for that pipeline (and conflict resolution). */
+const HARD_STOP = (LIMITS.monthlyUsd * LIMITS.productHardStopPct) / 100;
 
 const step = (over: Partial<ReserveRequest> = {}): ReserveRequest => ({
   key: "run1-1-builder-1",
@@ -73,37 +74,32 @@ describe("what a step cost", () => {
 });
 
 describe("reserve", () => {
-  it("hands a step a share of what is left and holds exactly that, with detection's cap", () => {
+  it("hands a step everything that is left, not a slice divided by how many runs may happen at once", () => {
     const r = reserve(null, step(), LIMITS, NOW);
     expect(r.ok).toBe(true);
-    // Product work may use the whole $35; five run slots are free, so one
-    // step gets a fifth of what is left after detection's 50 cents.
+    // Product work (urgent) may use the whole $35 plus its 10% grace, less detection's 50 cents.
     if (r.ok) {
-      expect(r.allowanceUsd).toBe(6.9);
-      expect(r.holdUsd).toBeCloseTo(7.4, 4);
+      expect(r.allowanceUsd).toBe(38);
+      expect(r.holdUsd).toBeCloseTo(38.5, 4);
     }
-    expect(okDoc(r).inflight[0]).toMatchObject({ agent_ceiling_usd: 6.9, detection_ceiling_usd: 0.5 });
+    expect(okDoc(r).inflight[0]).toMatchObject({ agent_ceiling_usd: 38, detection_ceiling_usd: 0.5 });
   });
 
-  it("never hands out more than is left, however many steps run at once", () => {
-    let doc: BudgetDoc | null = null;
-    let n = 0;
-    for (; n < 100; n++) {
-      const r = reserve(doc, step({ key: `k${n}` }), LIMITS, NOW);
-      if (!r.ok) break;
-      doc = r.doc;
-    }
-    // Five run slots: the fifth step takes what the first four left.
-    expect(n).toBe(5);
-    expect(used(doc!, null).total).toBeLessThanOrEqual(35);
+  it("never hands out more than is left: the first step to ask takes it all, so a second waits", () => {
+    const a = reserve(null, step({ key: "a" }), LIMITS, NOW);
+    expect(a.ok).toBe(true);
+    const b = reserve(okDoc(a), step({ key: "b" }), LIMITS, NOW);
+    expect(b.ok).toBe(false);
+    expect(used(okDoc(a))).toBeLessThanOrEqual(HARD_STOP);
   });
 
   it("gives the last step everything that is left, and refuses once nothing useful is", () => {
-    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 34 } };
-    const r = reserve(doc, step(), LIMITS, NOW);
+    // Gardening is not urgent, so its ceiling is the plain $35, same as before.
+    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { gardening: 34 } };
+    const r = reserve(doc, step({ pipeline: "gardening" }), LIMITS, NOW);
     expect(r.ok && r.allowanceUsd).toBe(0.5);
-    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 34.48 } };
-    const refused = reserve(full, step(), LIMITS, NOW);
+    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { gardening: 34.48 } };
+    const refused = reserve(full, step({ pipeline: "gardening" }), LIMITS, NOW);
     expect(refused.ok).toBe(false);
     expect(refused.reason).toMatch(/\$0\.52 left/);
   });
@@ -133,21 +129,25 @@ describe("reserve", () => {
     expect(reserve(charged, step(), LIMITS, NOW).ok).toBe(false);
   });
 
-  it("keeps gardening within its share while product work may use what is left", () => {
-    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { gardening: 8.5 } };
-    // Gardening's share is 25% of $35 = $8.75: 25 cents cannot cover detection.
+  it("there is one pool, not a share per pipeline: once it is spent, only urgent work's grace is left", () => {
+    // Every pipeline draws on the same $35; once it is fully spent, a
+    // non-urgent pipeline (gardening) stops, but product work (urgent) may
+    // still spend into its 10% grace, because that is work a person is waiting on.
+    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 35 } };
     expect(reserve(doc, step({ pipeline: "gardening" }), LIMITS, NOW).ok).toBe(false);
     expect(reserve(doc, step(), LIMITS, NOW).ok).toBe(true);
   });
 
-  it("two steps started at once on a small share never get more than it between them", () => {
+  it("the first of two steps on a small budget takes what is left; the second waits", () => {
     const limits: BudgetLimits = { ...LIMITS, monthlyUsd: 12 };
     const a = reserve(null, step({ key: "a", pipeline: "gardening" }), limits, NOW);
+    expect(a.ok).toBe(true);
     const b = reserve(okDoc(a), step({ key: "b", pipeline: "gardening" }), limits, NOW);
-    expect(used(b.doc, "gardening").share).toBeLessThanOrEqual(3);
+    expect(b.ok).toBe(false);
+    expect(used(okDoc(a))).toBeLessThanOrEqual(12);
   });
 
-  it("never lets the shares add up past the budget", () => {
+  it("never lets total spend across every pipeline pass the hard-stop cap", () => {
     let doc: BudgetDoc | null = null;
     let spent = 0;
     for (let i = 0; i < 40; i++) {
@@ -159,8 +159,8 @@ describe("reserve", () => {
         spent += agentUsd + 0.01;
       }
     }
-    expect(used(doc!, null).total).toBeLessThanOrEqual(35);
-    expect(spent).toBeLessThanOrEqual(35);
+    expect(used(doc!)).toBeLessThanOrEqual(HARD_STOP);
+    expect(spent).toBeLessThanOrEqual(HARD_STOP);
   });
 
   it("remembers a refused key, so the setup finish can tell a refused writer from one that ran", () => {
@@ -211,7 +211,7 @@ describe("settle", () => {
   it("charges the whole allowance when a cost is missing: absence is not zero", () => {
     const held = okDoc(reserve(null, step(), LIMITS, NOW));
     const r = settle(held, { key: step().key, agentUsd: null, detectionUsd: 0.01 }, NOW);
-    expect(r.chargedUsd).toBeCloseTo(6.91, 4);
+    expect(r.chargedUsd).toBeCloseTo(38.01, 4);
   });
 
   it("records nothing for a step whose hold was refused", () => {
@@ -247,7 +247,7 @@ describe("settle", () => {
 });
 
 describe("a run through the budget", () => {
-  it("spends, settles and then refuses at the share, the path the old cap never took", () => {
+  it("spends, settles, and then refuses once product work's hard-stop grace is used", () => {
     let doc: BudgetDoc | null = null;
     let runs = 0;
     for (let i = 0; i < 50; i++) {
@@ -256,10 +256,9 @@ describe("a run through the budget", () => {
       doc = settle(r.doc, { key: `run${i}`, agentUsd: Math.min(3, r.allowanceUsd), detectionUsd: 0.02 }, NOW).doc;
       runs++;
     }
-    const spent = used(doc!, "product_work").share;
     expect(runs).toBeGreaterThan(0);
-    // Never past the share, and the last step refused had real money left.
-    expect(spent).toBeLessThanOrEqual(shareLimitUsd(LIMITS, "product_work"));
+    // Never past the hard-stop cap, and the last step refused had real money left.
+    expect(used(doc!)).toBeLessThanOrEqual(HARD_STOP);
     expect(reserve(doc, step({ key: "next" }), LIMITS, NOW).ok).toBe(false);
   });
 
@@ -268,7 +267,7 @@ describe("a run through the budget", () => {
     const r = sweepStale(held, NOW, 4 * 3600);
     expect(r.swept).toEqual([step().key]);
     expect(r.doc.inflight).toHaveLength(0);
-    expect(r.doc.spent_usd["product_work"]).toBeCloseTo(7.4, 4);
+    expect(r.doc.spent_usd["product_work"]).toBeCloseTo(38.5, 4);
   });
 });
 
@@ -413,11 +412,16 @@ describe("the tokens a step record may carry", () => {
 
 describe("whether a run can start", () => {
   it("waits when a step could not be given anything, and not before", () => {
-    expect(canStart(null, LIMITS, "product_work", NOW).ok).toBe(true);
-    expect(canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 34 } }, LIMITS, "product_work", NOW).ok).toBe(true);
-    const gone = canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 34.6 } }, LIMITS, "product_work", NOW);
+    expect(canStart(null, LIMITS, "gardening", NOW).ok).toBe(true);
+    expect(canStart({ ...emptyBudget(NOW), spent_usd: { gardening: 34 } }, LIMITS, "gardening", NOW).ok).toBe(true);
+    const gone = canStart({ ...emptyBudget(NOW), spent_usd: { gardening: 34.6 } }, LIMITS, "gardening", NOW);
     expect(gone.ok).toBe(false);
     expect(gone.reason).toMatch(/is left/);
+  });
+
+  it("lets product work start past the plain cap, into its hard-stop grace", () => {
+    expect(canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 35 } }, LIMITS, "gardening", NOW).ok).toBe(false);
+    expect(canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 35 } }, LIMITS, "product_work", NOW).ok).toBe(true);
   });
 });
 

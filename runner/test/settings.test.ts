@@ -58,20 +58,20 @@ describe("changing a setting", () => {
     expect((parseYaml(r.yaml) as { pipelines: { gardening: { schedule: string } } }).pipelines.gardening.schedule).toBe("0 3 * * *");
   });
 
-  it("refuses out-of-range values, unknown settings and shares that do not add up, changing nothing", () => {
+  it("refuses out-of-range values and unknown settings, changing nothing", () => {
     expect(applySettings(template, { monthly_budget: 0 }).problems[0]!.message).toMatch(/at least 1/);
     expect(applySettings(template, { gardening_hour: 2.5 }).problems[0]!.message).toMatch(/whole number|hour/);
     expect(applySettings(template, { auto_merge_hardening: 1 }).problems[0]!.message).toMatch(/on or off/);
     expect(applySettings(template, { models_spec: 1 }).problems[0]!.message).toMatch(/not a setting/);
-    const bad = applySettings(template, { share_gardening: 30 });
-    expect(bad.problems[0]!.message).toMatch(/add up to 105/);
+    const bad = applySettings(template, { product_work_hard_stop_pct: 50 });
+    expect(bad.problems[0]!.message).toMatch(/at least 100/);
     expect(bad.yaml).toBe(template);
-    expect(applySettings(template, { share_gardening: 30, share_product_work: 55 }).problems).toEqual([]);
+    expect(applySettings(template, { product_work_hard_stop_pct: 150 }).problems).toEqual([]);
   });
 
   it("reads current values back for the controls", () => {
     const v = readSettings(template);
-    expect(v).toMatchObject({ monthly_budget: 35, share_product_work: 60, auto_merge_product_work: false, gardening_hour: 6 });
+    expect(v).toMatchObject({ monthly_budget: 35, product_work_hard_stop_pct: 110, auto_merge_product_work: false, gardening_hour: 6 });
     expect(readSettings(template.replace('"0 6 * * *"', '"*/5 * * * *"'))["gardening_hour"]).toBeNull();
   });
 
@@ -104,7 +104,7 @@ describe("judging a change to factory.yaml", () => {
 
   it("flags a value the list refuses even on an allowed key", () => {
     expect(diffSettings(template, template.replace("monthly_usd: 35", "monthly_usd: -5")).invalid).toHaveLength(1);
-    expect(diffSettings(template, template.replace("gardening: 25", "gardening: 90")).invalid.join()).toMatch(/add up to/);
+    expect(diffSettings(template, template.replace("product_work_hard_stop_pct: 110", "product_work_hard_stop_pct: 50")).invalid.join()).toMatch(/at least 100/);
     expect(diffSettings(template, template.replace('"0 6 * * *"', '"* * * * *"')).invalid).toHaveLength(1);
   });
 

@@ -38,12 +38,8 @@ export const CATALOGUE: { readonly schema: "settings/1"; readonly settings: read
   settings: [
     { id: "monthly_budget", path: "budget.monthly_usd", kind: "number", min: 1, max: 100000, unit: "usd",
       label: "Monthly budget", help: "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it." },
-    { id: "share_product_work", path: "budget.shares.product_work", kind: "integer", min: 0, max: 100, unit: "percent",
-      label: "Product work share", help: "Percent of the budget product work may use. The three shares add up to 100." },
-    { id: "share_gardening", path: "budget.shares.gardening", kind: "integer", min: 0, max: 100, unit: "percent",
-      label: "Gardening share", help: "Percent of the budget the nightly cleanup may use." },
-    { id: "share_review", path: "budget.shares.review_and_benchmarks", kind: "integer", min: 0, max: 100, unit: "percent",
-      label: "Review share", help: "Percent of the budget the scheduled review may use." },
+    { id: "product_work_hard_stop_pct", path: "budget.product_work_hard_stop_pct", kind: "integer", min: 100, max: 500, unit: "percent",
+      label: "Product work's grace over budget", help: "Product work and conflict fixes may spend past the monthly budget, up to this percent of it, since that is work a person is waiting on. Everything else stops at 100%." },
     { id: "auto_merge_product_work", path: "pipelines.product_work.auto_merge", kind: "boolean",
       label: "Merge product work by itself", help: "Off: a person approves each draft PR. Turn on only when its revert rate gives you reason to." },
     { id: "auto_merge_gardening", path: "pipelines.gardening.auto_merge", kind: "boolean",
@@ -99,14 +95,6 @@ function valid(s: Setting, v: unknown): string | null {
   return null;
 }
 
-/** The three budget shares must add up to 100, wherever they came from. */
-export function sharesProblem(doc: unknown): string | null {
-  const shares = (doc as { budget?: { shares?: Record<string, unknown> } })?.budget?.shares;
-  if (shares === undefined) return null;
-  const total = Object.values(shares).reduce<number>((n, v) => n + (typeof v === "number" ? v : 0), 0);
-  return total === 100 ? null : `The budget shares add up to ${total}, not 100.`;
-}
-
 export function validateChanges(changes: SettingChanges): readonly SettingsProblem[] {
   const out: SettingsProblem[] = [];
   for (const [id, v] of Object.entries(changes)) {
@@ -152,8 +140,8 @@ function setIn(doc: Document, path: string, value: unknown): void {
 
 /**
  * Apply changes to the text of `factory.yaml`, keeping its comments and layout.
- * Nothing is returned changed if any value is out of range or the shares stop
- * adding up to 100, so a half-valid change never reaches a pull request.
+ * Nothing is returned changed if any value is out of range, so a half-valid
+ * change never reaches a pull request.
  */
 export function applySettings(yamlText: string, changes: SettingChanges): ApplyResult {
   const problems = [...validateChanges(changes)];
@@ -189,8 +177,6 @@ export function applySettings(yamlText: string, changes: SettingChanges): ApplyR
   } else {
     for (const e of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, e.from) + e.text + out.slice(e.to);
   }
-  const shares = sharesProblem(parseYaml(out));
-  if (shares !== null) return { yaml: yamlText, cron: null, problems: [{ id: null, message: shares }] };
   return { yaml: out, cron, problems: [] };
 }
 
@@ -233,8 +219,6 @@ export function diffSettings(baseYaml: string, headYaml: string): SettingsDiff {
     const problem = s.kind === "cron_hour" ? (cronHour(v) === null ? `${s.label} must be a daily hour.` : null) : valid(s, v);
     if (problem !== null) invalid.push(problem);
   }
-  const shares = changed.some((p) => p.startsWith("budget.shares")) ? sharesProblem(head) : null;
-  if (shares !== null) invalid.push(shares);
   return { changed, outside, invalid };
 }
 

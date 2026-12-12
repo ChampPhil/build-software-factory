@@ -1,6 +1,5 @@
 import { monthWindow, spentIn } from "@bsf/shared";
-import { SHARE_OF, type ShareUse } from "./metrics";
-import type { Pipeline, RunFile } from "./types";
+import type { RunFile } from "./types";
 
 /**
  * `budget.json` on the factory data ref (schema `budget/2`).
@@ -48,9 +47,9 @@ export function minutesFromSteps(steps: readonly StepRecord[], month: string): n
   return steps.filter((s) => monthOf(s.at) === month).reduce((n, s) => n + (s.billed_minutes ?? 0), 0);
 }
 
-/** A share's use is its spend divided by its slice of `monthly_usd` from budget.json. */
-export function shareFraction(spentUsd: number, monthlyUsd: number, sharePercent: number): number {
-  const allowance = (monthlyUsd * sharePercent) / 100;
+/** Spend against a cap that is a percentage of the monthly budget (the plain 100%, or urgent work's hard-stop grace). */
+export function budgetFraction(spentUsd: number, monthlyUsd: number, capPercent: number): number {
+  const allowance = (monthlyUsd * capPercent) / 100;
   return allowance <= 0 ? 0 : spentUsd / allowance;
 }
 
@@ -180,54 +179,26 @@ export function outcomeLabel(run: Pick<RunFile, "outcome" | "pr">, fallback: str
 }
 
 /**
- * What each share of the budget spent this month, from the step records: every
- * step is charged to the share of the pipeline its run belongs to. A step whose
- * run is not known (older than the runs read) is left out rather than guessed.
+ * What was spent in total this month, from the step records: every step
+ * counts, whatever pipeline its run belongs to. A step whose run is not known
+ * (older than the runs read) is left out rather than guessed.
  */
-export function spentByShare(
-  steps: readonly StepRecord[],
-  pipelineOfRun: Readonly<Record<string, Pipeline>>,
-  month: string,
-): Record<ShareUse["share"], number> {
-  const out: Record<ShareUse["share"], number> = { product_work: 0, gardening: 0, review_and_benchmarks: 0 };
+export function spentTotalFromSteps(steps: readonly StepRecord[], month: string): number {
+  let out = 0;
   for (const s of steps) {
     if (monthOf(s.at) !== month) continue;
-    const pipeline = pipelineOfRun[s.run_id];
-    if (pipeline === undefined) continue;
-    const share = SHARE_OF[pipeline];
-    if (share === undefined) continue;
-    out[share] += s.cost_usd ?? 0;
+    out += s.cost_usd ?? 0;
   }
-  for (const k of Object.keys(out) as ShareUse["share"][]) out[k] = Math.round(out[k] * 100) / 100;
-  return out;
+  return Math.round(out * 100) / 100;
 }
 
-/**
- * Which share a `budget.json` spend key counts against. This is the runner's
- * `shareOf` (runner/src/commands/budget.ts); a test asserts the two agree.
- * Setup and any other key count only against the total.
- */
-export function shareOfKey(key: string): ShareUse["share"] | null {
-  switch (key) {
-    case "product_work":
-    case "conflict":
-      return "product_work";
-    case "gardening":
-    case "hardening":
-      return "gardening";
-    case "review":
-    case "definition":
-    case "review_and_benchmarks":
-      return "review_and_benchmarks";
-    default:
-      return null;
-  }
-}
+/** The pipeline names `budget.json`'s `spent_usd` is ever keyed by, besides the one-time `setup`. `review` is an older name for `definition`, kept for records written before the rename. */
+const KNOWN_PIPELINE_KEYS: ReadonlySet<string> = new Set(["product_work", "conflict", "gardening", "hardening", "definition", "review"]);
 
-/** Keys in `spent_usd` that carry money but are in no share bar and are not the named one-time setup. */
+/** Keys in `spent_usd` that carry money but are not a known pipeline and not the named one-time setup. */
 export function uncountedBudgetKeys(spent: Readonly<Record<string, unknown>> | null | undefined): string[] {
   return Object.entries(spent ?? {})
-    .filter(([k, v]) => typeof v === "number" && Number.isFinite(v) && v > 0 && shareOfKey(k) === null && k !== "setup")
+    .filter(([k, v]) => typeof v === "number" && Number.isFinite(v) && v > 0 && !KNOWN_PIPELINE_KEYS.has(k) && k !== "setup")
     .map(([k]) => k);
 }
 
@@ -289,30 +260,22 @@ export function spendFromBudget(spent: Readonly<Record<string, unknown>> | null 
 }
 
 /**
- * The three share bars, taken from `budget.json` when those keys exist.
- *
- * `product_work`, `gardening`, and `review_and_benchmarks` are copied when
- * at least one of them is a finite amount. A key that is missing stays at
- * zero. Setup and other pipeline names are not share bars. Undefined when
- * none of the three keys has a finite amount, so step records may fill in.
+ * The total the budget-use bars show, taken from `budget.json`'s known
+ * pipeline keys (not the one-time `setup` charge). Undefined when none of
+ * them has a finite amount, so step records may fill in instead.
  *
  * spent: the `spent_usd` object from budget.json, or null when the file has none.
  */
-export function sharesFromBudget(
-  spent: Readonly<Record<string, unknown>> | null | undefined,
-): Record<ShareUse["share"], number> | undefined {
+export function totalFromBudget(spent: Readonly<Record<string, unknown>> | null | undefined): number | undefined {
   if (spent == null) return undefined;
-  const out: Record<ShareUse["share"], number> = { product_work: 0, gardening: 0, review_and_benchmarks: 0 };
+  let total = 0;
   let any = false;
   for (const [key, value] of Object.entries(spent)) {
-    const share = shareOfKey(key);
-    if (share === null || typeof value !== "number" || !Number.isFinite(value)) continue;
-    out[share] += value;
+    if (!KNOWN_PIPELINE_KEYS.has(key) || typeof value !== "number" || !Number.isFinite(value)) continue;
+    total += value;
     any = true;
   }
-  if (!any) return undefined;
-  for (const k of Object.keys(out) as ShareUse["share"][]) out[k] = cents(out[k]);
-  return out;
+  return any ? cents(total) : undefined;
 }
 
 /** Where the Spend page's big number came from. */

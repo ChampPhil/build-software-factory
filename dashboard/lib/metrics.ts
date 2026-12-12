@@ -102,58 +102,49 @@ export function projectToMonthEnd(spentSoFar: number, now: Date): Measure {
   return known(Math.round((spentSoFar / day) * daysInMonth * 100) / 100);
 }
 
-/** Budget use per pipeline, against the share it was given. */
-export interface ShareUse {
-  readonly share: "product_work" | "gardening" | "review_and_benchmarks";
+/**
+ * Budget use against the monthly cap, and against the higher cap product
+ * work (and fixing a merge conflict, the same urgent kind of work) may spend
+ * into, since that is work a person is waiting on. There is no longer a
+ * three-way split of the budget: every pipeline draws on the same pool, and
+ * only urgent work gets the grace above it.
+ */
+export interface BudgetUse {
+  readonly label: "everything" | "urgent work's grace";
   readonly spentUsd: number;
   readonly allowanceUsd: number;
   readonly fraction: number;
   readonly paused: boolean;
 }
 
-export const SHARE_OF: Readonly<Record<Pipeline, ShareUse["share"]>> = {
-  product_work: "product_work",
-  conflict: "product_work",
-  gardening: "gardening",
-  hardening: "gardening",
-  definition: "review_and_benchmarks",
-};
+const URGENT_PIPELINES: ReadonlySet<Pipeline> = new Set(["product_work", "conflict"]);
 
-export function shareUse(
+export function budgetUse(
   index: IndexFile | null,
-  shares: Readonly<Record<ShareUse["share"], number>>,
-  /** What was actually spent per share, from the step records. When given, it replaces the index's per-pipeline totals. */
-  spentOverride?: Readonly<Record<ShareUse["share"], number>>,
-): readonly ShareUse[] {
-  const budget = index?.metrics.budget_usd ?? 0;
+  monthlyUsd: number,
+  productHardStopPct: number,
+  /** What was actually spent in total, from the step records. When given, it replaces the index's per-pipeline total. */
+  spentOverride?: number,
+): readonly BudgetUse[] {
   const byPipeline = index?.metrics.by_pipeline ?? {};
-
-  const spent: Record<ShareUse["share"], number> = {
-    product_work: 0, gardening: 0, review_and_benchmarks: 0,
-  };
-  const paused: Record<ShareUse["share"], boolean> = {
-    product_work: false, gardening: false, review_and_benchmarks: false,
-  };
-
+  let total = 0;
+  let totalPaused = false;
+  let urgentPaused = false;
   for (const [pipeline, metrics] of Object.entries(byPipeline)) {
-    const share = SHARE_OF[pipeline as Pipeline];
-    if (share === undefined) continue;
-    spent[share] += metrics.spend_usd ?? 0;
-    if (metrics.paused === true) paused[share] = true;
+    total += metrics.spend_usd ?? 0;
+    if (metrics.paused === true) {
+      if (URGENT_PIPELINES.has(pipeline as Pipeline)) urgentPaused = true;
+      else totalPaused = true;
+    }
   }
-
-  if (spentOverride !== undefined) for (const k of Object.keys(spent) as ShareUse["share"][]) spent[k] = spentOverride[k] ?? 0;
-
-  return (Object.keys(shares) as ShareUse["share"][]).map((share) => {
-    const allowance = (budget * shares[share]) / 100;
-    return {
-      share,
-      spentUsd: Math.round(spent[share] * 100) / 100,
-      allowanceUsd: Math.round(allowance * 100) / 100,
-      fraction: allowance === 0 ? 0 : Math.min(2, spent[share] / allowance),
-      paused: paused[share],
-    };
-  });
+  if (spentOverride !== undefined) total = spentOverride;
+  const spent = Math.round(total * 100) / 100;
+  const cap = Math.round(monthlyUsd * 100) / 100;
+  const hardStop = Math.round((monthlyUsd * productHardStopPct) / 100 * 100) / 100;
+  return [
+    { label: "everything", spentUsd: spent, allowanceUsd: cap, fraction: cap === 0 ? 0 : Math.min(2, spent / cap), paused: totalPaused },
+    { label: "urgent work's grace", spentUsd: spent, allowanceUsd: hardStop, fraction: hardStop === 0 ? 0 : Math.min(2, spent / hardStop), paused: urgentPaused },
+  ];
 }
 
 /* ------------------------------------------------------------- the live board */

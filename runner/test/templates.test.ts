@@ -98,9 +98,9 @@ describe("default factory.yaml", () => {
     expect(p["conflict_fix"]?.auto_merge).toBe(false);
   });
 
-  it("budget shares add up to 100", () => {
-    const s = (doc as { budget: { shares: Record<string, number> } }).budget.shares;
-    expect(s["product_work"]! + s["gardening"]! + s["review_and_benchmarks"]!).toBe(100);
+  it("product work's hard-stop grace is over 100%, not a cut", () => {
+    const pct = (doc as { budget: { product_work_hard_stop_pct: number } }).budget.product_work_hard_stop_pct;
+    expect(pct).toBeGreaterThanOrEqual(100);
   });
 
   it("defaults to the stronger sandbox profile", () => {

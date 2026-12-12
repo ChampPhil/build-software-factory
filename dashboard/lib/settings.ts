@@ -80,13 +80,6 @@ export function validateChanges(changes: SettingChanges): readonly SettingsProbl
   return out;
 }
 
-export function sharesProblem(doc: unknown): string | null {
-  const shares = (doc as { budget?: { shares?: Record<string, unknown> } })?.budget?.shares;
-  if (shares === undefined) return null;
-  const total = Object.values(shares).reduce<number>((n, v) => n + (typeof v === "number" ? v : 0), 0);
-  return total === 100 ? null : `The budget shares add up to ${total}, not 100.`;
-}
-
 export function readSettings(yamlText: string): Readonly<Record<string, SettingValue>> {
   const doc = parseYaml(yamlText) as unknown;
   const out: Record<string, SettingValue> = {};
@@ -139,8 +132,6 @@ export function applySettings(yamlText: string, changes: SettingChanges): ApplyR
   } else {
     for (const e of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, e.from) + e.text + out.slice(e.to);
   }
-  const shares = sharesProblem(parseYaml(out));
-  if (shares !== null) return { yaml: yamlText, cron: null, problems: [{ id: null, message: shares }] };
   return { yaml: out, cron, problems: [] };
 }
 
