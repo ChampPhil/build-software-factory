@@ -1,5 +1,4 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
-import { ACCEPTANCE_ROLE, whoSaidNo, type StoredAcceptance } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
 import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, type GuardrailList } from "../lib/guardrails.js";
@@ -39,10 +38,6 @@ export interface VerifierOutcome {
   readonly stored: StoredReport | null;
   /** What only a person can give: promises not checked, blocking problems that need a person. */
   readonly needs?: readonly string[];
-  /** The acceptance check could not run for this commit: the factory's fault, in plain words. It is never a pass. */
-  readonly acceptanceFault?: string;
-  /** What the acceptance judge looked at and concluded for this commit, when it judged. */
-  readonly acceptance?: StoredAcceptance;
 }
 
 /**
@@ -181,24 +176,17 @@ export function problemsOf(r: StoredReport): readonly Problem[] {
  *
  * @param verifier - the verifier's stored report for this commit: it is the report whose arrival means a verdict can be made
  * @param promises - the work item's promises (empty for an item from before 1.0)
- * @param others - other roles' stored reports, the acceptance judge's among them: each problem it found fails the change like any other
+ * @param others - other roles' stored reports: each problem one of them found fails the change like any other
  */
 export function judged(verifier: StoredReport, promises: readonly string[], others: readonly StoredReport[]): VerifierOutcome & { readonly decision: Decision } {
-  const decideOf = (reports: readonly StoredReport[]): Decision =>
-    decide({
-      promises,
-      answers: reports.flatMap((r) => r.report.answers ?? []),
-      problems: reports.flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
-      weak: reports.flatMap((r) => r.weak ?? []),
-    });
-  const all = [verifier, ...others];
-  const decision = decideOf(all);
+  const decision = decide({
+    promises,
+    answers: [verifier, ...others].flatMap((r) => r.report.answers ?? []),
+    problems: [verifier, ...others].flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
+    weak: [verifier, ...others].flatMap((r) => r.weak ?? []),
+  });
   // What the builder reads on its next try: every failure, with where it was, what was expected and what was seen.
-  // The acceptance judge's problems have their own section there (with the capture itself), so they are not listed twice.
-  const acceptance = others.filter((r) => r.role === ACCEPTANCE_ROLE);
-  const fault = acceptance.find((r) => r.acceptance?.status === "fault")?.acceptance?.note;
-  const forBuilder = acceptance.length === 0 ? decision : decideOf(all.filter((r) => r.role !== ACCEPTANCE_ROLE));
-  const findings: Finding[] = forBuilder.failed.map((f) => ({
+  const findings: Finding[] = decision.failed.map((f) => ({
     check: f.what,
     ...(f.where === undefined ? {} : { route: f.where }),
     expected: f.expected ?? f.what,
@@ -210,8 +198,6 @@ export function judged(verifier: StoredReport, promises: readonly string[], othe
     findings: decision.verdict === "fail" ? findings : [],
     stored: verifier,
     needs: decision.needs,
-    ...(fault === undefined ? {} : { acceptanceFault: fault }),
-    ...(acceptance[0]?.acceptance === undefined ? {} : { acceptance: acceptance[0].acceptance }),
     decision,
   };
 }
@@ -242,8 +228,8 @@ export async function verifierOutcome(store: FactoryStore, workItem: string, com
   }
   const item = await readStoredOrBreak<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(store, workItemPath(workItem), "the work item");
   const others: StoredReport[] = [];
-  for (const role of ["builder", "hardener", ACCEPTANCE_ROLE]) {
-    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`);
+  for (const role of ["builder", "hardener"]) {
+    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), `the ${role}'s report`);
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
@@ -317,7 +303,7 @@ export async function rerunFailedGates(opts: {
       // that job ended well without judging (its agent was refused), only the
       // whole run starts it again; gates that passed are still not repeated.
       const verifierFailed = jobs.some(
-        (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
+        (j) => /^agent-verification(-host)?( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
       return `ran ${verifierFailed ? "the failed jobs of " : ""}run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
@@ -353,21 +339,10 @@ export const AGENT_PASS_LINE = "agent: the verifier passed this commit";
  */
 export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): AgentGate {
   if (job !== "success") return { result: job, note: null };
-  // The verifier passed it, but the check that looks at what it made could not run: not judged, so not passed.
-  if (outcome.verdict === "pass" && outcome.acceptanceFault !== undefined) return { result: "failure", note: `agent: the verifier passed this commit, but ${outcome.acceptanceFault}` };
   if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome.verdict === "fail") {
     const n = outcome.findings.length;
-    // Say who said no: the verifier, the acceptance judge, or both. A person reading the gate
-    // must learn the real cause, not the nearest role.
-    const said = whoSaidNo(n, outcome.acceptance);
-    const who =
-      said === "judge"
-        ? "the acceptance judge looked at what was made and said the person who asked would not accept it as finished"
-        : said === "both"
-          ? "the verifier rejected this commit, and the acceptance judge also said the person who asked would not accept it"
-          : "the verifier judged this commit and rejected it";
-    return { result: "failure", note: `agent: ${who}${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome.verdict === "could_not_verify") {
     const needs = outcome.needs ?? [];

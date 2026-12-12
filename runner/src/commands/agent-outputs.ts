@@ -19,7 +19,6 @@ import { walkthroughCheckCommand } from "./sandbox-cli.js";
 import { checkSurfaces, diskRepo, isCatchAll, loadContext, snapshotReader, type DraftSurface } from "../lib/picture.js";
 import { ifBroken } from "../lib/factory-fault.js";
 import { GUARDRAILS_PATH, listFromText, unsyncedProofs, type GuardrailList } from "../lib/guardrails.js";
-import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
 import type { Journey } from "./setup-shapes.js";
@@ -56,8 +55,6 @@ export interface Fault {
 
 /** What a check is given. */
 interface Ctx {
-  /** The surfaces this change touches; read from the picture of the repo and the checkout unless a test says. */
-  readonly touched: () => Promise<readonly SurfaceRef[]>;
   /** The files this branch changed against the default branch, or null when that cannot be told. */
   readonly changed: () => string[] | null;
   /** The repository's guardrail list, as the checkout holds it. */
@@ -366,7 +363,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     },
     schema: "evidence-manifest",
     shape: `{ "schema": "evidence-manifest/1", "artifacts": [{ "id", "kind", "file", "commit", "check", "observed": "holds" | "does_not_hold" | "informational" | "not_viewed", "route", "viewport", "line", "role", "surface", "compare" }] }. Write it with \`bsf evidence add\`, not by hand.`,
-    rules: looked,
   },
   {
     id: "sandbox-report",
@@ -465,54 +461,6 @@ export const REGISTRY: readonly OutputSpec[] = [
   },
 ];
 
-/**
- * The role that makes an output must have looked at it.
- *
- * For each surface of the repo the change touches (a kind of `none` is never
- * touched), there must be one capture of it, recorded with
- * `bsf evidence add --surface`, that was looked at. What a surface is, and what
- * its capture is, comes from the repo's picture, so this holds for any kind of repo.
- */
-async function looked(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
-  const parsed = doc === null ? null : checkManifest(doc);
-  const own = parsed?.ok === true ? parsed.manifest.artifacts.filter((a) => a.role === ctx.role) : [];
-  return missingCaptures(await ctx.touched(), own, ctx.role);
-}
-
-/**
- * The surfaces the change in this checkout touches: the files it changed
- * against the default branch, matched to the picture's surfaces. When that
- * cannot be told (no history, no picture, no access), nothing is asked of the
- * role here, and the acceptance judge still looks at the stored result.
- */
-export async function touchedHere(
-  deps: { readonly changed?: () => string[] | null; readonly snapshotDir?: string } = {},
-): Promise<readonly SurfaceRef[]> {
-  try {
-    const changed = (deps.changed ?? (() => changedSince(null)))();
-    if (changed === null || changed.length === 0) return [];
-    // Inside the agent's sandbox there is no token, by design: a trusted step left a read-only copy of the picture instead.
-    let data = snapshotReader(deps.snapshotDir);
-    if (data === null) {
-      const repo = process.env["GITHUB_REPOSITORY"] ?? "";
-      const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
-      if (repo === "" || token === "") return [];
-      const [{ GitHub }, { FactoryStore }] = await Promise.all([import("../lib/github.js"), import("../lib/store.js")]);
-      const store = new FactoryStore(new GitHub({ repo }));
-      data = (p) => store.data.read(p);
-    }
-    // A hook must never hold an agent for long: no answer in time is no answer.
-    const ctx = await Promise.race([
-      loadContext({ data, repo: diskRepo(process.cwd()) }, new Date().toISOString()),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000).unref()),
-    ]);
-    return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
-  } catch (err) {
-    ifBroken("the picture of the repo, to see which surfaces this change touches", [], "Nothing is asked of you here; the acceptance judge still looks at what was captured.")(err);
-    return [];
-  }
-}
-
 /** Which kinds of file a role writes. */
 export function outputsOf(role: OutputRole): readonly { readonly spec: OutputSpec; readonly spot: Spot }[] {
   return REGISTRY.flatMap((spec) => {
@@ -554,7 +502,6 @@ export async function checkRole(
   role: OutputRole,
   root: string = AGENT_ROOT,
   deps: {
-    readonly touched?: () => Promise<readonly SurfaceRef[]>;
     readonly changed?: () => string[] | null;
     readonly guardrails?: () => GuardrailList;
   } = {},
@@ -573,7 +520,7 @@ export async function checkRole(
       add(read.bad);
       continue;
     }
-    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, touched: deps.touched ?? touchedHere, changed: deps.changed ?? (() => changedSince(null)), guardrails: deps.guardrails ?? (() => listFromText(readIf(join(process.cwd(), GUARDRAILS_PATH)))) };
+    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, changed: deps.changed ?? (() => changedSince(null)), guardrails: deps.guardrails ?? (() => listFromText(readIf(join(process.cwd(), GUARDRAILS_PATH)))) };
     if (spec.schema !== undefined && present) {
       const checked = validate(spec.schema, read.doc);
       if (!checked.ok) {

@@ -18,7 +18,6 @@ import {
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
 import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
-import { acceptanceSection, type AcceptanceSection } from "../lib/acceptance.js";
 import type { Complete } from "./chief-of-staff.js";
 import { agentGate, failureKind, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
 import { LIMITS, limit } from "../lib/limits.js";
@@ -247,8 +246,6 @@ export interface VerifierSection {
     readonly observed: string;
     readonly evidence?: readonly { readonly file: string; readonly url: string; readonly text?: string }[];
   }[];
-  /** What the acceptance judge said no to, with the captures; `gateFailures` writes it as a section of its own. */
-  readonly acceptance?: AcceptanceSection;
 }
 
 /**
@@ -263,14 +260,12 @@ export interface VerifierSection {
 export function verifierSection(repo: string, outcome: VerifierOutcome): VerifierSection | null {
   if (outcome.stored === null || outcome.verdict === null) return null;
   const stored = outcome.stored;
-  const acceptance = acceptanceSection(outcome.acceptance);
   const link = (file: string): string => {
     const path = `${stored.media_prefix}/${file}`.split("/").map(encodeURIComponent).join("/");
     return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path}?raw=true`;
   };
   return {
     verdict: outcome.verdict,
-    ...(acceptance === null ? {} : { acceptance }),
     findings: outcome.findings.map((f) => ({
       check: f.check,
       ...(f.route === undefined ? {} : { route: f.route }),
@@ -312,11 +307,7 @@ export function failureEntry(workItem: string, attempt: number, head: string, at
       // under "what failed" told the builder and the person something untrue.
       .filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({ check: c.name, title: c.title })),
-    findings: [
-      ...(verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
-      // What the acceptance judge said no to counts like any finding, so the same one failing again is noticed.
-      ...(verifier?.acceptance?.items ?? []).map((i) => ({ check: `${i.surface === "" ? "" : `${i.surface}: `}${i.what}`, ...(i.where === undefined ? {} : { route: i.where }), observed: i.what })),
-    ],
+    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
   };
 }
 
@@ -345,14 +336,11 @@ export function gateFailures(
   now: string,
   extra: { readonly verifier?: VerifierSection | null; readonly history?: readonly FailureHistoryEntry[]; readonly finalAttempt?: boolean; readonly repeated?: readonly { readonly check: string; readonly route?: string; readonly observed: string }[] } = {},
 ): unknown {
-  // The acceptance section stands on its own in the file: the builder reads it apart from the verifier's findings.
-  const { acceptance, ...verifier } = extra.verifier ?? { acceptance: undefined };
   return {
     head_sha: headSha,
     attempt,
     recorded_at: now,
-    ...(extra.verifier == null ? {} : { verifier }),
-    ...(acceptance === undefined ? {} : { acceptance }),
+    ...(extra.verifier == null ? {} : { verifier: extra.verifier }),
     ...(extra.history === undefined || extra.history.length === 0 ? {} : { history: extra.history }),
     ...(extra.repeated === undefined || extra.repeated.length === 0
       ? {}
@@ -1016,18 +1004,10 @@ export function retryComment(
     "",
   ];
   const findings = failures?.verifier?.findings ?? [];
-  const judged = (failures as { acceptance?: AcceptanceSection } | null)?.acceptance?.items ?? [];
-  if (findings.length > 0 || judged.length > 0) {
-    if (findings.length > 0) {
-      lines.push("The verifier ran the change in the real app and found:", "");
-      for (const f of findings) {
-        lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
-      }
-    }
-    if (judged.length > 0) {
-      if (findings.length > 0) lines.push("");
-      lines.push("The acceptance judge looked at what the change made and would not accept it:", "");
-      for (const i of judged) lines.push(`- ${i.surface === "" ? "" : `**${i.surface}**: `}${i.what}`);
+  if (findings.length > 0) {
+    lines.push("The verifier ran the change in the real app and found:", "");
+    for (const f of findings) {
+      lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
     }
     lines.push("", "The builder reads exactly these, reproduces each, and fixes the cause.");
   } else if ((failures?.items ?? []).length > 0) {

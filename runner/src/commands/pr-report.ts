@@ -9,14 +9,12 @@ import { MEDIA_REF } from "../lib/dataref.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { validate, type ValidationFailure } from "../lib/schema.js";
 import { isLengthError, isWrapperError, labelOf, plainError, plainErrors, pointerParts, valueAt } from "../lib/plain-errors.js";
-import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
 import * as say from "../lib/messages.js";
 import { factoryBroke } from "../lib/factory-fault.js";
 import { modelRewriter, readableLines, type Rewriter } from "../lib/readable.js";
 import type { Complete } from "./chief-of-staff.js";
-import type { StoredAcceptance } from "../lib/acceptance.js";
 import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
@@ -162,8 +160,6 @@ export interface StoredReport {
   readonly degraded?: readonly string[];
   /** Proof files the factory found show nothing (a blank screenshot, a recording of one still frame). Never evidence. */
   readonly weak?: readonly WeakProof[];
-  /** Only the acceptance step sets it: whether it judged, skipped or could not run, and what it looked at (lib/acceptance.ts). */
-  readonly acceptance?: StoredAcceptance;
   readonly stored_at: string;
 }
 
@@ -497,19 +493,8 @@ export async function storeReport(opts: {
     const shown = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
     manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
   }
-  // Each recording's contact sheet goes on its manifest entry, and the receipts for it join the record,
-  // so a judge or the dashboard can open the sheet and the same code check applies.
-  if (manifest !== undefined && recorded.items.some((v) => v.sheet !== undefined)) {
-    const sheets = new Map<string, string>();
-    for (const v of recorded.items) if (v.sheet !== undefined) { sheets.set(v.source, v.sheet); sheets.set(v.file, v.sheet); }
-    manifest = {
-      ...manifest,
-      artifacts: manifest.artifacts.map((a) => (sheets.has(a.file) && a.sheet === undefined ? { ...a, sheet: sheets.get(a.file)! } : a)),
-      looks: [...(manifest.looks ?? []), ...recorded.items.flatMap((v) => v.looks ?? [])],
-    };
-  }
   const reported = new Set(filesOf(report));
-  const extra = (manifest?.artifacts ?? []).flatMap((a) => (a.sheet === undefined ? [a.file] : [a.file, a.sheet])).filter((f) => {
+  const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
     const p = inside(opts.dir, f);
     return !reported.has(f) && p !== null && existsSync(p);
   });
@@ -520,14 +505,6 @@ export async function storeReport(opts: {
       // itself, which is the one thing here that has to fail.
       problems.push(`${opts.role} names ${rel}, which it did not write`);
       continue;
-    }
-    // A blank screenshot is a bad artifact, flagged as a problem with that file.
-    if (extname(rel).toLowerCase() === ".png") {
-      const blank = screenshotProblem(rel, abs);
-      if (blank !== null) {
-        degraded.push(blank);
-        weak.push({ file: rel, why: blank });
-      }
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {
@@ -780,11 +757,6 @@ export function renderReport(input: RenderInput): Rendered {
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
   if (overview.count !== null) head.push(`**${overview.count}.**`, "");
   if (overview.guardrailCount !== null) head.push(`**${overview.guardrailCount}.**`, "");
-  // Said once when nothing the change made was looked at, so a reader is not left wondering.
-  for (const r of input.reports) if (r.acceptance?.status === "skipped" && r.acceptance.note !== undefined) head.push(r.acceptance.note, "");
-  // A "not affected" answer the second reader doubts, or could not check. It never stops the change.
-  const doubts = input.reports.flatMap((r) => r.acceptance?.second_reader?.flags ?? []);
-  if (doubts.length > 0) head.push("### A second look", "", ...doubts.map((d) => `- ${d}`), "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {
@@ -924,7 +896,7 @@ function splitBlocks(lines: readonly string[]): string[] {
 export const REPORT_CHECK = "factory/pr-report";
 
 /** Every role that stores a report for a PR, in the order the PR shows them. */
-export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer", "acceptance"] as const;
+export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer"] as const;
 
 /**
  * Where the gates stand on a commit, as far as the PR report needs to know.

@@ -11,16 +11,26 @@ import type { Pipeline } from "../lib/types.js";
  * of spread across eleven YAML conditions.
  */
 
-export type Role = "triage" | "spec" | "builder" | "verifier" | "hardener" | "scorer";
+export type Role = "builder" | "verifier" | "hardener" | "scorer";
 
-/** The role sequence per pipeline. */
+/**
+ * The role sequence per pipeline.
+ *
+ * One builder session settles intent, plans and builds (`bsf phase`
+ * marks `triage`, `spec` then `build` as it moves through them, all inside
+ * this one role): there is no separate triage, reproduce or spec role or job
+ * any more, for any pipeline. A request is talked through and agreed before
+ * its run is even dispatched (`factory-talk`); the builder's own triage phase
+ * only settles scope and duplicates against the now-closed conversation, and
+ * never asks the person anything.
+ */
 const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
-  product_work: ["triage", "spec", "builder", "verifier"],
+  product_work: ["builder", "verifier"],
   // The nightly run (`bsf garden`, in factory-garden) files the work; each item
-  // it files is then specced (the spec writes its promises), built and verified like any other.
-  gardening: ["spec", "builder", "verifier"],
-  hardening: ["hardener", "spec", "builder", "verifier"],
-  // A conflict is a rebase and a re-clear: no new intent to triage or spec.
+  // it files is then built (the builder's own spec phase writes its promises)
+  // and verified like any other.
+  gardening: ["builder", "verifier"],
+  hardening: ["hardener", "builder", "verifier"],
   conflict: ["builder", "verifier"],
   // A definition change comes from a /practice comment; the builder writes the
   // change itself, and a trusted human approves the PR.
@@ -39,9 +49,6 @@ const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
  * @param pipeline - the work item's pipeline
  */
 export function rolesInOrder(pipeline: string): readonly string[] {
-  if (pipeline === "product_work") {
-    return ["triage", "spec", "builder", "verifier", "gate", "merge"];
-  }
   const seq = SEQUENCE[pipeline as Pipeline] ?? [];
   return [...seq, "gate", "merge"];
 }

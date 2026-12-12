@@ -35,16 +35,6 @@ const valid: Record<SchemaName, unknown> = {
       { id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc1234", check: "The page fits a phone", observed: "holds", route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier", surface: "web" },
     ],
   },
-  acceptance: {
-    schema: "acceptance/1",
-    commit: "abc1234",
-    attempt: 2,
-    surfaces: [
-      { surface: "web", kind: "web_page", accept: false, problems: [{ what: "Half of the page is empty below the form.", where: "/", file: "home-390.png" }] },
-      { surface: "cli", kind: "terminal_session", accept: true, problems: [] },
-    ],
-    earlier: [{ what: "The title is cut off.", status: "fixed" }],
-  },
   "brainstorm": {
     schema: "brainstorm/1",
     work_item: "wi_01M838E95ZX1Z6BP5CH4JQN799",

@@ -161,11 +161,6 @@ describe("a setting the file does not have yet gets the new default", () => {
     expect(plain.added.find((a) => a.path === "models.judge")?.value).toBe("claude-haiku-5-5");
   });
 
-  it("does the same for the acceptance judge, which grew out of the builder", () => {
-    const r = mergeSettings(without("models.acceptance", withSetting("models.builder", "my-builder-model")), TEMPLATE);
-    expect(r.added.find((a) => a.path === "models.acceptance")?.value).toBe("my-builder-model");
-    expect(r.kept.map((k) => k.path)).toEqual(["models.builder"]);
-  });
 });
 
 describe("what it will not do", () => {

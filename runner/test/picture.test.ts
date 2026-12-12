@@ -3,14 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { validate } from "../src/lib/schema.js";
-import { missingCaptures, touchedSurfaces } from "../src/lib/acceptance.js";
 import { FactoryStore } from "../src/lib/store.js";
 import {
   applyOverrides, bigChange, checkSurfaces, chooseDataReader, snapshotPaths, snapshotReader, freshnessLine, isCatchAll, loadContext, refreshDue, renderContext, topDirs,
   type DraftSurface, type Picture,
 } from "../src/lib/picture.js";
 import { pictureCommand, snapshotPicture, surfaceGuidance, writePicture } from "../src/commands/picture-command.js";
-import { touchedHere } from "../src/commands/agent-outputs.js";
 import { fakeDataGitHub } from "./helpers/fake-data-github.js";
 import { roleText } from "./helpers/role-text.js";
 
@@ -203,15 +201,11 @@ describe("a surface the picture agent found but could not start is still a surfa
     expect(r.picture.unproven?.[1]?.paths).toBeUndefined();
   });
 
-  it("lists it to look at, keeps it out of what boots, and the look-at rule asks for a capture of it", async () => {
+  it("lists it to look at, keeps it out of what boots", async () => {
     const ctx = await loadContext(store(picture({ unproven: [web] })), NOW);
     expect(ctx.surfaces).toEqual([]);
     expect(ctx.lookAt.map((s) => s.name)).toEqual(["web app"]);
     expect(ctx.lookAt[0]).toMatchObject({ kind: "web_page", start: null, sizes: null, unstarted: { why: web.why } });
-    const touched = touchedSurfaces(ctx.lookAt, ["web/app/dashboard/page.tsx"]);
-    expect(touched.map((s) => s.name)).toEqual(["web app"]);
-    expect(missingCaptures(touched, [], "verifier")[0]).toContain('web page "web app"');
-    expect(touchedSurfaces(ctx.lookAt, ["docs/readme.md"])).toEqual([]);
   });
 
   it("does not list an entry that cannot say which files make it, and a proven surface of the same name wins", async () => {
@@ -307,12 +301,6 @@ describe("the agent's read-only copy of the picture", () => {
     await store.put(Object.entries(files).map(([path, content]) => ({ path, content })), "seed");
     return store;
   };
-  const noToken = () => {
-    vi.stubEnv("GH_TOKEN", "");
-    vi.stubEnv("GITHUB_TOKEN", "");
-    vi.stubEnv("GITHUB_REPOSITORY", "");
-  };
-
   it("writes the picture and the notes under their data-ref paths, and nothing else", async () => {
     const store = await stored({
       "context/picture.json": JSON.stringify(picture({ surfaces: [web] })),
@@ -351,27 +339,6 @@ describe("the agent's read-only copy of the picture", () => {
     expect(await chooseDataReader(async (p) => `store:${p}`, missing)("context/picture.json")).toBe("store:context/picture.json");
     const dir = repo({ "context/picture.json": "{}" });
     expect(await snapshotReader(dir)!("../outside.txt")).toBeNull();
-  });
-
-  it("tells the surfaces a change touches from the copy alone, with no token", async () => {
-    noToken();
-    try {
-      const dir = repo({ "context/picture.json": JSON.stringify(picture({ surfaces: [web] })) });
-      const touched = await touchedHere({ changed: () => ["web/app/page.tsx"], snapshotDir: dir });
-      expect(touched.map((s) => s.name)).toEqual(["site"]);
-      expect(await touchedHere({ changed: () => ["docs/readme.md"], snapshotDir: dir })).toEqual([]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("asks nothing when there is no copy and no token", async () => {
-    noToken();
-    try {
-      expect(await touchedHere({ changed: () => ["web/app/page.tsx"], snapshotDir: join(repo({}), "nope") })).toEqual([]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 
   it("picture show prints the picture from the copy without calling GitHub", async () => {

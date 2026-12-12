@@ -72,20 +72,20 @@ describe("afterGates", () => {
   });
 });
 
-// Seen on a real run: tests and coverage passed, the acceptance judge said no, and the retry
+// Seen on a real run: tests and coverage passed, the verifier said no, and the retry
 // still said "the verification gate failed". The reason must name what really failed.
 describe("the reason a retry gives", () => {
   const summary = [
     "static: planned, success",
     "verification: planned, success",
     "agent: planned, failure — FAILED",
-    "agent: the acceptance judge looked at what was made and said the person who asked would not accept it as finished",
+    "agent: the verifier judged this commit and rejected it (2 findings)",
   ].join("\n");
 
   it("names the review, and quotes why, when only the review said no", () => {
     const d = afterGates({ staticGate: "passed", verificationGate: "failed", attempt: 1, ...failedGateWhy(summary) });
     expect(d.next).toBe("retry");
-    expect(d.reason).toBe("the review of what was made failed: the acceptance judge looked at what was made and said the person who asked would not accept it as finished");
+    expect(d.reason).toBe("the review of what was made failed: the verifier judged this commit and rejected it (2 findings)");
   });
 
   it("names the tests when the tests failed", () => {
