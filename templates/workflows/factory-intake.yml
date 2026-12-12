@@ -45,7 +45,7 @@ on:
         required: false
         type: string
       kind:
-        description: What kind of request this is; the dashboard (guardrail_accept, guardrail_reject, guardrail_remove, standing_goal_add, standing_goal_remove, route_override) and a local session's correction hook set it
+        description: What kind of request this is; the dashboard sets it (guardrail_accept, guardrail_reject, guardrail_remove, standing_goal_add, standing_goal_remove, route_override)
         required: false
         type: string
 

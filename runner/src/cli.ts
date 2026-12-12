@@ -4838,9 +4838,10 @@ async function localHookCommand(args: Args): Promise<number> {
     const at = nowIso();
     for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}\n`);
     process.stdout.write(
-      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, ` +
-        `redacted and cut short. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
-        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was sent with: bsf local-hook --sent. ` +
+      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is recorded on ${repo}, ` +
+        `redacted and cut short, for the next scheduled hardening review to read in batch with everything else said since the last one. ` +
+        `Nothing starts a run by itself. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
+        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was recorded with: bsf local-hook --sent. ` +
         `Remove the hook any time with: bsf local-hook --uninstall\n`,
     );
     return 0;
@@ -4872,18 +4873,41 @@ async function localHookCommand(args: Args): Promise<number> {
   };
 
   // The slow half, started by hook mode in a process the agent is not waiting
-  // for: tell the factory, then remember it so the same words are not sent twice.
+  // for: durably record what was said, then remember it so the same words are
+  // not recorded twice. This never opens a run or a PR; the next scheduled
+  // hardening review is what reads this, in batch, with everything else.
   if (args["deliver"] === true) {
     try {
-      const d = JSON.parse(await readStdin()) as { repo?: string; key?: string; title?: string; body?: string };
-      if (typeof d.repo !== "string" || typeof d.key !== "string" || typeof d.title !== "string" || typeof d.body !== "string") return 0;
+      const d = JSON.parse(await readStdin()) as {
+        repo?: string;
+        key?: string;
+        record?: { at?: string; by?: string; kind?: string; text?: string; url?: string };
+        agent?: string;
+        priorTurn?: string;
+      };
+      if (
+        typeof d.repo !== "string" ||
+        typeof d.key !== "string" ||
+        typeof d.agent !== "string" ||
+        d.record === undefined ||
+        typeof d.record.at !== "string" ||
+        typeof d.record.by !== "string" ||
+        typeof d.record.text !== "string"
+      ) {
+        return 0;
+      }
       if (lh.alreadySent(d.key)) return 0;
-      await new GitHub({ repo: d.repo }).dispatchWorkflow("factory-intake.yml", undefined, {
-        kind: "correction",
-        title: d.title,
-        body: d.body,
+      const { FactoryStore, recordHookSaid } = await import("./lib/store.js");
+      const { summaryLine } = await import("./commands/corrections.js");
+      await recordHookSaid(new FactoryStore(new GitHub({ repo: d.repo })), {
+        at: d.record.at,
+        agent: d.agent,
+        who: d.record.by,
+        text: d.record.text,
+        ...(d.priorTurn === undefined ? {} : { priorTurn: d.priorTurn }),
       });
-      lh.markSent(d.key, undefined, { at: nowIso(), title: d.title, repo: d.repo });
+      const title = summaryLine({ at: d.record.at, by: d.record.by, kind: "local_session", text: d.record.text });
+      lh.markSent(d.key, undefined, { at: nowIso(), title, repo: d.repo });
     } catch {
       // Silent by design.
     }
@@ -4908,12 +4932,15 @@ async function localHookCommand(args: Args): Promise<number> {
       now: nowIso(),
     });
     // Every message goes to a private file on this computer, which mining reads.
-    // It is never sent anywhere. What follows sends only a judged correction.
+    // It is never sent anywhere. What follows records only a judged correction.
     if (run.said !== undefined) lh.recordSaid(lh.saidPath(repo), run.said);
     const c = run.capture;
-    if (!c.send || c.key === undefined || c.title === undefined || c.body === undefined) return 0;
+    if (!c.send || c.key === undefined || c.record === undefined) return 0;
     if (lh.alreadySent(c.key)) return 0;
-    agents.deliverInBackground({ node: process.execPath, script: process.argv[1] ?? "" }, { repo, key: c.key, title: c.title, body: c.body });
+    agents.deliverInBackground(
+      { node: process.execPath, script: process.argv[1] ?? "" },
+      { repo, key: c.key, record: c.record, agent, ...(run.priorTurn === undefined ? {} : { priorTurn: run.priorTurn }) },
+    );
   } catch {
     // Silent by design.
   }

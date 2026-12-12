@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { classifyCorrection, recordOf, workItemBody, workItemTitle, type CorrectionRecord } from "./corrections.js";
+import { classifyCorrection, recordOf, type CorrectionRecord } from "./corrections.js";
 
 /**
  * Corrections made to an agent on someone's own machine.
@@ -10,15 +10,19 @@ import { classifyCorrection, recordOf, workItemBody, workItemTitle, type Correct
  * Most corrections are said in a local session, not on a PR: "no, don't mock
  * the database", typed to the agent a person is working with. A hook on the
  * person's own harness sees each message they send, judges it with the same
- * rule a PR comment gets, and hands a correction to the factory through its
- * intake workflow, which turns it into a hardening work item.
+ * rule a PR comment gets, and durably records what looks like a correction,
+ * redacted, for the next scheduled hardening review to read in batch along
+ * with everything else captured since the last one. It never opens a run or a
+ * PR by itself: recording is all a message from a hook ever does.
  *
  * Three things make this safe to leave on. It never writes to the session: a
  * hook's output can be fed back to the agent, so this prints nothing and
- * always succeeds. It sends only what it judged a correction, redacted and cut
- * short. Every message is also kept in a private file on the person's own
- * computer, which is what mining reads; that file never leaves it. And installing it is a deliberate act that refuses a public repository
- * unless the person says they know the text will be visible there.
+ * always succeeds. It records only what it judged a correction, redacted and
+ * cut short, and the record is read later, in batch, not acted on at once.
+ * Every message is also kept in a private file on the person's own computer,
+ * which is what mining reads; that file never leaves it. And installing it is
+ * a deliberate act that refuses a public repository unless the person says
+ * they know the text will be visible there.
  */
 
 /** What Claude Code gives a `UserPromptSubmit` hook on stdin. */
@@ -26,15 +30,15 @@ export interface HookInput {
   readonly session_id?: string;
   readonly prompt?: string;
   readonly hook_event_name?: string;
+  /** Claude Code only: the session's own transcript file, read for the agent's last turn before this message. */
+  readonly transcript_path?: string;
 }
 
 export interface LocalCapture {
   readonly send: boolean;
   readonly why: string;
   readonly record?: CorrectionRecord;
-  readonly title?: string;
-  readonly body?: string;
-  /** Stable for the same words, so one correction is not sent twice. */
+  /** Stable for the same words, so one message is not recorded twice. */
   readonly key?: string;
 }
 
@@ -63,8 +67,6 @@ export function captureLocal(input: HookInput | null, who: string, now: string):
     send: true,
     why: verdict.why,
     record,
-    title: workItemTitle(record),
-    body: workItemBody(record, {}),
     key: createHash("sha256").update(record.text).digest("hex").slice(0, 16),
   };
 }
@@ -214,15 +216,18 @@ export function markSent(key: string, path = seenPath(), about?: { readonly at: 
 /** What `bsf local-hook --sent` prints: newest last, so a terminal shows the latest. */
 export function renderSent(sent: readonly SentRecord[]): string {
   if (sent.length === 0) {
-    return "Nothing has been sent from this machine.\n\nThe hook turns a correction you type at an agent into hardening work in a repository. Turn it off with: bsf local-hook --uninstall";
+    return "Nothing has been recorded from this machine yet.\n\nThe hook watches what you type at an agent and records a correction for the next scheduled hardening review. Turn it off with: bsf local-hook --uninstall";
   }
-  const lines = [`${sent.length} correction(s) sent from this machine, oldest first:`, ""];
+  const lines = [`${sent.length} correction(s) recorded from this machine, oldest first:`, ""];
   for (const r of sent) {
     const when = r.at === "" ? "(before this was recorded)" : r.at;
     const what = r.title === "" ? "(not recorded)" : r.title;
     lines.push(`${when}  ${r.repo === "" ? "" : `${r.repo}  `}${what}`);
   }
-  lines.push("", "Each one became a work item in that repository. Turn the hook off with: bsf local-hook --uninstall");
+  lines.push(
+    "",
+    "Each one waits for the next scheduled hardening review, which reads everything captured since the last one in batch. Turn the hook off with: bsf local-hook --uninstall",
+  );
   return lines.join("\n");
 }
 

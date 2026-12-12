@@ -17,6 +17,28 @@ export const CURSOR = "events/cursor.json";
 export const INCOMING = "events/incoming.jsonl";
 export const BUDGET = "budget.json";
 
+/**
+ * What the local correction hook records, redacted, waiting for the next
+ * scheduled hardening review. Written from a person's own machine (doc 07's
+ * data ref is reachable from outside Actions too), read by hardening wherever
+ * it happens to run. A local-only cache file would not survive that trip.
+ */
+export const HOOK_SAID = "hooks/said.json";
+
+export interface HookSaidRecord {
+  readonly at: string;
+  /** Which coding tool the message was typed into. */
+  readonly agent: string;
+  readonly who: string;
+  /** What was typed, redacted. */
+  readonly text: string;
+  /** The agent's own last turn before it, for context. Redacted. Absent when none could be read. */
+  readonly priorTurn?: string;
+}
+
+/** Stop growing past this many records; the oldest are dropped first. */
+export const HOOK_SAID_CAP = 2000;
+
 export const workItemPath = (id: string): string => `work-items/${id}.json`;
 export const runPath = (id: string): string => `runs/${id}.json`;
 export const stepReportPath = (runId: string, role: string): string =>
@@ -122,6 +144,24 @@ export class FactoryStore {
     this.data.wrote(LEDGER, written);
     return sha;
   }
+}
+
+/** Everything the hook has captured so far, oldest first. Empty when there is nothing yet. */
+export async function readHookSaid(store: FactoryStore): Promise<readonly HookSaidRecord[]> {
+  return (await store.data.readJson<readonly HookSaidRecord[]>(HOOK_SAID)) ?? [];
+}
+
+/**
+ * Add one message to what the hook has captured. Safe against two machines
+ * writing at once: it re-reads and retries rather than overwrite what another
+ * one just added. Drops the oldest once there are more than {@link HOOK_SAID_CAP}.
+ */
+export async function recordHookSaid(store: FactoryStore, record: HookSaidRecord): Promise<void> {
+  await store.data.updateJson<readonly HookSaidRecord[], void>(
+    HOOK_SAID,
+    (current) => ({ next: [...(current ?? []), record].slice(-HOOK_SAID_CAP), result: undefined }),
+    `hook: recorded a message from ${record.who}`,
+  );
 }
 
 /** The schema a path's contents must satisfy, by the layout above. */

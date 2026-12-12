@@ -17749,7 +17749,8 @@ var init_limits = __esm({
       amendment_give_up_minutes: { default: 180, min: 10, means: "A sandbox repair that has not landed after this long has ended without landing." },
       amendment_ended_minutes: { default: 30, min: 1, means: "Once no sandbox repair is running or open, it is counted as ended this long after it was started." },
       mining_correction_threshold: { default: 0.4, min: 0, means: "How strongly a message must read as a correction before it is kept as one. Lower keeps more; higher keeps only clear ones." },
-      mining_strong_confidence: { default: 0.7, min: 0, means: "A message this clearly a correction skips the model's check and is kept at once." }
+      mining_strong_confidence: { default: 0.7, min: 0, means: "A message this clearly a correction skips the model's check and is kept at once." },
+      hardening_review_hours: { default: 48, min: 1, means: "How often hardening reviews everything captured since last time, across the whole repository: hook messages, PR comments and pushes onto factory branches." }
     };
     overrides = {};
   }
@@ -18889,6 +18890,19 @@ var init_portable_spawn = __esm({
   }
 });
 
+// src/lib/redact.ts
+function redactValues(text2, secrets) {
+  let out = text2;
+  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
+  for (const v of values) out = out.split(v).join("[redacted]");
+  return out;
+}
+var init_redact = __esm({
+  "src/lib/redact.ts"() {
+    "use strict";
+  }
+});
+
 // src/lib/tools.ts
 import { execFile as execFile2, execFileSync as execFileSync6 } from "node:child_process";
 import { promisify } from "node:util";
@@ -19280,7 +19294,7 @@ function countSarif(root, text2, tool3) {
   }
   return { tool: tool3, counts, findings, unavailable: false, detail: "" };
 }
-async function runSarifCheck(root, check, env) {
+async function runSarifCheck(root, check, env, secrets = []) {
   const out = isAbsolute(check.sarif) ? check.sarif : join10(root, check.sarif);
   const reader = check.reader ?? "sarif";
   const read = READERS[reader];
@@ -19298,7 +19312,8 @@ async function runSarifCheck(root, check, env) {
     });
   } catch (err) {
     const e = err;
-    detail = `exit ${String(e.code)}: ${String(e.stderr ?? "").slice(-400)}`;
+    const stderr = secrets.length === 0 ? String(e.stderr ?? "") : redactValues(String(e.stderr ?? ""), secrets);
+    detail = `exit ${String(e.code)}: ${stderr.slice(-400)}`;
   }
   if (!existsSync5(out)) {
     return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `wrote no ${reader === "sarif" ? "SARIF" : `${reader} report`} at ${check.sarif}${detail === "" ? "" : ` (${detail})`}` };
@@ -19327,6 +19342,7 @@ var init_tools = __esm({
   "src/lib/tools.ts"() {
     "use strict";
     init_portable_spawn();
+    init_redact();
     execFileP = promisify(execFile2);
     exec = (cmd, args, opts) => {
       const inv = invocation(cmd, args, opts.env === void 0 ? {} : { env: opts.env });
@@ -20776,6 +20792,8 @@ __export(store_exports, {
   BUDGET: () => BUDGET,
   CURSOR: () => CURSOR,
   FactoryStore: () => FactoryStore,
+  HOOK_SAID: () => HOOK_SAID,
+  HOOK_SAID_CAP: () => HOOK_SAID_CAP,
   INCOMING: () => INCOMING,
   INDEX: () => INDEX,
   LEDGER: () => LEDGER,
@@ -20783,12 +20801,25 @@ __export(store_exports, {
   json: () => json,
   livePath: () => livePath,
   mergeLedgers: () => mergeLedgers,
+  readHookSaid: () => readHookSaid,
+  recordHookSaid: () => recordHookSaid,
   reviewPath: () => reviewPath,
   runPath: () => runPath,
   schemaFor: () => schemaFor,
   stepReportPath: () => stepReportPath,
   workItemPath: () => workItemPath
 });
+async function readHookSaid(store) {
+  const got = await store.data.readJson(HOOK_SAID);
+  return Array.isArray(got) ? got : [];
+}
+async function recordHookSaid(store, record) {
+  await store.data.updateJson(
+    HOOK_SAID,
+    (current) => ({ next: [...Array.isArray(current) ? current : [], record].slice(-HOOK_SAID_CAP), result: void 0 }),
+    `hook: recorded a message from ${record.who}`
+  );
+}
 function schemaFor(path5) {
   if (path5 === LEDGER) return "ledger";
   if (path5 === INDEX) return "index";
@@ -20828,7 +20859,7 @@ function mergeLedgers(base, mine, current) {
     merge_queue: mergeList(base.merge_queue, mine.merge_queue, current.merge_queue, { key: (q) => String(q.pr) })
   };
 }
-var LEDGER, INDEX, CURSOR, INCOMING, BUDGET, workItemPath, runPath, stepReportPath, reviewPath, livePath, emptyLedger, FactoryStore, json;
+var LEDGER, INDEX, CURSOR, INCOMING, BUDGET, HOOK_SAID, HOOK_SAID_CAP, workItemPath, runPath, stepReportPath, reviewPath, livePath, emptyLedger, FactoryStore, json;
 var init_store = __esm({
   "src/lib/store.ts"() {
     "use strict";
@@ -20839,6 +20870,8 @@ var init_store = __esm({
     CURSOR = "events/cursor.json";
     INCOMING = "events/incoming.jsonl";
     BUDGET = "budget.json";
+    HOOK_SAID = "hooks/said.json";
+    HOOK_SAID_CAP = 2e3;
     workItemPath = (id) => `work-items/${id}.json`;
     runPath = (id) => `runs/${id}.json`;
     stepReportPath = (runId2, role) => `runs/${runId2}/steps/${role}.json`;
@@ -26198,18 +26231,20 @@ ${text2.slice(-8e3)}`;
 ... [${omitted} line(s) omitted] ...
 ${tail2}`;
 }
-function plainRun(runner, name, command, cwd, env, timeoutMs) {
+function plainRun(runner, name, command, cwd, env, timeoutMs, secrets = []) {
   const t0 = Date.now();
   const r = spawnSync5("bash", ["-c", command], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs });
   runner.mark(name, t0);
-  return { status: r.status, output: `${r.stdout ?? ""}
-${r.stderr ?? ""}` };
+  const output2 = `${r.stdout ?? ""}
+${r.stderr ?? ""}`;
+  return { status: r.status, output: secrets.length === 0 ? output2 : redactValues(output2, secrets) };
 }
 var SECOND_ATTEMPT_LIMIT_SECONDS, StepRunner;
 var init_step_runner = __esm({
   "src/commands/step-runner.ts"() {
     "use strict";
     init_transient();
+    init_redact();
     init_command_cache();
     SECOND_ATTEMPT_LIMIT_SECONDS = 300;
     StepRunner = class {
@@ -26221,13 +26256,14 @@ var init_step_runner = __esm({
        * timeoutMs: how long one command may run.
        * cache: false to run every step for real without reading or writing the cache.
        */
-      constructor(workspace, env, log, traceReads, timeoutMs = 30 * 60 * 1e3, cache2 = true, extraCaches = []) {
+      constructor(workspace, env, log, traceReads, timeoutMs = 30 * 60 * 1e3, cache2 = true, extraCaches = [], secrets = []) {
         this.workspace = workspace;
         this.env = env;
         this.log = log;
         this.traceReads = traceReads;
         this.timeoutMs = timeoutMs;
         this.extraCaches = extraCaches;
+        this.secrets = secrets;
         this.cacheOn = cache2;
         this.cache = null;
         if (!cache2) return;
@@ -26246,6 +26282,7 @@ var init_step_runner = __esm({
       traceReads;
       timeoutMs;
       extraCaches;
+      secrets;
       phases = [];
       /** Steps whose effect came from the cache in this run, in order. */
       restored = [];
@@ -26287,6 +26324,10 @@ var init_step_runner = __esm({
       /** Something other than a recipe step may have changed the workspace: take a fresh snapshot next time. */
       invalidateSnapshot() {
         this.lastSnapshot = null;
+      }
+      /** The tail of a command's output, with every secret value in this sandbox replaced. */
+      tail(text2) {
+        return tailOf(this.secrets.length === 0 ? text2 : redactValues(text2, this.secrets));
       }
       /**
        * Restored steps whose files are no longer what the restore put back, in order.
@@ -26368,7 +26409,7 @@ var init_step_runner = __esm({
         const t0 = Date.now();
         const traceFirst = record && before !== null && this.traceReads === void 0;
         const first = runObserved(this.workspace, command, this.env, this.timeoutMs, traceFirst);
-        attempts.push({ exit: first.status, seconds: since(t0), tail: tailOf(`${first.stdout}
+        attempts.push({ exit: first.status, seconds: since(t0), tail: this.tail(`${first.stdout}
 ${first.stderr}`), traced: first.traced });
         this.mark(step, t0);
         let ok = first.status === 0;
@@ -26379,7 +26420,7 @@ ${first.stderr}`;
           this.log(`${step}: failed (exit ${String(first.status)}); trying once more without the tracer`);
           const t1 = Date.now();
           const second = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
-          attempts.push({ exit: second.status, seconds: since(t1), tail: tailOf(`${second.stdout}
+          attempts.push({ exit: second.status, seconds: since(t1), tail: this.tail(`${second.stdout}
 ${second.stderr}`), traced: false });
           this.mark(`${step} (second attempt)`, t1);
           ok = second.status === 0;
@@ -26397,7 +26438,7 @@ ${second.stderr}`;
             if (opts.beforeRetry !== void 0) await opts.beforeRetry();
             const t2 = Date.now();
             const again = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
-            attempts.push({ exit: again.status, seconds: since(t2), tail: tailOf(`${again.stdout}
+            attempts.push({ exit: again.status, seconds: since(t2), tail: this.tail(`${again.stdout}
 ${again.stderr}`), traced: false });
             this.mark(`${step} (try ${attempts.length})`, t2);
             lastText = `${again.stdout}
@@ -26605,6 +26646,7 @@ __export(sandbox_exports, {
   runServiceContainer: () => runServiceContainer,
   sandboxEnv: () => sandboxEnv,
   screenshotPlan: () => screenshotPlan,
+  secretValuesOf: () => secretValuesOf,
   seedIsCacheable: () => seedIsCacheable,
   serveOnHost: () => serveOnHost,
   serverOf: () => serverOf,
@@ -26871,7 +26913,7 @@ ${started.note}`}`);
   }
   if (ensureHowToUse(opts.workspace, m, excludeFromGit)) log(`wrote a default ${HOW_TO_USE_PATH}: the repository has none`);
   if (m.commands.install !== null) {
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? []);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? [], secretValuesOf(m, env, opts.secretBlob));
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
@@ -27043,7 +27085,8 @@ async function trialSandbox(opts) {
   const runEnv = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...webAddress === null ? {} : { BSF_APP_URL: webAddress } };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
   excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? []);
+  const secretValues = secretValuesOf(m, env, opts.secretBlob);
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? [], secretValues);
   runner.mark("read the recipe and check it", tRead);
   const skippedInstall = missing.length > 0 || problems.length > 0;
   let steps2 = [];
@@ -27182,7 +27225,7 @@ ${r.note}`}`)
         const reseedErr = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
-          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1e3);
+          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1e3, secretValues);
           if (reseed.status !== 0) {
             log(`the seed could not run a second time (exit ${String(reseed.status)}), so coverage uses the data the first seed loaded. Move what must run only once (migrations, creating a bucket) to commands.warm_up. ${tailOf(reseed.output)}`);
           }
@@ -27191,7 +27234,7 @@ ${r.note}`}`)
           found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
         } else {
           log(`trial coverage: ${m.commands.coverage}`);
-          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1e3);
+          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1e3, secretValues);
           const numbers = readCoverage(opts.workspace, report2);
           const files2 = numbers === null ? 0 : Object.keys(numbers.by_file).length;
           found.push({
@@ -27206,7 +27249,7 @@ ${r.note}`}`)
     }
     for (const check of m.static_checks ?? []) {
       log(`trial static check ${check.name}: ${check.command}`);
-      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
+      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv, secretValues));
       const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
       found.push({
         kind: "static",
@@ -27316,8 +27359,8 @@ ${r.note}`}`)
           ok: any,
           exit: null,
           seconds: Math.round((Date.now() - t0) / 1e3),
-          tail: tailOf(`${started.map((x) => x.output()).join("\n")}
-${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`),
+          tail: tailOf(redactValues(`${started.map((x) => x.output()).join("\n")}
+${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`, secretValues)),
           ...failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}
         });
       }
@@ -27377,8 +27420,8 @@ ${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.det
         ok: answered,
         exit: child.exitCode,
         seconds: Math.round((Date.now() - t0) / 1e3),
-        tail: tailOf(`${output2}
-${listenNote}`),
+        tail: tailOf(redactValues(`${output2}
+${listenNote}`, secretValues)),
         ...failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}
       });
       if (!answered) return;
@@ -27708,6 +27751,7 @@ async function serveOnHost(opts) {
   assertAgentCanSee("The agent's environment file", forAgent, visibleHere);
   writeFileSync9(join23(opts.workspace, AGENT_ENV), toEnvFile(forAgent), { mode: 384 });
   excludeFromGit(opts.workspace, AGENT_ENV);
+  const secretValues = secretValuesOf(m, opts.env);
   const logDir = join23(process.env["RUNNER_TEMP"] ?? tmpdir5(), "bsf-app");
   mkdirSync7(logDir, { recursive: true });
   let url2 = null;
@@ -27725,7 +27769,7 @@ async function serveOnHost(opts) {
     const run5 = server.command;
     const build2 = m.commands.build;
     opts.log(`running the app on the runner, rebuilt and restarted on every change: ${command}`);
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? []);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? [], secretValues);
     let firstOnly = null;
     let restoredBuild = false;
     let firstBuildFailed = false;
@@ -27762,7 +27806,7 @@ ${built.tail}`);
       const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
       failure = supervisorExit === 3 ? "the app restarted itself in a loop (see the log tail)" : `the app did not answer at ${server.address}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
-      logTail = tailOfFile(join23(logDir, "app.log"), 200);
+      logTail = redactValues(tailOfFile(join23(logDir, "app.log"), 200), secretValues);
       try {
         mkdirSync7(dirname4(opts.infoFile), { recursive: true });
         writeFileSync9(join23(dirname4(opts.infoFile), "app.log"), logTail);
@@ -27862,11 +27906,11 @@ function appLogFor(path5, sandboxEnv2, lines) {
   }
   return redactValues(text2, [...Object.values(parseDotenv(sandboxEnv2)), ...started]);
 }
-function redactValues(text2, secrets) {
-  let out = text2;
-  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
-  for (const v of values) out = out.split(v).join("[redacted]");
-  return out;
+function secretValuesOf(m, env, secretBlob) {
+  return [
+    ...Object.values(secretBlob === void 0 ? {} : parseDotenv(secretBlob)),
+    ...m.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => env[v.name]).filter((v) => v !== void 0)
+  ];
 }
 function startedSecretValues(logDir) {
   try {
@@ -27919,6 +27963,8 @@ var init_sandbox = __esm({
     init_step_runner();
     init_how_to_use();
     init_transient();
+    init_redact();
+    init_redact();
     init_step_runner();
     init_ways();
     MANIFEST_PATH = ".factory/sandbox/manifest.json";
@@ -29174,6 +29220,35 @@ function openingFromTranscript(file) {
   const turns = userTurnsFromTranscript(file, 256 * 1024);
   return (turns[0] ?? "").slice(0, 160).trim();
 }
+function lastAgentTurn(file) {
+  try {
+    if (statSync6(file).size > LAST_TURN_FILE_CAP) return null;
+  } catch {
+    return null;
+  }
+  let raw;
+  try {
+    raw = readFileSync20(file, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = raw.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (line === "") continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const rec = asRecord(parsed);
+    if (rec === null || roleOf(rec) !== "assistant" || isAllToolResults(rec)) continue;
+    const text2 = pullText(rec);
+    if (text2 !== null && text2.trim() !== "") return text2.trim().slice(0, 2e3);
+  }
+  return null;
+}
 function userTurnsFromTranscript(file, maxBytes, adapter = defaultAdapter) {
   return turnsFromTranscript(file, adapter, maxBytes).filter(isMinable).map((t) => t.text);
 }
@@ -29383,7 +29458,7 @@ function run3(command, args) {
     });
   });
 }
-var MEMEX_VERSION, MEMEX_ASSETS;
+var MEMEX_VERSION, MEMEX_ASSETS, LAST_TURN_FILE_CAP;
 var init_mine_stores = __esm({
   "src/commands/mine-stores.ts"() {
     "use strict";
@@ -29415,10 +29490,21 @@ var init_mine_stores = __esm({
         sha256: "ee917b059e7a6779ad92026126defb0c6bfccbf2e41f3cddd6325b8438bc82b7"
       }
     ];
+    LAST_TURN_FILE_CAP = 20 * 1024 * 1024;
   }
 });
 
 // src/commands/corrections.ts
+var corrections_exports = {};
+__export(corrections_exports, {
+  classifyCorrection: () => classifyCorrection,
+  isApprovalOnly: () => isApprovalOnly,
+  noInstructionReason: () => noInstructionReason,
+  recordOf: () => recordOf,
+  summaryLine: () => summaryLine,
+  workItemBody: () => workItemBody,
+  workItemTitle: () => workItemTitle
+});
 function noInstructionReason(text2) {
   const t = text2.trim();
   if (t === "") return "empty";
@@ -29571,8 +29657,6 @@ function captureLocal(input, who, now) {
     send: true,
     why: verdict.why,
     record,
-    title: workItemTitle(record),
-    body: workItemBody(record, {}),
     key: createHash5("sha256").update(record.text).digest("hex").slice(0, 16)
   };
 }
@@ -29646,15 +29730,18 @@ function markSent(key, path5 = seenPath(), about) {
 }
 function renderSent(sent) {
   if (sent.length === 0) {
-    return "Nothing has been sent from this machine.\n\nThe hook turns a correction you type at an agent into hardening work in a repository. Turn it off with: bsf local-hook --uninstall";
+    return "Nothing has been recorded from this machine yet.\n\nThe hook watches what you type at an agent and records a correction for the next scheduled hardening review. Turn it off with: bsf local-hook --uninstall";
   }
-  const lines = [`${sent.length} correction(s) sent from this machine, oldest first:`, ""];
+  const lines = [`${sent.length} correction(s) recorded from this machine, oldest first:`, ""];
   for (const r of sent) {
     const when = r.at === "" ? "(before this was recorded)" : r.at;
     const what = r.title === "" ? "(not recorded)" : r.title;
     lines.push(`${when}  ${r.repo === "" ? "" : `${r.repo}  `}${what}`);
   }
-  lines.push("", "Each one became a work item in that repository. Turn the hook off with: bsf local-hook --uninstall");
+  lines.push(
+    "",
+    "Each one waits for the next scheduled hardening review, which reads everything captured since the last one in batch. Turn the hook off with: bsf local-hook --uninstall"
+  );
   return lines.join("\n");
 }
 function withHook(existing, command) {
@@ -29746,6 +29833,7 @@ function redact(text2) {
   for (const s of SECRETS) {
     out = typeof s.as === "string" ? out.replace(s.re, s.as) : out.replace(s.re, s.as);
   }
+  out = out.replace(PROFANITY, (m) => `[${m[0]}${"*".repeat(Math.max(1, m.length - 1))}]`);
   return out;
 }
 async function defaultRunMemex(args) {
@@ -29941,7 +30029,7 @@ function proposalsFrom(clusters) {
     };
   });
 }
-var exec3, SIGNALS, CORRECTION_THRESHOLD, FACTORY_SIGNALS, SECRETS, NOISE, KIND_FOR_FIX, MAX_PLACES;
+var exec3, SIGNALS, CORRECTION_THRESHOLD, FACTORY_SIGNALS, SECRETS, PROFANITY_WORDS, PROFANITY, NOISE, KIND_FOR_FIX, MAX_PLACES;
 var init_mine = __esm({
   "src/commands/mine.ts"() {
     "use strict";
@@ -29998,6 +30086,33 @@ var init_mine = __esm({
         as: (m) => `${m.split(/[:=]/)[0].trimEnd()}: [redacted]`
       }
     ];
+    PROFANITY_WORDS = [
+      "fuck(?:ing|ed|er|s)?",
+      "shit(?:ting|ted|ty|s)?",
+      "bullshit",
+      "bitch(?:ing|y|es)?",
+      "bastard(?:s)?",
+      "asshole(?:s)?",
+      "ass(?:hole)?",
+      "dick(?:head|s)?",
+      "cunt(?:s)?",
+      "piss(?:ing|ed)?",
+      "crap(?:py)?",
+      "goddamn(?:ed|it)?",
+      "jackass(?:es)?",
+      "douche(?:bag|s)?",
+      "retard(?:ed|s)?",
+      "whore(?:s)?",
+      "slut(?:s|ty)?",
+      "nigger(?:s)?",
+      "nigga(?:s)?",
+      "spic(?:s)?",
+      "chink(?:s)?",
+      "kike(?:s)?",
+      "faggot(?:s)?",
+      "tranny"
+    ];
+    PROFANITY = new RegExp(`\\b(?:${PROFANITY_WORDS.join("|")})\\b`, "gi");
     NOISE = /* @__PURE__ */ new Set([
       "that",
       "this",
@@ -38864,7 +38979,7 @@ __export(schedule_hardening_exports, {
   scheduledBody: () => scheduledBody
 });
 import { createHash as createHash12 } from "node:crypto";
-function capturedSince(runs, since2) {
+function capturedSince(runs, hookSaid, since2) {
   const out = [];
   for (const r of runs) {
     for (const c of r.human_corrections ?? []) {
@@ -38872,13 +38987,22 @@ function capturedSince(runs, since2) {
       out.push({ run: r.id, at: c.at, by: c.by, kind: c.kind, text: c.text, ...c.url === void 0 ? {} : { url: c.url } });
     }
   }
+  for (const h of hookSaid) {
+    if (since2 !== null && Date.parse(h.at) <= Date.parse(since2)) continue;
+    const text2 = h.priorTurn === void 0 ? h.text : `${h.text}
+
+(said right after the agent's own last turn: ${h.priorTurn})`;
+    out.push({ at: h.at, by: h.who, kind: `${h.agent} local session`, text: text2 });
+  }
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 function scheduledBody(c) {
   return [
     `${c.length} statement${c.length === 1 ? "" : "s"} from people since the last hardening review. Decide in batch what is a correction, a practice, a repeated complaint or noise; repetition across statements is the evidence. Say what each led to.`,
     "",
-    ...c.map((x) => `- ${x.at.slice(0, 10)} ${x.kind.replace(/_/g, " ")} (run ${x.run})${x.url === void 0 ? "" : ` ${x.url}`}: ${redact(x.text).replace(/\s+/g, " ")}`)
+    ...c.map(
+      (x) => `- ${x.at.slice(0, 10)} ${x.kind.replace(/_/g, " ")}${x.run === void 0 ? "" : ` (run ${x.run})`}${x.url === void 0 ? "" : ` ${x.url}`}: ${redact(x.text).replace(/\s+/g, " ")}`
+    )
   ].join("\n");
 }
 async function scheduleHardening(o) {
@@ -38889,7 +39013,8 @@ async function scheduleHardening(o) {
   if (o.force !== true && state !== null && Date.parse(o.now) - Date.parse(state.last_filed_at) < SCHEDULE_EVERY_MS) {
     return { filed: null, why: "hardening ran less than a day ago" };
   }
-  const fresh = capturedSince(o.runs, state?.through ?? null);
+  const hookSaid = await readHookSaid(store);
+  const fresh = capturedSince(o.runs, hookSaid, state?.through ?? null);
   if (fresh.length === 0) return { filed: null, why: "nothing new was captured" };
   const id = workItemId(Date.parse(o.now) || Date.now());
   const ledger = await store.ledger(o.now);
@@ -38909,7 +39034,7 @@ ${fresh.map((c) => `${c.at}|${c.by}|${c.text}`).join("\n")}`).digest("hex")}`;
     fingerprint: fp,
     status: "queued",
     runs: [],
-    found_in: [...new Set(fresh.map((c) => c.run))],
+    found_in: [...new Set(fresh.flatMap((c) => c.run === void 0 ? [] : [c.run]))],
     pr: null,
     parent: null,
     related: [],
@@ -85161,7 +85286,15 @@ function messageFrom(agent, stdin) {
   const cwd = str6(raw["cwd"]);
   const dirs = agent === "cursor" ? roots : cwd === null ? [] : [cwd];
   const session = str6(raw["session_id"]) ?? str6(raw["conversation_id"]);
-  return { input: { prompt: text2, ...session !== null ? { session_id: session } : {} }, dirs };
+  const transcript = agent === "claude-code" ? str6(raw["transcript_path"]) : null;
+  return {
+    input: {
+      prompt: text2,
+      ...session !== null ? { session_id: session } : {},
+      ...transcript !== null ? { transcript_path: transcript } : {}
+    },
+    dirs
+  };
 }
 function runHook(a) {
   const platform = a.platform ?? process.platform;
@@ -85182,7 +85315,10 @@ function runHook(a) {
     folder: msg.dirs[0] ?? "",
     text: msg.input.prompt ?? ""
   };
-  return { stdout, said: said3, capture: captureLocal(msg.input, a.who, a.now) };
+  const capture3 = captureLocal(msg.input, a.who, a.now);
+  const read = capture3.send && msg.input.transcript_path !== void 0 ? lastAgentTurn(msg.input.transcript_path) : null;
+  const priorTurn = read === null ? void 0 : redact(read);
+  return { stdout, said: said3, capture: capture3, ...priorTurn === void 0 ? {} : { priorTurn } };
 }
 function launcherPath(repoPath, platform) {
   const path5 = platform === "win32" ? win322 : posix2;
@@ -85518,6 +85654,8 @@ var init_local_hook_agents = __esm({
     "use strict";
     import_yaml12 = __toESM(require_dist(), 1);
     init_local_hook();
+    init_mine_stores();
+    init_mine();
     HOOK_AGENTS = ["claude-code", "cursor", "pi", "kilo-code", "hermes-agent", "codex", "gemini-cli"];
     AGENT_LABEL = {
       "claude-code": "Claude Code",
@@ -85830,12 +85968,18 @@ var init_sandbox_run = __esm({
 var sandbox_settings_exports = {};
 __export(sandbox_settings_exports, {
   CONTROL_PORT: () => CONTROL_PORT,
+  EDITS_FILE: () => EDITS_FILE,
   appLogHandler: () => appLogHandler,
   askAppLog: () => askAppLog,
   askControl: () => askControl,
+  askEdit: () => askEdit,
+  checkEdit: () => checkEdit,
   checkSettings: () => checkSettings,
   controlHandler: () => controlHandler,
   controlUrl: () => controlUrl,
+  editHandler: () => editHandler,
+  readEdits: () => readEdits,
+  recordEdit: () => recordEdit,
   restartApp: () => restartApp,
   runHandler: () => runHandler,
   serveControl: () => serveControl,
@@ -85847,14 +85991,23 @@ import { request as request2 } from "node:http";
 import { tmpdir as tmpdir13 } from "node:os";
 import { join as join86 } from "node:path";
 import { createServer as createServer2 } from "node:http";
-function checkSettings(m, pairs, secretBlob) {
-  const problems = [];
-  const settings = {};
+function secretNamesOf(m, secretBlob) {
   const secretNames = new Set(Object.keys(secretBlob === void 0 ? {} : parseDotenv(secretBlob)));
   for (const v of m.env) {
     if (v.secret !== void 0 || v.kind === "test_mode") secretNames.add(v.name);
     if (v.secret !== void 0) secretNames.add(v.secret);
   }
+  return secretNames;
+}
+function nameProblem(key) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "a name may only use letters, digits and underscores, and cannot start with a digit";
+  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
+  return null;
+}
+function checkSettings(m, pairs, secretBlob) {
+  const problems = [];
+  const settings = {};
+  const secretNames = secretNamesOf(m, secretBlob);
   if (pairs.length > MAX_SETTINGS) problems.push(`at most ${MAX_SETTINGS} settings at a time; ${pairs.length} were given`);
   for (const pair2 of pairs.slice(0, MAX_SETTINGS)) {
     if (typeof pair2 !== "string") {
@@ -85864,17 +86017,60 @@ function checkSettings(m, pairs, secretBlob) {
     const at = pair2.indexOf("=");
     const key = at < 0 ? pair2 : pair2.slice(0, at);
     const value = at < 0 ? "" : pair2.slice(at + 1);
-    if (at < 0 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-      problems.push(at < 0 ? "a setting must be written KEY=VALUE" : "a setting's name may only use letters, digits and underscores, and cannot start with a digit");
+    if (at < 0) {
+      problems.push("a setting must be written KEY=VALUE");
       continue;
     }
+    const bad = nameProblem(key);
     if (secretNames.has(key)) problems.push(`${key} is a secret of this sandbox; secrets come only from the sandbox's own secret, never from a request`);
-    else if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) problems.push(`${key} belongs to the factory or the runner and cannot be set`);
+    else if (bad !== null) problems.push(bad);
     else if (value.length > MAX_VALUE || /[\0\r\n]/.test(value)) problems.push(`the value for ${key} is too long or has a line break`);
     else if (key in settings) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
+}
+function checkEdit(m, req, secretBlob) {
+  const problems = [];
+  const r = typeof req === "object" && req !== null ? req : {};
+  const label = r["label"];
+  if (label !== "for_this_check" && label !== "sandbox_is_wrong") problems.push('label must be "for_this_check" or "sandbox_is_wrong"');
+  const why2 = r["why"];
+  if (typeof why2 !== "string" || why2.trim() === "") problems.push("why is required: one line saying what needed this");
+  else if (why2.length > MAX_WHY) problems.push(`why is longer than ${MAX_WHY} characters; say it in one line`);
+  const set = Array.isArray(r["set"]) ? r["set"] : [];
+  const secretAs = Array.isArray(r["secret_as"]) ? r["secret_as"] : [];
+  if (set.length + secretAs.length === 0) problems.push("an edit must set or secret_as at least one name");
+  if (set.length + secretAs.length > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${set.length + secretAs.length} were given`);
+  const checkedSet = checkSettings(m, set, secretBlob);
+  if (!checkedSet.ok) problems.push(...checkedSet.problems);
+  const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
+  const secretNames = secretNamesOf(m, secretBlob);
+  const resolved = checkedSet.ok ? { ...checkedSet.settings } : {};
+  const names2 = checkedSet.ok ? Object.keys(checkedSet.settings) : [];
+  for (const raw of secretAs.slice(0, MAX_EDITS)) {
+    if (typeof raw !== "string") {
+      problems.push("secret_as must be written NAME=SECRET_NAME");
+      continue;
+    }
+    const at = raw.indexOf("=");
+    if (at < 0) {
+      problems.push("secret_as must be written NAME=SECRET_NAME");
+      continue;
+    }
+    const name = raw.slice(0, at);
+    const secretName = raw.slice(at + 1);
+    const bad = nameProblem(name);
+    if (bad !== null) problems.push(bad);
+    else if (name in resolved) problems.push(`${name} is given twice`);
+    else if (!(secretName in secrets)) {
+      problems.push(secretNames.has(secretName) ? `${secretName} is a variable's name, not a secret's; name the secret itself` : `there is no secret named ${secretName} in this sandbox's secret`);
+    } else {
+      resolved[name] = secrets[secretName];
+      names2.push(name);
+    }
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2 };
 }
 async function restartApp(opts) {
   const m = opts.manifest;
@@ -85936,6 +86132,50 @@ function controlHandler(ctx) {
     }
   };
 }
+function recordEdit(logDir, edit) {
+  const file = join86(logDir, EDITS_FILE);
+  let list2 = [];
+  try {
+    const parsed = JSON.parse(readFileSync80(file, "utf8"));
+    if (Array.isArray(parsed)) list2 = parsed;
+  } catch {
+  }
+  list2.push(edit);
+  mkdirSync48(logDir, { recursive: true });
+  writeFileSync48(file, JSON.stringify(list2));
+}
+function readEdits(logDir) {
+  try {
+    const parsed = JSON.parse(readFileSync80(join86(logDir, EDITS_FILE), "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function editHandler(ctx) {
+  let busy = false;
+  return async (body) => {
+    const checked = checkEdit(ctx.manifest, body, ctx.secretBlob);
+    if (!checked.ok) return { status: 400, body: { ok: false, message: `not edited: ${checked.problems.join("; ")}`, names: [] } };
+    if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
+    busy = true;
+    try {
+      const report = await (ctx.restart ?? restartApp)({
+        manifest: ctx.manifest,
+        workspace: ctx.workspace,
+        env: ctx.env,
+        settings: checked.settings,
+        infoFile: ctx.infoFile,
+        ...ctx.secretBlob === void 0 ? {} : { secretBlob: ctx.secretBlob }
+      });
+      const r = body;
+      if (report.ok) recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: r.why, names: checked.names });
+      return { status: report.ok ? 200 : 502, body: report };
+    } finally {
+      busy = false;
+    }
+  };
+}
 function runHandler(ctx) {
   let busy = false;
   return async (body) => {
@@ -85980,7 +86220,7 @@ function askAppLog(url2, lines, timeoutMs = 3e4) {
     req.end(payload);
   });
 }
-function serveControl(port, handle, run5, appLog) {
+function serveControl(port, handle, run5, appLog, edit) {
   const server = createServer2((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -85988,7 +86228,10 @@ function serveControl(port, handle, run5, appLog) {
     };
     const isRun = req.url === "/run" && run5 !== void 0;
     const isLog = req.url === "/app-log" && appLog !== void 0;
-    if (req.method !== "POST" || req.url !== "/restart" && !isRun && !isLog) return send(404, { ok: false, message: "only POST /restart, POST /run and POST /app-log are served", names: [] });
+    const isEdit = req.url === "/edit" && edit !== void 0;
+    if (req.method !== "POST" || req.url !== "/restart" && !isRun && !isLog && !isEdit) {
+      return send(404, { ok: false, message: "only POST /restart, POST /edit, POST /run and POST /app-log are served", names: [] });
+    }
     const chunks = [];
     let size2 = 0;
     req.on("data", (c) => {
@@ -86011,6 +86254,10 @@ function serveControl(port, handle, run5, appLog) {
       }
       if (isRun) {
         run5(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));
+        return;
+      }
+      if (isEdit) {
+        edit(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the edit failed on the runner", names: [] }));
         return;
       }
       handle(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the restart failed on the runner", names: [] }));
@@ -86055,7 +86302,31 @@ function askControl(url2, set, timeoutMs = 6e5) {
     req.end(payload);
   });
 }
-var CONTROL_PORT, MAX_SETTINGS, MAX_VALUE, FORBIDDEN_PREFIXES, FORBIDDEN_NAMES, controlUrl;
+function askEdit(url2, edit, timeoutMs = 6e5) {
+  return new Promise((resolve15) => {
+    const failed = (why2) => resolve15({ ok: false, message: why2, names: [] });
+    const payload = JSON.stringify(edit);
+    const req = request2(`${url2}/edit`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          resolve15({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
+        } catch {
+          failed("the runner's answer could not be read");
+        }
+      });
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      failed("the runner did not answer in time");
+    });
+    req.on("error", () => failed("the app's controller on the runner could not be reached. This role may not be given one, or the app was not started with --serve."));
+    req.end(payload);
+  });
+}
+var CONTROL_PORT, MAX_SETTINGS, MAX_VALUE, FORBIDDEN_PREFIXES, FORBIDDEN_NAMES, MAX_EDITS, MAX_WHY, EDITS_FILE, controlUrl;
 var init_sandbox_settings = __esm({
   "src/commands/sandbox-settings.ts"() {
     "use strict";
@@ -86087,6 +86358,9 @@ var init_sandbox_settings = __esm({
       "JAVA_TOOL_OPTIONS",
       "NODE_EXTRA_CA_CERTS"
     ]);
+    MAX_EDITS = MAX_SETTINGS;
+    MAX_WHY = 300;
+    EDITS_FILE = "edits.json";
     controlUrl = (infoFile = "/tmp/gh-aw/agent/bsf/app.json") => {
       const given = process.env["BSF_CONTROL_URL"];
       if (given !== void 0 && given !== "") return given;
@@ -94080,17 +94354,38 @@ async function sandboxCommandCli(second, args, third, fourth) {
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync2 } = await import("node:fs");
     const env = JSON.parse(readSync2(0, "utf8"));
-    const { appLogHandler: appLogHandler2, controlHandler: controlHandler2, runHandler: runHandler2, serveControl: serveControl2, CONTROL_PORT: CONTROL_PORT2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
+    const { appLogHandler: appLogHandler2, controlHandler: controlHandler2, editHandler: editHandler2, runHandler: runHandler2, serveControl: serveControl2, CONTROL_PORT: CONTROL_PORT2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const blob = process.env["FACTORY_SANDBOX_ENV"];
+    const { tmpdir: controlTmpdir } = await import("node:os");
+    const logDir = join89(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     serveControl2(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT2,
       controlHandler2({ manifest: loaded.manifest, workspace, env, infoFile, ...blob === void 0 ? {} : { secretBlob: blob } }),
       runHandler2({ manifest: loaded.manifest, workspace, env, ...blob === void 0 ? {} : { secretBlob: blob } }),
-      appLogHandler2(blob === void 0 ? {} : { secretBlob: blob })
+      appLogHandler2(blob === void 0 ? {} : { secretBlob: blob }),
+      editHandler2({ manifest: loaded.manifest, workspace, env, infoFile, logDir, ...blob === void 0 ? {} : { secretBlob: blob } })
     );
     return await new Promise(() => void 0);
+  }
+  if (second === "edit") {
+    const set = [];
+    const secretAs = [];
+    const argv = process.argv;
+    for (let i = 0; i < argv.length - 1; i += 1) {
+      if (argv[i] === "--set") set.push(argv[i + 1]);
+      if (argv[i] === "--secret-as") secretAs.push(argv[i + 1]);
+    }
+    const label = args["label"];
+    const why2 = args["why"];
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...');
+    if (typeof why2 !== "string" || why2.trim() === "") die("--why is required: one line saying what needed this");
+    const { askEdit: askEdit2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
+    const report = await askEdit2(controlUrl2(), { label, why: why2, set, secret_as: secretAs });
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}
+`);
+    return report.ok ? 0 : 1;
   }
   if (second === "run") {
     const wanted = third;
@@ -94529,7 +94824,7 @@ async function localHookCommand(args) {
     for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}
 `);
     process.stdout.write(
-      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, redacted and cut short. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was sent with: bsf local-hook --sent. Remove the hook any time with: bsf local-hook --uninstall
+      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is recorded on ${repo}, redacted and cut short, for the next scheduled hardening review to read in batch with everything else said since the last one. Nothing starts a run by itself. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was recorded with: bsf local-hook --sent. Remove the hook any time with: bsf local-hook --uninstall
 `
     );
     return 0;
@@ -94556,14 +94851,21 @@ async function localHookCommand(args) {
   if (args["deliver"] === true) {
     try {
       const d = JSON.parse(await readStdin());
-      if (typeof d.repo !== "string" || typeof d.key !== "string" || typeof d.title !== "string" || typeof d.body !== "string") return 0;
+      if (typeof d.repo !== "string" || typeof d.key !== "string" || typeof d.agent !== "string" || d.record === void 0 || typeof d.record.at !== "string" || typeof d.record.by !== "string" || typeof d.record.text !== "string") {
+        return 0;
+      }
       if (lh.alreadySent(d.key)) return 0;
-      await new GitHub({ repo: d.repo }).dispatchWorkflow("factory-intake.yml", void 0, {
-        kind: "correction",
-        title: d.title,
-        body: d.body
+      const { FactoryStore: FactoryStore4, recordHookSaid: recordHookSaid2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const { summaryLine: summaryLine2 } = await Promise.resolve().then(() => (init_corrections(), corrections_exports));
+      await recordHookSaid2(new FactoryStore4(new GitHub({ repo: d.repo })), {
+        at: d.record.at,
+        agent: d.agent,
+        who: d.record.by,
+        text: d.record.text,
+        ...d.priorTurn === void 0 ? {} : { priorTurn: d.priorTurn }
       });
-      lh.markSent(d.key, void 0, { at: nowIso(), title: d.title, repo: d.repo });
+      const title = summaryLine2({ at: d.record.at, by: d.record.by, kind: "local_session", text: d.record.text });
+      lh.markSent(d.key, void 0, { at: nowIso(), title, repo: d.repo });
     } catch {
     }
     return 0;
@@ -94583,9 +94885,12 @@ async function localHookCommand(args) {
     });
     if (run5.said !== void 0) lh.recordSaid(lh.saidPath(repo), run5.said);
     const c = run5.capture;
-    if (!c.send || c.key === void 0 || c.title === void 0 || c.body === void 0) return 0;
+    if (!c.send || c.key === void 0 || c.record === void 0) return 0;
     if (lh.alreadySent(c.key)) return 0;
-    agents.deliverInBackground({ node: process.execPath, script: process.argv[1] ?? "" }, { repo, key: c.key, title: c.title, body: c.body });
+    agents.deliverInBackground(
+      { node: process.execPath, script: process.argv[1] ?? "" },
+      { repo, key: c.key, record: c.record, agent, ...run5.priorTurn === void 0 ? {} : { priorTurn: run5.priorTurn } }
+    );
   } catch {
   }
   return 0;

@@ -112,6 +112,7 @@ limits:
   amendment_ended_minutes: 30     # a repair none is running or open for has ended
   mining_correction_threshold: 0.4  # how clearly a message must be a correction
   mining_strong_confidence: 0.7   # at this, a correction skips the model's check
+  hardening_review_hours: 48      # how often hardening reviews what has been captured
 
 budget:
   # The most the factory spends on models in a month. Every agent step is given

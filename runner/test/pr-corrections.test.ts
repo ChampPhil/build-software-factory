@@ -198,11 +198,11 @@ describe("recording a correction on the run it corrects", () => {
 describe("corrections said to an agent on someone's machine", () => {
   const msg = (prompt: string) => parseHookInput(JSON.stringify({ session_id: "s1", prompt, hook_event_name: "UserPromptSubmit" }));
 
-  it("sends a correction, redacted, with a stable key", () => {
+  it("records a correction, redacted, with a stable key", () => {
     const a = captureLocal(msg("no, don't mock the database, use the real one. key sk-ant-api03-abcdefghijklmnopqrstuvwxyz"), "philip", "2026-11-22T10:00:00Z");
     expect(a.send).toBe(true);
-    expect(a.body).not.toContain("sk-ant");
-    expect(a.title).toContain("Correction:");
+    expect(a.record?.text).not.toContain("sk-ant");
+    expect(a.record?.by).toBe("philip");
     expect(captureLocal(msg("no, don't mock the database, use the real one. key sk-ant-api03-abcdefghijklmnopqrstuvwxyz"), "philip", "later").key).toBe(a.key);
   });
 
@@ -297,9 +297,9 @@ describe("what left this machine", async () => {
     expect(text).toMatch(/2 correction\(s\)/);
   });
 
-  it("says plainly when nothing has been sent, and how to turn the hook off", () => {
+  it("says plainly when nothing has been recorded, and how to turn the hook off", () => {
     const text = renderSent([]);
-    expect(text).toMatch(/Nothing has been sent/i);
+    expect(text).toMatch(/Nothing has been recorded/i);
     expect(text).toContain("bsf local-hook --uninstall");
   });
 

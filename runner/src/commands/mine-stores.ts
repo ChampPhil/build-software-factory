@@ -4,8 +4,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  asRecord,
   defaultAdapter,
+  isAllToolResults,
   pullText,
+  roleOf,
   unwrapUserQuery,
   type HarnessAdapter,
   type Turn,
@@ -220,6 +223,50 @@ export function locateSessions(repoPath: string, roots?: HistoryRoots): HistoryL
 export function openingFromTranscript(file: string): string {
   const turns = userTurnsFromTranscript(file, 256 * 1024);
   return (turns[0] ?? "").slice(0, 160).trim();
+}
+
+/** Stop reading a transcript this large; a session that big is read for nothing this small. */
+const LAST_TURN_FILE_CAP = 20 * 1024 * 1024;
+
+/**
+ * The last thing the agent itself said in a transcript, read from the end
+ * backwards, so the correction hook can save what the person was reacting to.
+ *
+ * Looks for a record either harness marks as the assistant's own role,
+ * whichever shape it writes it in ({@link roleOf}), skipping a tool-result
+ * turn and an empty one. Null when the file cannot be read, is too large, or
+ * has no such record.
+ *
+ * `file`: a session jsonl path.
+ */
+export function lastAgentTurn(file: string): string | null {
+  try {
+    if (statSync(file).size > LAST_TURN_FILE_CAP) return null;
+  } catch {
+    return null;
+  }
+  let raw: string;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = raw.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim();
+    if (line === "") continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const rec = asRecord(parsed);
+    if (rec === null || roleOf(rec) !== "assistant" || isAllToolResults(rec)) continue;
+    const text = pullText(rec);
+    if (text !== null && text.trim() !== "") return text.trim().slice(0, 2000);
+  }
+  return null;
 }
 
 /**

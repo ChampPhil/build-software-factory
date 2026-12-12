@@ -310,6 +310,12 @@
           "minimum": 0,
           "default": 0.7,
           "description": "A message this clearly a correction skips the model's check and is kept at once. Default 0.7."
+        },
+        "hardening_review_hours": {
+          "type": "number",
+          "minimum": 1,
+          "default": 48,
+          "description": "How often hardening reviews everything captured since last time, across the whole repository: hook messages, PR comments and pushes onto factory branches. Default 48."
         }
       }
     },

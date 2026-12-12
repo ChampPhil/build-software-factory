@@ -4,6 +4,9 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, posix, resolve, win32 } from "node:path";
 import { isMap, isSeq, parseDocument } from "yaml";
 import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture, type SaidLine } from "./local-hook.js";
+import { lastAgentTurn } from "./mine-stores.js";
+import { redact } from "./mine.js";
+import type { CorrectionRecord } from "./corrections.js";
 
 /**
  * The correction hook, for every coding agent whose past sessions the factory
@@ -273,7 +276,16 @@ export function messageFrom(agent: HookAgent, stdin: string): Message | null {
   const cwd = str(raw["cwd"]);
   const dirs = agent === "cursor" ? roots : cwd === null ? [] : [cwd];
   const session = str(raw["session_id"]) ?? str(raw["conversation_id"]);
-  return { input: { prompt: text, ...(session !== null ? { session_id: session } : {}) }, dirs };
+  // Only Claude Code's own hook gives this, straight from its own payload.
+  const transcript = agent === "claude-code" ? str(raw["transcript_path"]) : null;
+  return {
+    input: {
+      prompt: text,
+      ...(session !== null ? { session_id: session } : {}),
+      ...(transcript !== null ? { transcript_path: transcript } : {}),
+    },
+    dirs,
+  };
 }
 
 /** What the engine decided about one message: what to print and what, if anything, to send. */
@@ -285,12 +297,20 @@ export interface HookRun {
   readonly stdout: string;
   /** The message exactly as typed, for the private file on this computer. Absent when the hook is not turned on for this folder. */
   readonly said?: SaidLine;
-  /** The work item to send, or null when this message is not to be sent. */
+  /** What, if anything, this message durably records for the next scheduled hardening review. */
   readonly capture: LocalCapture;
+  /**
+   * The agent's own last turn before this message, read from the session's
+   * transcript, redacted, for context. Only Claude Code's hook gives a
+   * transcript to read. Absent when there is none to read or nothing to send.
+   */
+  readonly priorTurn?: string;
 }
 
 /**
- * Decide what one message from an agent sends. Pure: it reads and writes nothing.
+ * Decide what one message from an agent records. Reads at most the session's
+ * own transcript file, for the prior-turn context Claude Code can give; writes
+ * nothing.
  *
  * - `agent`: which agent the message came from.
  * - `stdin`: the raw input the agent gave the hook.
@@ -298,7 +318,7 @@ export interface HookRun {
  *   agents that keep hooks per person; Claude Code's own hook is already in the
  *   checkout.
  * - `consents`: the yes records on this computer.
- * - `who`: the person's name for the work item.
+ * - `who`: the person's name for the record.
  * - `now`: the time, as ISO text.
  * - `platform`: for comparing folder names.
  */
@@ -330,7 +350,10 @@ export function runHook(a: {
     folder: msg.dirs[0] ?? "",
     text: msg.input.prompt ?? "",
   };
-  return { stdout, said, capture: captureLocal(msg.input, a.who, a.now) };
+  const capture = captureLocal(msg.input, a.who, a.now);
+  const read = capture.send && msg.input.transcript_path !== undefined ? lastAgentTurn(msg.input.transcript_path) : null;
+  const priorTurn = read === null ? undefined : redact(read);
+  return { stdout, said, capture, ...(priorTurn === undefined ? {} : { priorTurn }) };
 }
 
 /* --------------------------------------------------------------- the commands */
@@ -935,15 +958,22 @@ export function installedAgents(env: HookEnv, repoPath: string): readonly HookAg
  *
  * The agent waits for its hook to finish, so telling the factory (a network
  * call) must not happen inside it. This starts `bsf local-hook --deliver` with
- * the finished work item on its stdin, detached and silent.
+ * what to record on its stdin, detached and silent.
  *
  * - `runner`: how to start this same runner again: the node binary and the
  *   script it is running.
- * - `delivery`: the work item to send and the repository to send it to.
+ * - `delivery`: what was said, which agent it was said to, the agent's prior
+ *   turn when there was one to read, and the repository to record it on.
  */
 export function deliverInBackground(
   runner: { readonly node: string; readonly script: string },
-  delivery: { readonly repo: string; readonly key: string; readonly title: string; readonly body: string },
+  delivery: {
+    readonly repo: string;
+    readonly key: string;
+    readonly record: CorrectionRecord;
+    readonly agent: string;
+    readonly priorTurn?: string;
+  },
 ): void {
   const child = spawn(runner.node, [runner.script, "local-hook", "--deliver", "--repo", delivery.repo], {
     stdio: ["pipe", "ignore", "ignore"],
