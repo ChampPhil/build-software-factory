@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { reportState, sweepReports, recordReport, markLanded, releaseReports, MAX_ATTEMPTS } from "../src/commands/sandbox-reports.js";
+import { reportState, reportsFromStep, sweepReports, recordReport, markLanded, releaseReports, MAX_ATTEMPTS } from "../src/commands/sandbox-reports.js";
 import type { Ledger } from "../src/lib/store.js";
+import type { RecordedEdit } from "../src/commands/sandbox-settings.js";
 
 const files = new Map<string, string>();
 const store = {
@@ -59,6 +60,41 @@ describe("when a sandbox report goes to an amendment", () => {
 
   it("is ready at once when it came from no work item", () => {
     expect(reportState({ ...report, reported_at: NOW, reports: 1 }, ledger(), NOW).state).toBe("ready");
+  });
+});
+
+const edit = (over: Partial<RecordedEdit> = {}): RecordedEdit => ({
+  at: NOW, label: "sandbox_is_wrong", why: "the sandbox has no test credential for Clerk", names: ["CLERK_SECRET_KEY"], ...over,
+});
+
+describe("reportsFromStep", () => {
+  it("turns a sandbox_is_wrong edit into a report naming the names it set and why", () => {
+    expect(reportsFromStep({ proseReport: null, edits: [edit()], role: "builder" })).toEqual([
+      { role: "builder", needs: "CLERK_SECRET_KEY", paths: [], why: "the sandbox has no test credential for Clerk" },
+    ]);
+  });
+
+  it("never turns a for_this_check edit into a report: it is this run's own", () => {
+    expect(reportsFromStep({ proseReport: null, edits: [edit({ label: "for_this_check" })], role: "builder" })).toEqual([]);
+  });
+
+  it("carries a prose report through unchanged, alongside any edits", () => {
+    expect(reportsFromStep({ proseReport: report, edits: [edit()], role: "builder" })).toEqual([
+      report,
+      { role: "builder", needs: "CLERK_SECRET_KEY", paths: [], why: "the sandbox has no test credential for Clerk" },
+    ]);
+  });
+
+  it("is empty when the step wrote nothing and made no edit every run would need", () => {
+    expect(reportsFromStep({ proseReport: null, edits: [], role: "builder" })).toEqual([]);
+    expect(reportsFromStep({ proseReport: null, edits: [edit({ label: "for_this_check" })], role: "verifier" })).toEqual([]);
+  });
+
+  it("joins every name an edit set into one needs line, in one report per edit", () => {
+    expect(reportsFromStep({ proseReport: null, edits: [edit({ names: ["A", "B"] }), edit({ why: "second need", names: ["C"] })], role: "hardener" })).toEqual([
+      { role: "hardener", needs: "A, B", paths: [], why: "the sandbox has no test credential for Clerk" },
+      { role: "hardener", needs: "C", paths: [], why: "second need" },
+    ]);
   });
 });
 

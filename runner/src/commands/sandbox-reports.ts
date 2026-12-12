@@ -1,6 +1,7 @@
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, type Ledger } from "../lib/store.js";
 import { inadequacyKey, type InadequacyReport } from "./sandbox.js";
+import type { RecordedEdit } from "./sandbox-settings.js";
 import { LIMITS, limit } from "../lib/limits.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
@@ -55,6 +56,31 @@ export interface StoredReport extends InadequacyReport {
   /** When it was put to a person, after MAX_ATTEMPTS. */
   readonly escalated_at?: string;
   readonly issue?: number;
+}
+
+/**
+ * What `bsf sandbox report` should start an amendment for, from this step's
+ * own run: what it wrote in words (a role's own account of what it could not
+ * do), and what its free in-run edits recorded. A `sandbox_is_wrong` edit
+ * means every run would need the same fix, so it becomes a report the same
+ * way; `for_this_check` edits never do, because they are this run's own.
+ *
+ * proseReport: parsed from the file a role may write, or null when there is none.
+ * edits: this run's in-run sandbox edits (`readEdits`), in the order they were made.
+ * role: the running role's own name, for an edit (a prose report already names its own).
+ */
+export function reportsFromStep(opts: {
+  readonly proseReport: InadequacyReport | null;
+  readonly edits: readonly RecordedEdit[];
+  readonly role: string;
+}): readonly InadequacyReport[] {
+  const out: InadequacyReport[] = [];
+  if (opts.proseReport !== null) out.push(opts.proseReport);
+  for (const edit of opts.edits) {
+    if (edit.label !== "sandbox_is_wrong") continue;
+    out.push({ role: opts.role, needs: edit.names.join(", "), paths: [], why: edit.why });
+  }
+  return out;
 }
 
 export async function recordReport(

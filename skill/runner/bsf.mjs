@@ -20810,13 +20810,12 @@ __export(store_exports, {
   workItemPath: () => workItemPath
 });
 async function readHookSaid(store) {
-  const got = await store.data.readJson(HOOK_SAID);
-  return Array.isArray(got) ? got : [];
+  return await store.data.readJson(HOOK_SAID) ?? [];
 }
 async function recordHookSaid(store, record) {
   await store.data.updateJson(
     HOOK_SAID,
-    (current) => ({ next: [...Array.isArray(current) ? current : [], record].slice(-HOOK_SAID_CAP), result: void 0 }),
+    (current) => ({ next: [...current ?? [], record].slice(-HOOK_SAID_CAP), result: void 0 }),
     `hook: recorded a message from ${record.who}`
   );
 }
@@ -27997,9 +27996,19 @@ __export(sandbox_reports_exports, {
   recordReport: () => recordReport,
   releaseReports: () => releaseReports,
   reportState: () => reportState,
+  reportsFromStep: () => reportsFromStep,
   reportsHolding: () => reportsHolding,
   sweepReports: () => sweepReports
 });
+function reportsFromStep(opts) {
+  const out = [];
+  if (opts.proseReport !== null) out.push(opts.proseReport);
+  for (const edit of opts.edits) {
+    if (edit.label !== "sandbox_is_wrong") continue;
+    out.push({ role: opts.role, needs: edit.names.join(", "), paths: [], why: edit.why });
+  }
+  return out;
+}
 async function recordReport(store, r, workItem, now) {
   const key = inadequacyKey(r);
   const path5 = `${REPORTS}${key}.json`;
@@ -94505,28 +94514,36 @@ async function sandboxCommandCli(second, args, third, fourth) {
   if (second === "report") {
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    if (!existsSync76(from)) {
+    const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    let proseReport = null;
+    if (existsSync76(from)) {
+      let report;
+      try {
+        report = JSON.parse(readFileSync83(from, "utf8"));
+      } catch (e) {
+        die(`${from}: ${e.message}`);
+      }
+      const problems = inadequacyProblems2(report);
+      if (problems.length > 0) die(`the sandbox report was rejected:
+  - ${problems.join("\n  - ")}`);
+      proseReport = report;
+    }
+    const { readEdits: readEdits2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
+    const { reportsFromStep: reportsFromStep2, recordReport: recordReport2, sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
+    const { tmpdir: reportTmpdir } = await import("node:os");
+    const editLogDir = join89(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
+    const role = (process.env["GITHUB_WORKFLOW"] ?? "").toLowerCase().replace(/\s*\(host access\)\s*$/, "").trim() || "agent";
+    const reports = reportsFromStep2({ proseReport, edits: readEdits2(editLogDir), role });
+    if (reports.length === 0) {
       process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;
     }
-    const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
-    let report;
-    try {
-      report = JSON.parse(readFileSync83(from, "utf8"));
-    } catch (e) {
-      die(`${from}: ${e.message}`);
-    }
-    const problems = inadequacyProblems2(report);
-    if (problems.length > 0) die(`the sandbox report was rejected:
-  - ${problems.join("\n  - ")}`);
-    const r = report;
     const gh = new GitHub({ repo: requireRepo() });
     const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const { recordReport: recordReport2, sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
     const store = new FactoryStore4(gh);
     const now = nowIso();
     const workItem = typeof args["work-item"] === "string" ? args["work-item"] : void 0;
-    await recordReport2(store, r, workItem, now);
+    for (const r of reports) await recordReport2(store, r, workItem, now);
     const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
     process.stdout.write(`${sweep2.why}
 `);

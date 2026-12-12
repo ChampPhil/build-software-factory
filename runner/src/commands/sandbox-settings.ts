@@ -109,7 +109,7 @@ export type EditLabel = "for_this_check" | "sandbox_is_wrong";
  */
 export interface EditRequest {
   readonly label: EditLabel;
-  /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for `factory-sandbox`'s PR. */
+  /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for the amendment's PR. */
   readonly why: string;
   readonly set?: readonly string[];
   readonly secret_as?: readonly string[];
@@ -309,8 +309,11 @@ export function readEdits(logDir: string): readonly RecordedEdit[] {
  * `bsf sandbox edit`: a free edit to this run's own sandbox — a setting, or a
  * variable pointed at a stored secret by name. Applies at once, for this run
  * only, and is recorded in the run's edit log with its label and reason;
- * never a value. A `sandbox_is_wrong` edit is read back once the run ends,
- * and starts `factory-sandbox` to carry it into the shared recipe.
+ * never a value. A `sandbox_is_wrong` edit is read back once the run ends
+ * (`bsf sandbox report`, in the role's own post-steps), and starts an
+ * amendment the same way a role's own prose report of an inadequate sandbox
+ * does: `factory-setup` runs once more, in amend mode, to carry the fix into
+ * the shared recipe.
  */
 export function editHandler(ctx: {
   readonly manifest: SandboxManifest;
