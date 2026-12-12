@@ -1,5 +1,7 @@
 # Setup
 
+Use test credentials for the sandbox. Ask the owner to store them in the repository sandbox secret without posting the values. The factory rejects recognized live key formats.
+
 You are setting up a software factory on `${{ github.repository }}`. Your job
 is to work out what it takes to run this app for real, write it down so other
 agents can work here, and prove it.

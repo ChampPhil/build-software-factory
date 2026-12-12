@@ -43,7 +43,6 @@ const BROWSER_STEP = [
 ].join("\n");
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows");
 /** Where each role's prompt lives, one file per role; the installed copy is .github/bsf/. */
-const BSF_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/bsf");
 
 export function hostVariant(source, role) {
   const end = source.indexOf("\n---\n", 4);

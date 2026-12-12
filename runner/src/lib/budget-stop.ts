@@ -110,7 +110,7 @@ export const BUDGET_REASON = "stopped on budget";
  * higher hard-stop percentage) or a higher `limits.max_step_usd`.
  */
 export const BUDGET_REMEDY =
-  "Give the factory more money: raise `budget.monthly_usd` in `.factory/definition/factory.yaml`, or raise `limits.max_step_usd` if that is what capped this step. Product work and conflict resolution may spend past the plain budget up to `budget.product_work_hard_stop_pct` of it, since that is work a person is waiting on; raise that percentage if it is this kind of work that stopped. Then comment `/retry` — the same branch and pull request continue from where they stopped.";
+  "Review the monthly budget and the budget per request on the dashboard. If you raise the limit that stopped this step, comment `/retry` to continue on the same branch and pull request.";
 
 /** One sentence: which step stopped, what it spent, and its cap. */
 export function budgetReason(role: string, stop: BudgetStop): string {

@@ -658,7 +658,7 @@ export function demoLiveCheck(now: number): unknown {
   };
 }
 
-function checkRuns(sha = SHA): unknown {
+function checkRuns(_sha = SHA): unknown {
   return {
     total_count: 4,
     check_runs: [

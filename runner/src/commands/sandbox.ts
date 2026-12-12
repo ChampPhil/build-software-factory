@@ -272,6 +272,12 @@ export function parseDotenv(text: string): Record<string, string> {
   return out;
 }
 
+/** Reject recognizable live payment and identity key formats without returning their values. */
+export function assertTestCredentials(values: Readonly<Record<string, string>>): void {
+  const live = Object.entries(values).filter(([, value]) => /^(?:sk|pk|rk)_live_[a-z\d]/i.test(value.trim())).map(([name]) => name);
+  if (live.length > 0) throw new Error(`Use test credentials for the sandbox. These settings have a live key format: ${live.join(", ")}.`);
+}
+
 /**
  * The sandbox's whole environment: exactly the manifest's variables.
  *
@@ -285,6 +291,7 @@ export function sandboxEnv(
   secretBlob: string | undefined,
 ): { readonly env: Record<string, string>; readonly missing: readonly string[] } {
   const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
+  assertTestCredentials(secrets);
   const env: Record<string, string> = {};
   const missing: string[] = [];
   for (const v of manifest.env) {

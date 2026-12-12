@@ -26,6 +26,7 @@ export const BUDGET_PATH = "budget.json";
 
 export interface InFlight {
   readonly key: string;
+  readonly workItem?: string;
   readonly pipeline: string;
   readonly role: string;
   readonly model: string;
@@ -41,6 +42,7 @@ export interface BudgetDoc {
   /** The calendar month (UTC) `spent_usd` is for, as YYYY-MM. */
   readonly month: string;
   readonly spent_usd: Readonly<Record<string, number>>;
+  readonly item_spend_usd?: Readonly<Record<string, number>>;
   readonly inflight: readonly InFlight[];
   /** Keys settled recently, so a repeated settle charges nothing twice. */
   readonly settled: readonly string[];
@@ -59,6 +61,7 @@ export interface BudgetDoc {
 
 export interface BudgetLimits {
   readonly monthlyUsd: number;
+  readonly perItemUsd?: number;
   /**
    * Product work (and conflict resolution, the same urgent kind of work) may
    * run past the plain monthly budget, up to this percentage of it, since it
@@ -130,6 +133,7 @@ export function used(doc: BudgetDoc): number {
 
 export interface ReserveRequest {
   readonly key: string;
+  readonly workItem?: string;
   readonly pipeline: string;
   readonly role: string;
   readonly model: string;
@@ -216,7 +220,15 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   }
 
   const detection = round4(req.detectionCapCredits / 100);
-  const capped = dayLeft === undefined ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round4(dayLeft - detection));
+  let capped = dayLeft === undefined ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round4(dayLeft - detection));
+  if (req.workItem !== undefined && limits.perItemUsd !== undefined) {
+    const itemUsed = round4((doc.item_spend_usd?.[req.workItem] ?? 0) + sum(doc.inflight.filter((f) => f.workItem === req.workItem).map(inflightUsd)));
+    const itemLeft = round4(limits.perItemUsd - itemUsed - detection);
+    if (itemLeft < limit("least_step_allowance_usd")) {
+      return { ok: false, doc, reason: `this request has used ${itemUsed.toFixed(2)} of its ${limits.perItemUsd.toFixed(2)} cap, so the next step cannot start` };
+    }
+    capped = Math.min(capped ?? Number.POSITIVE_INFINITY, itemLeft);
+  }
   const allowance = allowanceFor(doc, limits, req.pipeline, detection, capped);
   const left = availableUsd(doc, limits, req.pipeline);
   if (allowance <= 0) {
@@ -225,6 +237,7 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   const hold = round4(allowance + detection);
   const entry: InFlight = {
     key: req.key,
+    ...(req.workItem === undefined ? {} : { workItem: req.workItem }),
     pipeline: req.pipeline,
     role: req.role,
     model: req.model,
@@ -298,6 +311,7 @@ export function settle(current: BudgetDoc | null, input: SettleInput, now: strin
     doc: {
       ...doc,
       spent_usd: spent,
+      ...(held?.workItem === undefined ? {} : { item_spend_usd: { ...doc.item_spend_usd, [held.workItem]: round4((doc.item_spend_usd?.[held.workItem] ?? 0) + charged) } }),
       ...(held === undefined ? {} : { recent: [...lastDay(doc, now), { role: held.role, usd: charged, at: now }] }),
       inflight: doc.inflight.filter((f) => f.key !== input.key),
       settled: [...doc.settled, input.key].slice(-SETTLED_KEEP),

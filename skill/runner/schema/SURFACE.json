@@ -1258,6 +1258,7 @@
         "properties": [
           "monthly_actions_minutes",
           "monthly_usd",
+          "per_item_usd",
           "product_work_hard_stop_pct"
         ],
         "required": [
@@ -1267,6 +1268,10 @@
       },
       "/properties/budget/properties/monthly_usd": {
         "ref": "_common.json#/$defs/usd"
+      },
+      "/properties/budget/properties/per_item_usd": {
+        "type": "number",
+        "minimum": 1
       },
       "/properties/budget/properties/monthly_actions_minutes": {
         "type": "null|number",

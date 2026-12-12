@@ -1602,6 +1602,7 @@ interface FactoryConfig {
   models?: Record<string, string>;
   budget?: {
     monthly_usd?: number;
+    per_item_usd?: number;
     monthly_actions_minutes?: number | null;
     shares?: Record<string, number>;
     product_work_hard_stop_pct?: number;
@@ -1773,6 +1774,7 @@ async function runningRuns(gh: GitHub): Promise<number> {
 function budgetLimits(cfg: FactoryConfig): BudgetLimits {
   return {
     monthlyUsd: cfg.budget?.monthly_usd ?? 0,
+    perItemUsd: cfg.budget?.per_item_usd ?? 20,
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
     ...(cfg.limits?.max_step_usd === undefined ? {} : { maxStepUsd: cfg.limits.max_step_usd }),
   };
@@ -2625,6 +2627,7 @@ const STALE_HOLD_SEC = 4 * 3600;
 async function budgetReserveCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
   const key = str("key");
+  const workItem = str("work-item");
   const pipeline = str("pipeline") ?? "product_work";
   const role = str("role");
   const model = str("model");
@@ -2648,14 +2651,14 @@ async function budgetReserveCommand(args: Args): Promise<number> {
   const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === undefined ? undefined : dailyRoleLimitUsd(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
   const outcome = await holdStep(gh, {
     key, pipeline, role, model,
+    ...(workItem !== undefined && /^wi_[a-z\d]+$/i.test(workItem) ? { workItem } : {}),
     detectionCapCredits: Number(str("detection-cap") ?? "0"),
     ...(maxUsd === undefined ? {} : { maxUsd }),
   }, { ...budgetLimits(cfg), ...(daily === undefined ? {} : { dailyRoleUsd: daily }) }, nowIso());
   process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}\n`);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
-    summary(`### Not started: over budget\n\n${outcome.reason}.\n\nThe factory stops before a step could pass the monthly budget. ` +
-      `It starts again next month, or when the monthly budget is raised on the dashboard's Factory page.\n`);
+    summary(`### Not started: over budget\n\n${outcome.reason}.\n\nReview the factory's monthly and per-request budgets on the dashboard. When there is room for the next step, retry to continue the same change.\n`);
     return 1;
   }
   const credits = Math.floor(outcome.allowanceUsd * 100 + 1e-6);

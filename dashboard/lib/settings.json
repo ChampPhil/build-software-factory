@@ -12,6 +12,16 @@
       "help": "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it."
     },
     {
+      "id": "per_item_budget",
+      "path": "budget.per_item_usd",
+      "kind": "number",
+      "min": 1,
+      "max": 100000,
+      "unit": "usd",
+      "label": "Budget per request",
+      "help": "The most one request may spend on models across its build, verification, and retries."
+    },
+    {
       "id": "product_work_hard_stop_pct",
       "path": "budget.product_work_hard_stop_pct",
       "kind": "integer",

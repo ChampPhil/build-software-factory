@@ -321,6 +321,11 @@
         "monthly_usd": {
           "$ref": "_common.json#/$defs/usd"
         },
+        "per_item_usd": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Maximum model spend on one request across all its steps and retries."
+        },
         "monthly_actions_minutes": {
           "type": [
             "number",

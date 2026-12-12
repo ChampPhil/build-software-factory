@@ -500,3 +500,15 @@ describe("when the two records of spend disagree", () => {
     expect(unrecordedCharge(budget, [...steps, missing.record as { at: string; cost_usd: number }], "x")).toBeNull();
   });
 });
+
+it("counts measured spend toward a request cap across roles, attempts and months", () => {
+  const workItem = "wi_123";
+  const limits = { ...LIMITS, perItemUsd: 5 };
+  const first = reserve(null, step({ workItem }), limits, NOW);
+  expect(first).toMatchObject({ ok: true, allowanceUsd: 4.5 });
+  const settled = settle(okDoc(first), { key: "run1-1-builder-1", agentUsd: 2.25, detectionUsd: 0.25 }, NOW).doc;
+  const next = reserve(settled, step({ key: "run2-1-verifier-1", role: "verifier", workItem }), limits, "2026-12-01T00:00:00Z");
+  expect(next).toMatchObject({ ok: true, allowanceUsd: 2 });
+  const retry = reserve(okDoc(next), step({ key: "run3-1-builder-2", workItem }), limits, "2026-12-01T00:00:00Z");
+  expect(retry).toMatchObject({ ok: false });
+});

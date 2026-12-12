@@ -38,6 +38,8 @@ export const CATALOGUE: { readonly schema: "settings/1"; readonly settings: read
   settings: [
     { id: "monthly_budget", path: "budget.monthly_usd", kind: "number", min: 1, max: 100000, unit: "usd",
       label: "Monthly budget", help: "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it." },
+    { id: "per_item_budget", path: "budget.per_item_usd", kind: "number", min: 1, max: 100000, unit: "usd",
+      label: "Budget per request", help: "The most one request may spend on models across its build, verification, and retries." },
     { id: "product_work_hard_stop_pct", path: "budget.product_work_hard_stop_pct", kind: "integer", min: 100, max: 500, unit: "percent",
       label: "Product work's grace over budget", help: "Product work and conflict fixes may spend past the monthly budget, up to this percent of it, since that is work a person is waiting on. Everything else stops at 100%." },
     { id: "auto_merge_product_work", path: "pipelines.product_work.auto_merge", kind: "boolean",

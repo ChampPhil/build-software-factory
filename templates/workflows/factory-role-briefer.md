@@ -240,9 +240,10 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-briefer-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
+      WORK_ITEM: ${{ inputs.work_item }}
       MODEL: ${{ inputs.model }}
       BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role briefer --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget reserve --work-item "$WORK_ITEM" --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role briefer --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
   # the runner beside the agent; the App key reaches it on stdin and never
