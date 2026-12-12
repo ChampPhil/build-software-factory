@@ -25,6 +25,11 @@
         "maxLength": 200
       }
     },
+    "decisions": {
+      "description": "Choices the builder made to deliver the agreed request and why.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
     "blocks": {
       "description": "Proof files and diagrams, in the order a person should see them. As many as the change needs.",
       "type": "array",

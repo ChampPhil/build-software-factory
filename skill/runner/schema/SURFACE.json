@@ -1,6 +1,6 @@
 {
   "frozen_at": "2026-12-12",
-  "schema_major": 2,
+  "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
     "_common.json": {
@@ -165,165 +165,6 @@
           "\"scheduled\"",
           "\"self\"",
           "\"signal\""
-        ]
-      }
-    },
-    "acceptance.json": {
-      "/": {
-        "type": "object",
-        "properties": [
-          "attempt",
-          "commit",
-          "earlier",
-          "schema",
-          "surfaces"
-        ],
-        "required": [
-          "attempt",
-          "commit",
-          "earlier",
-          "schema",
-          "surfaces"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/schema": {
-        "const": "\"acceptance/1\""
-      },
-      "/properties/commit": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/attempt": {
-        "type": "integer",
-        "minimum": 1
-      },
-      "/properties/surfaces": {
-        "type": "array"
-      },
-      "/properties/surfaces/items": {
-        "type": "object",
-        "properties": [
-          "accept",
-          "kind",
-          "problems",
-          "surface"
-        ],
-        "required": [
-          "accept",
-          "kind",
-          "problems",
-          "surface"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/surfaces/items/properties/surface": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/surfaces/items/properties/kind": {
-        "enum": [
-          "\"api_only\"",
-          "\"desktop_window\"",
-          "\"generated_document\"",
-          "\"mobile_screen\"",
-          "\"none\"",
-          "\"other\"",
-          "\"terminal_session\"",
-          "\"web_page\""
-        ]
-      },
-      "/properties/surfaces/items/properties/accept": {
-        "type": "boolean"
-      },
-      "/properties/surfaces/items/properties/problems": {
-        "type": "array"
-      },
-      "/properties/surfaces/items/properties/problems/items": {
-        "type": "object",
-        "properties": [
-          "file",
-          "what",
-          "where"
-        ],
-        "required": [
-          "what"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/what": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/where": {
-        "type": "string"
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/file": {
-        "type": "string"
-      },
-      "/properties/surfaces/items/allOf/0/if": {
-        "properties": [
-          "accept"
-        ],
-        "required": [
-          "accept"
-        ]
-      },
-      "/properties/surfaces/items/allOf/0/if/properties/accept": {
-        "const": "false"
-      },
-      "/properties/surfaces/items/allOf/0/then": {
-        "properties": [
-          "problems"
-        ]
-      },
-      "/properties/surfaces/items/allOf/0/then/properties/problems": {
-        "type": "array",
-        "minItems": 1
-      },
-      "/properties/surfaces/items/allOf/1/if": {
-        "properties": [
-          "accept"
-        ],
-        "required": [
-          "accept"
-        ]
-      },
-      "/properties/surfaces/items/allOf/1/if/properties/accept": {
-        "const": "true"
-      },
-      "/properties/surfaces/items/allOf/1/then": {
-        "properties": [
-          "problems"
-        ]
-      },
-      "/properties/surfaces/items/allOf/1/then/properties/problems": {
-        "type": "array",
-        "maxItems": 0
-      },
-      "/properties/earlier": {
-        "type": "array"
-      },
-      "/properties/earlier/items": {
-        "type": "object",
-        "properties": [
-          "status",
-          "what"
-        ],
-        "required": [
-          "status",
-          "what"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/earlier/items/properties/what": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/earlier/items/properties/status": {
-        "enum": [
-          "\"fixed\"",
-          "\"still_there\""
         ]
       }
     },
@@ -1123,7 +964,6 @@
       "/properties/models": {
         "type": "object",
         "properties": [
-          "acceptance",
           "brainstorm",
           "briefer",
           "builder",
@@ -1174,9 +1014,6 @@
         "type": "string"
       },
       "/properties/models/properties/guardrail_finder": {
-        "type": "string"
-      },
-      "/properties/models/properties/acceptance": {
         "type": "string"
       },
       "/properties/models/properties/garden_flag": {

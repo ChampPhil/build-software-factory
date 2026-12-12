@@ -391,7 +391,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Refuse a fundamentals.md that copies the README or AGENTS.md.
 
   bsf recompile-prepare
-      Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
+      Apply the frozen sandbox's research hosts to the builder network, ready for gh aw compile.
   bsf surfaces discover [--guidance]   (hints from library names and manifests, for the picture agent; not the picture)
   bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
@@ -869,6 +869,13 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
+    case "phase": {
+      const phase = command[1];
+      if (phase !== "triage" && phase !== "spec" && phase !== "build") die("usage: bsf phase triage|spec|build");
+      const { appendFileSync } = await import("node:fs");
+      appendFileSync("/tmp/gh-aw/agent/bsf/builder-phases.jsonl", JSON.stringify({ name: phase, at: nowIso() }) + "\n");
+      return 0;
+    }
     case "check":
       return (await import("./commands/check-command.js")).checkCommand(args);
     case "practice":
@@ -1969,41 +1976,12 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // factory-run's first step would have died on a usage error.
     const workItemId = third;
     let pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : undefined;
-    let hasSpec = true;
-    // Fix 7 + Spec Change 1: what the item already knows — and whether a kind
-    // was already chosen — decides which steps run and in what order.
-    let skipTriage = false;
-    let requestKind: string | undefined;
-    let hasTriageReason = false;
-    // Talked through and agreed: the agreed summary is the decision triage
-    // would have made.
-    let talked = false;
-    if (typeof workItemId === "string") {
+    if (typeof workItemId === "string" && pipeline === undefined) {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
-      const item = await store.get<{
-        pipeline: string;
-        request_kind?: string;
-        spec?: unknown;
-        triage_reason?: unknown;
-      }>(workItemPath(workItemId), "work-item");
-      if (item === null && pipeline === undefined) die(`${workItemId} is not on the data ref`);
-      if (item !== null) {
-        if (pipeline === undefined) {
-          pipeline = item.pipeline;
-          hasSpec = item.spec !== null && item.spec !== undefined;
-        }
-        requestKind = item.request_kind;
-        hasTriageReason = typeof item.triage_reason === "string";
-        // Triage already ran and a spec exists: a reply or an approval does
-        // not need the item read again (about 3 billable minutes each time).
-        const spec = item.spec;
-        skipTriage =
-          hasTriageReason &&
-          spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
-        const { readBrainstorm, conversationSettled } = await import("./commands/brainstorm.js");
-        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(ifBroken("the conversation about the request", null, "The request is not treated as already talked through.")));
-      }
+      const item = await store.get<{ pipeline: string }>(workItemPath(workItemId), "work-item");
+      if (item === null) die(`${workItemId} is not on the data ref`);
+      pipeline = item.pipeline;
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
     // builder and verified. The intent and spec are the item's already.
@@ -2018,15 +1996,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       ...(args["revision"] === true ? { revision: true } : {}),
     });
 
-    // A retry repeats only the build, because the spec is already on the
-    // item. When it is not — the spec step itself is what failed — the retry
-    // has to start where the last attempt stopped, or the builder runs with
-    // no plan at all, which is what happened on attempts 2 and 3 on ts-webapp.
-    let roles = plan.roles;
-    if (!hasSpec && plan.attempt > 1 && !plan.escalate) {
-      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap") });
-      if (first.roles.includes("spec")) roles = first.roles;
-    }
+    const roles = plan.roles;
 
     // gh-aw's protected-file policy for this pipeline's safe outputs.
     let protectedFilesPolicy = "request-review";
@@ -2121,17 +2091,7 @@ ${words.reason}. ${words.action}.
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
 
-    // A request that was talked through goes to the spec (a bug is reproduced
-    // first). Work nobody was asked about, such as a failed build on main,
-    // still starts at triage.
-    const runsTriage = roles.includes("triage") && !skipTriage && !talked;
-    const needsReproduce = requestKind === "bug" && roles.includes("triage") && !skipTriage && !hasTriageReason;
-
-    setOutput("needs_triage", String(runsTriage));
-    setOutput("skip_triage", String(skipTriage || talked));
-    setOutput("needs_reproduce", String(needsReproduce));
     setOutput("needs_hardener", String(roles.includes("hardener")));
-    setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
     setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed && !closed));
     setOutput("escalate", String(plan.escalate));
@@ -2140,25 +2100,13 @@ ${words.reason}. ${words.action}.
       const loadedM = loadManifest(process.cwd());
       setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
     }
-    const firstStep =
-      needsReproduce && !runsTriage
-        ? "triage"
-        : talked && !runsTriage && roles.includes("spec")
-          ? "spec"
-          : roles[0] === "verifier"
-            ? "verifier"
-            : (roles[0] ?? "builder");
-    setOutput("first_step", firstStep);
+    setOutput("first_step", roles[0] ?? "builder");
     // The plan, on the run's own page: which roles run, which are skipped
     // and why, so a person reading the Actions run knows what to expect.
     const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
     if (summaryPath !== undefined) {
       const { appendFileSync } = await import("node:fs");
-      const steps = [
-        runsTriage ? (needsReproduce ? "triage (decision only), then reproduce the bug" : "triage (decision only)") : null,
-        needsReproduce && !runsTriage ? "reproduce the bug" : null,
-        ...roles.filter((r) => r !== "triage"),
-      ].filter((s): s is string => s !== null);
+      const steps = roles;
       appendFileSync(
         summaryPath,
         [
@@ -3639,6 +3587,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     };
     const { liveDir, PHASES_FILE } = await import("./lib/live-phase.js");
     const phasesPath = pjoin(liveDir(), PHASES_FILE);
+    const builderPhasesPath = "/tmp/gh-aw/agent/bsf/builder-phases.jsonl";
     let redactValues: string[] = [];
     try {
       redactValues = JSON.parse(read(pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-app", "redact.json"), "utf8")) as string[];
@@ -3683,6 +3632,21 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
           void import("./lib/agent-limits.js")
             .then((m) => m.writeLimits({ cap_usd: capUsd, spent_usd: spentUsd, at: new Date().toISOString() }))
             .catch(() => {});
+        },
+        readBuilderPhases: () => {
+          if (role !== "builder" || !exists(builderPhasesPath)) return [];
+          return read(builderPhasesPath, "utf8").split("\n").flatMap((line) => {
+            if (line === "") return [];
+            try {
+              const p = JSON.parse(line) as { name?: unknown; at?: unknown };
+              if ((p.name === "triage" || p.name === "spec" || p.name === "build") && typeof p.at === "string" && Number.isFinite(Date.parse(p.at))) {
+                return [{ name: p.name, at: p.at }];
+              }
+            } catch {
+              // The agent may still be writing the line.
+            }
+            return [];
+          });
         },
         readPhases: (offset) => {
           if (!exists(phasesPath)) return { text: "", offset };
@@ -4103,18 +4067,22 @@ async function recompilePrepareCommand(): Promise<number> {
   const { parseHosts, addAllowedHosts } = await import("./commands/recompile.js");
   const root = process.cwd();
   const domainsFile = join(root, ".factory/sandbox/research-domains.txt");
-  const spec = join(root, ".github/workflows/factory-role-spec.md");
-  if (!existsSync(domainsFile) || !existsSync(spec)) {
-    process.stdout.write("nothing to apply: no research hosts, or no spec role\n");
+  if (!existsSync(domainsFile)) {
     setOutput("changed", "false");
     return 0;
   }
   const { hosts, rejected } = parseHosts(readFileSync(domainsFile, "utf8"));
-  for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}\n`);
-  const { text, added } = addAllowedHosts(readFileSync(spec, "utf8"), hosts);
-  if (added.length > 0) writeFileSync(spec, text);
-  process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}\n` : "every research host is already allowed\n");
-  setOutput("changed", String(added.length > 0));
+  for (const host of rejected) process.stderr.write(`ignored, not a hostname: ${host}\n`);
+  let changed = false;
+  for (const role of ["builder", "builder-host"]) {
+    const file = join(root, `.github/workflows/factory-role-${role}.md`);
+    if (!existsSync(file)) continue;
+    const { text, added } = addAllowedHosts(readFileSync(file, "utf8"), hosts);
+    if (added.length === 0) continue;
+    writeFileSync(file, text);
+    changed = true;
+  }
+  setOutput("changed", String(changed));
   return 0;
 }
 

@@ -39,9 +39,9 @@ const WORKFLOWS = join(ROOT, "templates/workflows");
 const SCHEMA = join(ROOT, "runner/vendor/ghaw-main-workflow-schema.json");
 
 const ROLES = [
-  "triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder",
+  "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder",
   // The host-access variants (runner/scripts/host-variants.mjs) are compiled too, so they validate too.
-  "builder-host", "verifier-host", "triage-light",
+  "builder-host", "verifier-host",
 ] as const;
 
 function frontmatterText(role: string): string {

@@ -5,16 +5,14 @@ import { failedGateWhy } from "../src/commands/run-lifecycle.js";
 describe("planRun", () => {
   it("runs the full sequence on the first attempt", () => {
     expect(planRun({ pipeline: "product_work", attempt: 1 }).roles).toEqual([
-      "triage", "spec", "builder", "verifier",
+      "builder", "verifier",
     ]);
   });
 
-  it("does not re-triage or re-spec a later attempt", () => {
-    // The intent has not changed, only the code. Re-running them would pay
-    // for two models to reach the same plan — or, worse, a different one.
+  it("gives a later attempt the same builder and verifier", () => {
     const plan = planRun({ pipeline: "product_work", attempt: 2 });
     expect(plan.roles).toEqual(["builder", "verifier"]);
-    expect(plan.skipped).toEqual(["triage", "spec"]);
+    expect(plan.skipped).toEqual([]);
   });
 
   it("treats a human revision the same way", () => {

@@ -64,10 +64,6 @@
           "description": "Reads the fresh picture and the guardrail list and says which parts of the product have no guardrail. Optional: a factory that names none uses the picture's model.",
           "type": "string"
         },
-        "acceptance": {
-          "description": "Looks at what a change made (pictures, output, files) and says whether the person who asked would accept it. Optional: a factory that names none uses the builder's model.",
-          "type": "string"
-        },
         "garden_flag": {
           "description": "The small model the nightly gardening run uses to flag places in a file that may break a written rule. A stronger model checks each flag. Optional: a factory that names none uses the triage model.",
           "type": "string"

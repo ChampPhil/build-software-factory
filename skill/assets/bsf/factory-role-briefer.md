@@ -17,7 +17,6 @@ Everything is in `/tmp/gh-aw/agent/bsf/brief-context/`:
 - `spec.md` (the spec and the request as written), `change.diff` and `files.json` (the change, file by file; `/workspace` is the verified commit, so read whole files when a patch does not explain itself), `facts.json`.
 - `builder-report.json` and `verifier-report.json`: what each role said and, for the verifier, its answers and every picture and probe.
 - `evidence/`: those pictures and probes as files you can open, with `index.json` (each as a ref like `@verifier/home-390`, with its caption) and `manifest.json` (per artifact: its `id`, the acceptance check it addresses, what its author observed (`holds`, `does_not_hold`, `informational`, `not_viewed`), route, size, commit, and one factual line).
-- `second-look.md`, only when a second reader doubted a guardrail check the verifier called "not affected" (or could not be reached to check it). For each check it names, write one key thing to focus on that names the check exactly and says what a person should look at.
 - `feedback.md`, only on a retry: an earlier briefing fell short and this lists what it lacked. Read it first, write the whole briefing again, and run the check until it lists none of them.
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down. If `.factory/definition` says how this repo wants pull requests written, follow it.
 
@@ -54,7 +53,7 @@ Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:
 
 ## Before you finish
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role briefer` and fix everything it lists; it also runs when you try to stop. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at, and no blank picture. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
+Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role briefer` and fix everything it lists; it also runs when you try to stop. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
 
 ## Honesty
 

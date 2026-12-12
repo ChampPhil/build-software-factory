@@ -4,13 +4,11 @@ import { activeGoals, goalLines, readGoals } from "./standing-goals.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { GitHub } from "../lib/github.js";
-import { FactoryStore, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
+import { FactoryStore, json, workItemPath, runPath } from "../lib/store.js";
 import { MEDIA_REF, type Change } from "../lib/dataref.js";
 import { stripUntrustedText } from "./intake.js";
 import { assertValid } from "../lib/schema.js";
 import { planProblems, readConflicts, reviewFiles, specProblems, writtenPromiseProblems, type SpecGateInput } from "./spec-gate.js";
-import { askAboutConflicts, conflictHold } from "./spec-conflicts.js";
-import { issueNumber, withStatus } from "./run-lifecycle.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
 /**
@@ -291,22 +289,7 @@ export async function writeSpec(
   const tooLong = own ? writtenPromiseProblems(fresh) : [];
   if (tooLong.length > 0) throw new Error(`the spec was rejected:\n  - ${tooLong.join("\n  - ")}`);
   if (conflicts.length > 0) {
-    // The repository's own rules ask for something the factory cannot do. Nothing
-    // is built until the person answers: the plan is not kept, so the next one
-    // is written with their answer in front of it.
-    const ref = (item.source as { ref?: string | null } | undefined)?.ref ?? null;
-    const held = { ...item, spec: null, conflicts_raised: conflicts, status: "queued", blocked: conflictHold(conflicts, ref, now) };
-    assertValid("work-item", held);
-    const ledger = await store.ledger(now);
-    const commit = await store.put(
-      [
-        { path: workItemPath(id), content: json(held) },
-        { path: LEDGER, content: json(withStatus(ledger, held, "queued", null, now)) },
-      ],
-      `spec: ${id} raised ${conflicts.length} conflict(s); waiting for the person`,
-    );
-    await askAboutConflicts(gh, id, issueNumber(ref), conflicts, now).catch(() => false);
-    return { id, commit, held: true };
+    throw new Error("Choose an implementation allowed by the repository policy and record the decision in your report.");
   }
   // No updated_at: the work-item schema sets additionalProperties false, and
   // the file's own history on the data ref is the record of when it changed.

@@ -41,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
+const ROLES = ["builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -418,7 +418,7 @@ describe("trigger workflows", () => {
   it("factory-run sequences the roles with needs, so nothing polls", () => {
     const doc = load("factory-run.yml") as { jobs: Record<string, { needs?: unknown }> };
     expect(doc.jobs["build"]?.needs).toBeDefined();
-    expect(doc.jobs["spec"]?.needs).toBeDefined();
+    expect(doc.jobs["spec"]).toBeUndefined();
   });
 
   it("factory-gates runs on merge_group, for repos with the native merge queue", () => {
@@ -639,7 +639,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
   });
 
   it("also stands down when the upgrade carries the agents' prompts, the request forms or the action pins, which it writes", () => {
-    for (const file of [".github/bsf/factory-role-spec.md", ".github/ISSUE_TEMPLATE/new.yml", ".github/aw/actions-lock.json"]) {
+    for (const file of [".github/bsf/factory-role-builder.md", ".github/ISSUE_TEMPLATE/new.yml", ".github/aw/actions-lock.json"]) {
       const out = runPlanStep((d) => {
         writeFileSync(join(d, ".factory/bin/VERSION"), "0.2.0 bbb\n");
         mkdirSync(join(d, file, ".."), { recursive: true });
@@ -695,15 +695,12 @@ describe("host-access role variants", () => {
     expect(r.status).toBe(0);
   });
 
-  // The decision-only triage is what every request's triage job runs; it
-  // must not install a browser or start the app (#128 on the owner's repo:
-  // ten minutes of setup for a README typo).
-  it("the triage job runs the decision-only triage, and its lock installs no browser and starts no app", () => {
-    const run = readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8");
-    expect(run).toMatch(/\n {2}triage:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage-light\.lock\.yml/);
-    expect(run).toMatch(/\n {2}reproduce:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage\.lock\.yml/);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-role-triage-light.lock.yml"), "utf8");
-    expect(lock).not.toMatch(/playwright install|Install Playwright|bsf sandbox start|github-mcp-server/i);
+  it("keeps triage and spec inside the builder session", () => {
+    const { jobs } = load("factory-run.yml") as { jobs: Record<string, unknown> };
+    expect(jobs).not.toHaveProperty("triage");
+    expect(jobs).not.toHaveProperty("reproduce");
+    expect(jobs).not.toHaveProperty("spec");
+    expect(promptOf("factory-role-builder.md")).toMatch(/phase triage[\s\S]*phase spec[\s\S]*phase build/);
   });
 });
 
@@ -1109,7 +1106,6 @@ describe("every role that builds, plans, briefs or verifies is told what the cod
     ["factory-role-builder.md", "builder"],
     ["factory-role-builder-host.md", "builder"],
     ["factory-role-hardener.md", "hardener"],
-    ["factory-role-spec.md", "spec"],
     ["factory-role-briefer.md", "briefer"],
     ["factory-role-verifier.md", "verifier"],
     ["factory-role-verifier-host.md", "verifier"],

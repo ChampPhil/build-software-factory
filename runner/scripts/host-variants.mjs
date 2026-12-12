@@ -11,14 +11,13 @@
  * compiled workflow chosen per run from the frozen manifest, never the
  * default. The factory App cannot write workflows, so both variants ship.
  *
- *   node scripts/host-variants.mjs            write templates/workflows/*-host.md and the light triage
+ *   node scripts/host-variants.mjs            write templates/workflows/*-host.md
  *   node scripts/host-variants.mjs --check    exit 1 if they are out of date
  *
  * A role's prompt is not in its workflow file: the workflow imports it from
  * templates/bsf/ (installed as .github/bsf/), so a release can change a prompt
  * without changing a workflow file. A host variant has the same prompt as its
- * base, so it imports the base's file. The light triage has a shorter prompt of
- * its own, which this writes to templates/bsf/factory-role-triage-light.md.
+ * base, so it imports the base's file.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -86,63 +85,12 @@ export function hostVariant(source, role) {
   return `${fm}${body}`;
 }
 
-/**
- * The decision-only triage: the triage role without the app, the browser or
- * the sandbox.
- *
- * Triage needs the app only to reproduce a bug, and the reproduce job (bug
- * requests only) keeps the full role for that. Everything else triage decides
- * from the request, the conversation and the code. With the full role, a
- * README typo on the owner's repo spent ten minutes installing browsers and
- * starting the app before 19 seconds of model work.
- */
-export function lightTriage(source, prompt) {
-  const cut = (text, from, to, what) => {
-    const i = text.indexOf(from);
-    const j = text.indexOf(to, i + from.length);
-    if (i < 0 || j < 0) throw new Error(`triage-light: ${what} not found`);
-    return text.slice(0, i) + text.slice(j);
-  };
-  const swap = (text, from, to, what) => {
-    if (text.split(from).length !== 2) throw new Error(`triage-light: expected one ${what}`);
-    return text.replace(from, to);
-  };
-  // This role's prompt is its own file, named in the workflow's import line.
-  let t = source.replaceAll("factory-role-triage.md", "factory-role-triage-light.md");
-  t = swap(
-    t,
-    "---\nname: Triage\n",
-    // Its own name, so the two are told apart in the list of runs.
-    "---\nname: Triage (decision only)\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n",
-    "header",
-  );
-  t = cut(t, "    - node\n", "\nsandbox:\n", "the package ecosystems");
-  t = swap(t, "timeout-minutes: 45", "timeout-minutes: 15", "timeout");
-  t = swap(t, "# bsf-needs: browser, app\n", "# bsf-needs: none\n", "bsf-needs line");
-  t = swap(t, '  bash: [":*"]\n  playwright:\n', '  bash: [":*"]\n', "playwright tool");
-  t = swap(t, "  upload-artifact:\n  threat-detection:", "  threat-detection:", "upload-artifact output");
-  t = cut(t, "  # The frozen sandbox, as the manifest", "  - name: Fetch the work item and intake's duplicate shortlist", "the sandbox steps");
-  t = cut(t, "  - name: Store any before-screenshots", "  # The outcome is what decides", "the screenshot step");
-  let b = cut(prompt, "2. **For a bug, reproduce it.**", "3. **Check the duplicate shortlist.**", "the reproduce step");
-  b = swap(
-    b,
-    "3. **Check the duplicate shortlist.**",
-    "2. **Do not start the app.** This triage decides from the request, the conversation and the code; there is no app or browser here. Reproducing a bug is a separate step that runs after this one, for bug requests only.\n3. **Check the duplicate shortlist.**",
-    "shortlist step",
-  );
-  const fm = t.slice(0, t.indexOf("\n---\n", 4));
-  if (/playwright|sandbox start|store-media/.test(fm)) throw new Error("triage-light: the app or browser is still provided");
-  return { workflow: t, prompt: b };
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes("--check");
   let stale = 0;
-  const light = () => lightTriage(readFileSync(join(DIR, "factory-role-triage.md"), "utf8"), readFileSync(join(BSF_DIR, "factory-role-triage.md"), "utf8"));
+
   const outputs = [
     ...ROLES.map((role) => ({ path: join(DIR, `factory-role-${role}-host.md`), make: () => hostVariant(readFileSync(join(DIR, `factory-role-${role}.md`), "utf8"), role) })),
-    { path: join(DIR, "factory-role-triage-light.md"), make: () => light().workflow },
-    { path: join(BSF_DIR, "factory-role-triage-light.md"), make: () => light().prompt },
   ];
   for (const { path, make } of outputs) {
     const want = make();

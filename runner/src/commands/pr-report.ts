@@ -37,6 +37,7 @@ import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type Evi
 export interface PrReport {
   readonly schema: "pr-report/2";
   readonly summary: readonly string[];
+  readonly decisions?: readonly string[];
   readonly blocks: readonly Block[];
   readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[];
   /** Anything wrong or not done, one entry each, from any role. Whether it stops the change is its own `blocks`. */
@@ -753,6 +754,8 @@ export function renderReport(input: RenderInput): Rendered {
   const review = (input.reviewFiles ?? []).filter((f) => typeof f === "string" && f !== "");
   if (review.length > 0) head.push(`A person needs to review these files: ${review.map((f) => `\`${f}\``).join(", ")}.`, "");
   head.push("### What changed", "", ...summary.map((l) => `> ${l}  `), "");
+  const decisions = builder?.report.decisions ?? [];
+  if (decisions.length > 0) head.push("### Decided by the factory", "", ...decisions.map((line) => `- ${line}`), "");
   if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
   if (overview.count !== null) head.push(`**${overview.count}.**`, "");

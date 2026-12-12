@@ -179,22 +179,22 @@ describe("workflows", () => {
   it("catches a role prompt edited after it was compiled", async () => {
     // The lock file is what runs, so the edit is not in effect — and nothing
     // on GitHub would say so.
-    const md = join(root, ".github/workflows/factory-role-spec.md");
+    const md = join(root, ".github/workflows/factory-role-builder.md");
     writeFileSync(md, `${readFileSync(md, "utf8")}\n\nan edit made after compiling\n`);
     const r = await runDoctor({ root });
-    const f = broken(r).find((x) => x.detail.includes("factory-role-spec.md"));
+    const f = broken(r).find((x) => x.detail.includes("factory-role-builder.md"));
     expect(f?.detail).toContain("body (the prompt) changed");
     expect(f?.repair).toContain("recompile");
   });
 
   it("catches a role workflow that was never compiled", async () => {
-    rmSync(join(root, ".github/workflows/factory-role-triage.lock.yml"));
+    rmSync(join(root, ".github/workflows/factory-role-verifier.lock.yml"));
     const r = await runDoctor({ root });
-    expect(details(r)).toContain("factory-role-triage.md has never been compiled");
+    expect(details(r)).toContain("factory-role-verifier.md has never been compiled");
   });
 
   it("treats a stale lock file as broken, since gh-aw refuses to run it", async () => {
-    const lock = join(root, ".github/workflows/factory-role-spec.lock.yml");
+    const lock = join(root, ".github/workflows/factory-role-builder.lock.yml");
     writeFileSync(lock, "name: x\non: {}\njobs: {}\n");
     const r = await runDoctor({ root });
     expect(broken(r).map((f) => f.detail).join(" ")).toContain("no gh-aw-metadata hashes");
@@ -372,7 +372,7 @@ describe("requirements are read from the installed workflows", () => {
 
   it("follows an engine swap without a map of engines to key names", () => {
     // beforeEach has installed the templates into root.
-    const md = join(root, ".github/workflows/factory-role-spec.md");
+    const md = join(root, ".github/workflows/factory-role-builder.md");
     writeFileSync(md, readFileSync(md, "utf8").replace(/ANTHROPIC_API_KEY/g, "CURSOR_API_KEY"));
     expect(referencedInWorkflows(root).secrets).toContain("CURSOR_API_KEY");
   });

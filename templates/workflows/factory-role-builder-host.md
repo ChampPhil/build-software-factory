@@ -367,13 +367,19 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf fetch-work-item "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/work-item.json
+  - name: Fetch the conversation held with the author
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+    run: bsf brainstorm "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/brainstorm.txt
   - name: Fetch the previous attempt's gate failures, if any
     if: inputs.attempt > 1
     shell: bash
     env:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
-    run: bsf fetch-gate-failures "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/gate-failures.json --files-dir /tmp/gh-aw/agent/bsf/gate-failures/files
+    run: bsf fetch-gate-failures "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/gate-failures.json
   - name: Fetch the conflicting PR's change and what main has done since
     if: inputs.pipeline == 'conflict'
     shell: bash
@@ -469,6 +475,15 @@ post-steps:
   - name: Make ffmpeg available for the recordings
     shell: bash
     run: bsf media ensure-ffmpeg --dir /tmp/gh-aw/agent/bsf/report
+  - name: Write the spec back onto the work item
+    shell: bash
+    env:
+      PIPELINE: ${{ inputs.pipeline }}
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+    run: |
+      test -f /tmp/gh-aw/agent/bsf/spec.json || exit 0
+      bsf write-spec "$WORK_ITEM" --from /tmp/gh-aw/agent/bsf/spec.json --pipeline "$PIPELINE"
   - name: Store the builder's report for the PR
     shell: bash
     env:

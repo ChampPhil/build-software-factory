@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports, useSecondLook } from "@/lib/data";
+import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports, useRequestWaiting } from "@/lib/data";
 import type { CheckRunSummary, PullFile } from "@/lib/github";
 import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
@@ -9,8 +9,6 @@ import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
 import { shownBefore } from "@/components/evidence";
 import { Proof } from "@/components/proof";
-import { JudgePanel, useRequestWaiting } from "@/components/judge";
-import { draftWords } from "@/lib/judge";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
@@ -83,8 +81,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
   const proof = useProofReports(client, workItem);
-  const second = useSecondLook(client, workItem);
   const request = useRequestWaiting(client, workItem);
+  const waiting = request.state === "ready" ? request.data?.waiting : undefined;
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -180,18 +178,6 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
 
-      {second.state === "ready" && second.data.length > 0 && (
-        <section className="pr-second">
-          <h2 className="sect">A second look</h2>
-          <ul>
-            {second.data.map((f, i) => (
-              <li key={i}>{f}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <JudgePanel client={client} workItem={workItem} head={p.head.sha} checks={checks.state === "ready" ? checks.data : []} request={request.state === "ready" ? request.data : null} />
 
       <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
@@ -338,7 +324,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       {open && p.draft && (
         <div className="mergebar draft">
           <div className="in">
-            <span className="what">{draftWords(request.state === "ready" ? request.data?.waiting : null, request.state === "ready" ? request.data?.status : null)}</span>
+            <span className="what">{waiting?.for ?? (request.state === "ready" && request.data?.status === "running" ? "The builder is working on this change." : "The factory is still working on this draft.")}{waiting && !waiting.acting ? ` ${waiting.ends_when}` : ""}</span>
             <button className="btn quiet" type="button" onClick={() => void close()}>
               Close without merging
             </button>

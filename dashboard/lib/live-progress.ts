@@ -21,7 +21,14 @@ export interface LiveLine {
   readonly tool?: string;
 }
 
+export interface BuilderPhase {
+  readonly name: "triage" | "spec" | "build";
+  readonly at: string;
+  readonly spendAtStart: number | null;
+}
+
 export interface LiveProgress {
+  readonly builderPhases?: readonly BuilderPhase[];
   readonly role: string;
   readonly title: string | null;
   readonly startedAt: string;
@@ -46,7 +53,7 @@ export function parseLivePayload(summary: string | null | undefined): Omit<LiveP
   try {
     const p = JSON.parse(summary.slice(i + OPEN.length, j)) as {
       schema?: string; role?: string; started_at?: string; heartbeat_at?: string; spent_usd?: number | null; cap_usd?: number | null;
-      finished?: "success" | "neutral" | null; lines?: LiveLine[];
+      finished?: "success" | "neutral" | null; lines?: LiveLine[]; builder_phases?: BuilderPhase[];
     };
     if (p.schema !== "live-progress/1" || typeof p.role !== "string") return null;
     return {
@@ -56,6 +63,7 @@ export function parseLivePayload(summary: string | null | undefined): Omit<LiveP
       spentUsd: typeof p.spent_usd === "number" ? p.spent_usd : null,
       capUsd: typeof p.cap_usd === "number" ? p.cap_usd : null,
       finished: p.finished ?? null,
+      ...(Array.isArray(p.builder_phases) ? { builderPhases: p.builder_phases } : {}),
       lines: Array.isArray(p.lines) ? p.lines.filter((l) => typeof l?.text === "string") : [],
     };
   } catch {

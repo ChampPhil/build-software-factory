@@ -33,7 +33,7 @@ function b64(text: string): string {
 
 const SHA = "a".repeat(40);
 const SHA59 = "5f3e9c2d1b0a8f7e6d5c4b3a29180f7e6d5c4b3a";
-// Three draft pull requests that show the acceptance judge and the factory's waiting note: said no, working, parked.
+// Three draft pull requests that show retrying, working, and waiting.
 const SHA62 = "62".repeat(20);
 const SHA63 = "63".repeat(20);
 const SHA64 = "64".repeat(20);
@@ -292,45 +292,6 @@ export function sampleFactory(
         ],
         problems: [],
       },
-    },
-    // The judge said no to a change and the factory is handing it to the builder.
-    "judge/wi-0150.json": {
-      schema: "judge-progress/1", work_item: "wi-0150", commit: SHA62, attempt: 1, state: "done",
-      started_at: at(9 * MIN), updated_at: at(7 * MIN), ended_at: at(7 * MIN),
-      surfaces: [
-        {
-          name: "The billing summary page", kind: "web page", shown: ["summary-desktop.png", "summary-phone.png"], state: "refused",
-          problems: [
-            { what: "The summary panel stops 15 pixels short of the right edge, so the page looks lopsided.", where: "/billing", file: "summary-desktop.png" },
-            { what: "The page looks half built: the lower half is an empty grey block.", where: "/billing", file: "summary-phone.png" },
-          ],
-        },
-        {
-          name: "The invoice labels", kind: "web page", shown: ["labels.png"], state: "refused",
-          problems: [{ what: "The labels do not line up. Some sit left, some sit right.", where: "/billing", file: "labels.png" }],
-        },
-        { name: "The billing export", kind: "generated document", shown: ["export.csv"], state: "accepted", problems: [] },
-      ],
-    },
-    "reports/wi-0150/acceptance.json": {
-      role: "acceptance", attempt: 1, commit: SHA62, media_prefix: "", stored_at: at(7 * MIN),
-      acceptance: {
-        status: "judged", commit: SHA62, attempt: 1,
-        captures: [
-          { surface: "The billing summary page", role: "verifier", file: "summary-desktop.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
-          { surface: "The billing summary page", role: "verifier", file: "summary-phone.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
-          { surface: "The invoice labels", role: "verifier", file: "labels.png", route: "/billing", media_commit: null, media_prefix: "wi-0150" },
-        ],
-      },
-    },
-    // The judge is working on another change right now.
-    "judge/wi-0151.json": {
-      schema: "judge-progress/1", work_item: "wi-0151", commit: SHA63, attempt: 1, state: "asking",
-      started_at: at(95_000), updated_at: at(20_000), ended_at: null, call: { n: 1, of: 3 },
-      surfaces: [
-        { name: "The settings page", kind: "web page", shown: ["settings-desktop.png", "settings-phone.png"], state: "waiting", problems: [] },
-        { name: "The sign-out message", kind: "web page", shown: ["signed-out.png"], state: "waiting", problems: [] },
-      ],
     },
     "reports/wi-0146/manifest.json": {
       schema: "evidence-manifest/1", media_prefix: "wi-0146",
@@ -698,12 +659,9 @@ export function demoLiveCheck(now: number): unknown {
 }
 
 function checkRuns(sha = SHA): unknown {
-  // The judge's own job: running for the change it is judging.
-  const judging = sha === SHA63 ? [{ id: 5, name: "gates / acceptance", status: "in_progress", conclusion: null, output: { title: null } }] : [];
   return {
-    total_count: 4 + judging.length,
+    total_count: 4,
     check_runs: [
-      ...judging,
       { id: 1, name: "factory/static", status: "completed", conclusion: "success", output: { title: "Types, lint and 12 guardrails pass" } },
       { id: 2, name: "factory/verification", status: "completed", conclusion: "success", output: { title: "Driven in the sandbox; recording attached" } },
       { id: 3, name: "factory/policy", status: "completed", conclusion: "success", output: { title: "No protected files touched" } },
