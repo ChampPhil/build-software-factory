@@ -236,3 +236,14 @@ describe("the policy file gains protections and never loses one", () => {
     expect(mergePolicyPaths("paths: [", POLICY).problem).toMatch(/could not be read/);
   });
 });
+
+it("removes retired budget and role settings while keeping the owner?s monthly cap", () => {
+  const withCap = withSetting("budget.monthly_usd", 70);
+  const withShares = withSetting("budget.shares", { product_work: 60 }, withCap);
+  const installed = withSetting("models.acceptance", "claude-sonnet-5-5", withShares);
+  const merged = settingsOf(mergeSettings(installed, TEMPLATE).text);
+  expect(merged.get("budget.monthly_usd")).toBe(70);
+  expect(merged.get("budget.per_item_usd")).toBe(20);
+  expect(merged.has("budget.shares.product_work")).toBe(false);
+  expect(merged.has("models.acceptance")).toBe(false);
+});

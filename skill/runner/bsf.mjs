@@ -41408,6 +41408,12 @@ function mergeSettings(installed, defaults3, past = PAST_DEFAULTS) {
   const missing = [];
   const edits = [];
   let rewrite = false;
+  for (const path5 of ["budget.shares", "models.acceptance", "models.guardrail_finder"]) {
+    const keys = path5.split(".");
+    if (!doc.hasIn(keys) || want.has(path5) || [...want.keys()].some((key) => key.startsWith(`${path5}.`))) continue;
+    doc.deleteIn(keys);
+    rewrite = true;
+  }
   const final = /* @__PURE__ */ new Map();
   for (const [path5, newValue] of want) {
     if (path5 === "") continue;

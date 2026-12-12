@@ -13,9 +13,9 @@
 // It prints one JSON line: { "ok": true } or { "ok": false, "differs": [..] }.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PIN = ".github/workflows/factory-runner-pin.yml";
@@ -64,7 +64,33 @@ function packedMatches(file, versionLine) {
  */
 const unfilled = (text) => text.replace(/^(\s*branches: \[)[^\],\s]+(\])$/gm, "$1__DEFAULT_BRANCH__$2");
 
-export function differences({ changed, release, into, pin }) {
+const DEFINITION_FILES = [".factory/definition/factory.yaml", ".factory/definition/policy.yaml"];
+
+/** Recreate the upgrade?s settings from the trusted base, using the runner shipped in the trusted release. */
+function definitionAtRelease(base, into, release) {
+  if (!/^[a-f\d]{40}$/.test(base)) throw new Error("The upgrade base must be a full commit SHA.");
+  const scratch = mkdtempSync(join(tmpdir(), "factory-definition-"));
+  try {
+    for (const file of DEFINITION_FILES) {
+      const entry = execFileSync("git", ["-C", into, "ls-tree", "--name-only", base, "--", file], { encoding: "utf8" });
+      if (entry.trim() !== file) continue;
+      const value = execFileSync("git", ["-C", into, "show", `${base}:${file}`]);
+      const target = join(scratch, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, value);
+    }
+    execFileSync(process.execPath, [join(release, "skill/runner/bsf.mjs"), "upgrade", "merge",
+      "--assets", join(release, "skill/assets"), "--root", scratch]);
+    return new Map(DEFINITION_FILES.map((file) => [file, lf(readFileSync(join(scratch, file)))]));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+export function differences({ changed, release, into, pin, base }) {
+  const definition = base !== undefined && changed.some(({ path }) => DEFINITION_FILES.includes(path))
+    ? definitionAtRelease(base, into, release)
+    : new Map();
   const listing = lf(readFileSync(join(release, "skill/assets/MANIFEST")));
   const manifest = new Map(listing.split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
   const out = [];
@@ -83,6 +109,8 @@ export function differences({ changed, release, into, pin }) {
       if (!packedMatches(file, readFileSync(join(release, "skill/runner/VERSION"), "utf8"))) out.push(path);
     } else if (path === MANIFEST) {
       if (lf(readFileSync(file)) !== listing) out.push(path);
+    } else if (definition.has(path)) {
+      if (lf(readFileSync(file)) !== definition.get(path)) out.push(path);
     } else if (path === PIN) {
       const want = lf(readFileSync(join(release, "skill/assets/runner-pin/factory-runner-pin.yml")))
         .replaceAll("__RUNNER_REPO__", pin.repo);
@@ -119,6 +147,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
     return process.argv[i + 1];
   };
   const into = arg("into");
-  const differs = differences({ changed: changedFiles(into, arg("base")), release: arg("release"), into, pin: { repo: arg("repo"), sha: arg("sha"), version: arg("version") } });
+  const base = arg("base");
+  const differs = differences({ changed: changedFiles(into, base), release: arg("release"), into, base, pin: { repo: arg("repo"), sha: arg("sha"), version: arg("version") } });
   console.log(JSON.stringify(differs.length === 0 ? { ok: true } : { ok: false, differs: differs.slice(0, 20) }));
 }

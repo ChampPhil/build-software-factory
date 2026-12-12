@@ -110,6 +110,14 @@ export function mergeSettings(installed: string, defaults: string, past: PastDef
   const missing: string[] = [];
   const edits: { from: number; to: number; text: string }[] = [];
   let rewrite = false;
+  // These settings have no meaning in the rewritten factory. Removing them
+  // during the update keeps the definition valid and the monthly cap intact.
+  for (const path of ["budget.shares", "models.acceptance", "models.guardrail_finder"]) {
+    const keys = path.split(".");
+    if (!doc.hasIn(keys) || want.has(path) || [...want.keys()].some((key) => key.startsWith(`${path}.`))) continue;
+    doc.deleteIn(keys);
+    rewrite = true;
+  }
   // What each setting holds once this is done, for a new setting that borrows another's.
   const final = new Map<string, unknown>();
 

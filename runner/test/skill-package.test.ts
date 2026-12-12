@@ -313,8 +313,12 @@ describe("an upgrade changes only what the release changed", { timeout: 60_000 }
     const pinText = readFileSync(join(skill, "RUNNER_PIN"), "utf8").trim().split(/\s+/);
     // The repository the default branch trusts, the commit the pull request names, and the version it carries.
     const pin = { repo: pinText[0], sha: "a".repeat(40), version: pinText[1] };
-    const check = () => differences({ changed: changedFiles(into, base), release: root, into, pin }) as string[];
+    const check = () => differences({ changed: changedFiles(into, base), release: root, into, pin, base }) as string[];
     expect(check()).toEqual([]);
+    appendFileSync(join(into, ".factory/definition/factory.yaml"), "\n# unexpected settings edit\n");
+    git(into, "commit", "-q", "-am", "unexpected settings edit");
+    expect(check()).toContain(".factory/definition/factory.yaml");
+    git(into, "reset", "-q", "--hard", "HEAD~1");
     appendFileSync(join(into, ".github/workflows/factory-audit.yml"), "# slipped in\n");
     git(into, "commit", "-q", "-am", "tamper");
     expect(check()).toEqual([".github/workflows/factory-audit.yml"]);
