@@ -21,6 +21,9 @@ import { serverOf, waysOf } from "../lib/ways.js";
 import { plainRun, since, StepRunner, tailOf, type Phase, type StepName, type StepOutcome } from "./step-runner.js";
 import { ensureHowToUse, HOW_TO_USE_PATH } from "../lib/how-to-use.js";
 import { networkNote, retryWhileNetworkTrouble } from "../lib/transient.js";
+import { redactValues } from "../lib/redact.js";
+
+export { redactValues } from "../lib/redact.js";
 
 export { tailOf, type StepAttempt, type StepOutcome, type Phase } from "./step-runner.js";
 
@@ -568,7 +571,7 @@ export async function startSandbox(opts: {
     // Nothing else from the runner's environment, so a missed variable is
     // absent rather than inherited. The last trial's install is restored
     // from the command cache when its inputs are unchanged.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValuesOf(m, env, opts.secretBlob));
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
@@ -990,7 +993,10 @@ export async function trialSandbox(opts: {
   const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(webAddress === null ? {} : { BSF_APP_URL: webAddress }) };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
   excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+  // Every value the sandbox's secrets hold, so a command's own echo of one
+  // never reaches the trial report the agent reads next.
+  const secretValues = secretValuesOf(m, env, opts.secretBlob);
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValues);
   runner.mark("read the recipe and check it", tRead);
 
   // Static recipe problems (thinner tests, missing NEXT_PUBLIC names) used
@@ -1165,7 +1171,7 @@ export async function trialSandbox(opts: {
         const reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
-          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);
+          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000, secretValues);
           if (reseed.status !== 0) {
             // The data the first seed loaded is still there; coverage runs
             // against it rather than failing on a seed that is not safe to
@@ -1178,7 +1184,7 @@ export async function trialSandbox(opts: {
           found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
         } else {
           log(`trial coverage: ${m.commands.coverage}`);
-          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1000);
+          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1000, secretValues);
           const numbers = readCoverage(opts.workspace, report);
           const files = numbers === null ? 0 : Object.keys(numbers.by_file).length;
           found.push({
@@ -1195,7 +1201,7 @@ export async function trialSandbox(opts: {
     }
     for (const check of m.static_checks ?? []) {
       log(`trial static check ${check.name}: ${check.command}`);
-      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
+      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv, secretValues));
       const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
       found.push({
         kind: "static", name: check.name, ok: !r.unavailable,
@@ -1307,7 +1313,7 @@ export async function trialSandbox(opts: {
       if (startedCmds.length > 0 || wayOutcomes.some((o) => !o.ready)) {
         steps.push({ step: "run", command: startedCmds.map((w) => w.start).join(" && ") || null, ok: any, exit: null,
           seconds: Math.round((Date.now() - t0) / 1000),
-          tail: tailOf(`${started.map((x) => x.output()).join("\n")}\n${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`),
+          tail: tailOf(redactValues(`${started.map((x) => x.output()).join("\n")}\n${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`, secretValues)),
           ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
       }
       const firstWeb = ways.findIndex((w, i) => w.address !== null && wayOutcomes[i]?.ready === true);
@@ -1366,7 +1372,7 @@ export async function trialSandbox(opts: {
       const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
       steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
         seconds: Math.round((Date.now() - t0) / 1000),
-        tail: tailOf(`${output}\n${listenNote}`),
+        tail: tailOf(redactValues(`${output}\n${listenNote}`, secretValues)),
         ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
       if (!answered) return;
       if (!(await inspect(address))) return;
@@ -1748,6 +1754,15 @@ export function applyProof(kept: Record<string, unknown>, t: TrialReport, droppe
 
 /* ------------------------------------------------------------- inadequacy */
 
+/**
+ * What a role writes when it answers a guardrail check `could_not_do`: the
+ * sandbox did not have what the check needed. A role can now also fix what
+ * it needs for its own run on the spot, with `bsf sandbox edit`, labelled
+ * `sandbox_is_wrong` when every run would need the same fix — that in-run
+ * edit is recorded beside the run, not here. This report is still how a
+ * need gets carried into an amendment round when fixing it on the spot
+ * either isn't enough (`needs_the_change`) or wasn't done.
+ */
 export interface InadequacyReport {
   readonly role: string;
   readonly needs: string;
@@ -1755,8 +1770,8 @@ export interface InadequacyReport {
   readonly why: string;
   /**
    * True only when what is missing is something the change itself adds (a
-   * test runner, a new service): the repair then waits for the change to
-   * merge. Anything main's sandbox already lacks is repaired at once.
+   * test runner, a new service): fixing it only makes sense once the change
+   * merges. Anything main's sandbox already lacks can be fixed on the spot.
    */
   readonly needs_the_change?: boolean;
 }
@@ -1942,6 +1957,9 @@ export async function serveOnHost(opts: {
   assertAgentCanSee("The agent's environment file", forAgent, visibleHere);
   writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(forAgent), { mode: 0o600 });
   excludeFromGit(opts.workspace, AGENT_ENV);
+  // Every value the sandbox's secrets hold, so a failed start's own log tail
+  // — written into the agent's folder so it can read why — never carries one.
+  const secretValues = secretValuesOf(m, opts.env);
 
   const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
   mkdirSync(logDir, { recursive: true });
@@ -1966,7 +1984,7 @@ export async function serveOnHost(opts: {
     // The first build goes through the command cache, so the build the last
     // trial made is restored instead of made again. Later rebuilds, on file
     // changes, are the supervisor's as before.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValues);
     let firstOnly: string | null = null;
     let restoredBuild = false;
     let firstBuildFailed = false;
@@ -2004,7 +2022,7 @@ export async function serveOnHost(opts: {
           ? "the app restarted itself in a loop (see the log tail)"
           : `the app did not answer at ${server.address}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
-      logTail = tailOfFile(join(logDir, "app.log"), 200);
+      logTail = redactValues(tailOfFile(join(logDir, "app.log"), 200), secretValues);
       // The agent can only read its own folder, so the log goes there too.
       try {
         mkdirSync(dirname(opts.infoFile), { recursive: true });
@@ -2159,16 +2177,25 @@ export function appLogFor(path: string, sandboxEnv: string, lines: number): stri
 }
 
 /**
- * Replace every given secret value in a text. Values shorter than 6
- * characters are left: replacing "true" or "3000" everywhere would hide the
- * text, not a secret. This is the one redaction every output the agent reads
- * from the runner goes through.
+ * Every secret value live in this sandbox: the blob's own values (so a name
+ * no variable happens to use is still caught), plus the resolved value of
+ * each secret-backed or `test_mode` variable. Passed to {@link redactValues}
+ * so a process the runner starts on the agent's behalf — the recipe's own
+ * commands, a restart, a trial — can never hand the agent a value back,
+ * whatever name it was given under.
+ *
+ * @param m - the sandbox manifest.
+ * @param env - the sandbox's resolved environment (secret values already filled in).
+ * @param secretBlob - FACTORY_SANDBOX_ENV, when known.
  */
-export function redactValues(text: string, secrets: readonly string[]): string {
-  let out = text;
-  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
-  for (const v of values) out = out.split(v).join("[redacted]");
-  return out;
+export function secretValuesOf(m: SandboxManifest, env: Readonly<Record<string, string>>, secretBlob?: string): string[] {
+  return [
+    ...Object.values(secretBlob === undefined ? {} : parseDotenv(secretBlob)),
+    ...m.env
+      .filter((v) => v.secret !== undefined || v.kind === "test_mode")
+      .map((v) => env[v.name])
+      .filter((v): v is string => v !== undefined),
+  ];
 }
 
 /** The secret values the sandbox started with, read from the list `bsf sandbox start` wrote beside the app's log. */

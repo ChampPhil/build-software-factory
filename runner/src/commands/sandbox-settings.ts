@@ -43,6 +43,27 @@ const FORBIDDEN_NAMES = new Set([
 
 export type SettingsCheck = { readonly ok: true; readonly settings: Record<string, string> } | { readonly ok: false; readonly problems: readonly string[] };
 
+/** Every name this sandbox already keeps secret: its own declared secret and test_mode variables, and FACTORY_SANDBOX_ENV's own keys. */
+function secretNamesOf(m: SandboxManifest, secretBlob?: string): Set<string> {
+  const secretNames = new Set<string>(Object.keys(secretBlob === undefined ? {} : parseDotenv(secretBlob)));
+  for (const v of m.env) {
+    if (v.secret !== undefined || v.kind === "test_mode") secretNames.add(v.name);
+    if (v.secret !== undefined) secretNames.add(v.secret);
+  }
+  return secretNames;
+}
+
+/**
+ * Whether a name is one a setting or an edit may take. Refuses the factory's
+ * and the runner's own namespaces and what loads code before anything else
+ * runs: setting either would change the runner, not the sandbox.
+ */
+function nameProblem(key: string): string | null {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "a name may only use letters, digits and underscores, and cannot start with a digit";
+  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
+  return null;
+}
+
 /**
  * Check requested `KEY=VALUE` settings. Messages name keys, never values.
  *
@@ -53,11 +74,7 @@ export type SettingsCheck = { readonly ok: true; readonly settings: Record<strin
 export function checkSettings(m: SandboxManifest, pairs: readonly unknown[], secretBlob?: string): SettingsCheck {
   const problems: string[] = [];
   const settings: Record<string, string> = {};
-  const secretNames = new Set<string>(Object.keys(secretBlob === undefined ? {} : parseDotenv(secretBlob)));
-  for (const v of m.env) {
-    if (v.secret !== undefined || v.kind === "test_mode") secretNames.add(v.name);
-    if (v.secret !== undefined) secretNames.add(v.secret);
-  }
+  const secretNames = secretNamesOf(m, secretBlob);
   if (pairs.length > MAX_SETTINGS) problems.push(`at most ${MAX_SETTINGS} settings at a time; ${pairs.length} were given`);
   for (const pair of pairs.slice(0, MAX_SETTINGS)) {
     if (typeof pair !== "string") {
@@ -67,17 +84,95 @@ export function checkSettings(m: SandboxManifest, pairs: readonly unknown[], sec
     const at = pair.indexOf("=");
     const key = at < 0 ? pair : pair.slice(0, at);
     const value = at < 0 ? "" : pair.slice(at + 1);
-    if (at < 0 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-      problems.push(at < 0 ? "a setting must be written KEY=VALUE" : "a setting's name may only use letters, digits and underscores, and cannot start with a digit");
+    if (at < 0) {
+      problems.push("a setting must be written KEY=VALUE");
       continue;
     }
+    const bad = nameProblem(key);
     if (secretNames.has(key)) problems.push(`${key} is a secret of this sandbox; secrets come only from the sandbox's own secret, never from a request`);
-    else if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) problems.push(`${key} belongs to the factory or the runner and cannot be set`);
+    else if (bad !== null) problems.push(bad);
     else if (value.length > MAX_VALUE || /[\0\r\n]/.test(value)) problems.push(`the value for ${key} is too long or has a line break`);
     else if (key in settings) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
+}
+
+/** Why an in-run sandbox edit was made: only this run needs it, or every run does. */
+export type EditLabel = "for_this_check" | "sandbox_is_wrong";
+
+/**
+ * A free in-run sandbox edit: `set` gives plain `KEY=VALUE` settings, and
+ * `secret_as` points a variable at a secret already in this sandbox's own
+ * secret, by name — `NAME=SECRET_NAME`. The value never travels in the
+ * request: the runner looks `SECRET_NAME` up itself.
+ */
+export interface EditRequest {
+  readonly label: EditLabel;
+  /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for `factory-sandbox`'s PR. */
+  readonly why: string;
+  readonly set?: readonly string[];
+  readonly secret_as?: readonly string[];
+}
+
+/** An edit, checked. Carries only names: a value is resolved on the runner and never printed. */
+export type EditCheck =
+  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[] }
+  | { readonly ok: false; readonly problems: readonly string[] };
+
+const MAX_EDITS = MAX_SETTINGS;
+const MAX_WHY = 300;
+
+/**
+ * Check a free in-run edit: its label and reason, its plain settings, and
+ * its secret-by-name settings, resolved against FACTORY_SANDBOX_ENV. Never
+ * reads or returns a value for a name it refuses.
+ *
+ * @param m - the sandbox manifest.
+ * @param req - the requested edit.
+ * @param secretBlob - FACTORY_SANDBOX_ENV, the only place a secret value may come from.
+ */
+export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string): EditCheck {
+  const problems: string[] = [];
+  const r = typeof req === "object" && req !== null ? (req as Record<string, unknown>) : {};
+  const label = r["label"];
+  if (label !== "for_this_check" && label !== "sandbox_is_wrong") problems.push('label must be "for_this_check" or "sandbox_is_wrong"');
+  const why = r["why"];
+  if (typeof why !== "string" || why.trim() === "") problems.push("why is required: one line saying what needed this");
+  else if (why.length > MAX_WHY) problems.push(`why is longer than ${MAX_WHY} characters; say it in one line`);
+  const set = Array.isArray(r["set"]) ? (r["set"] as unknown[]) : [];
+  const secretAs = Array.isArray(r["secret_as"]) ? (r["secret_as"] as unknown[]) : [];
+  if (set.length + secretAs.length === 0) problems.push("an edit must set or secret_as at least one name");
+  if (set.length + secretAs.length > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${set.length + secretAs.length} were given`);
+  const checkedSet = checkSettings(m, set, secretBlob);
+  if (!checkedSet.ok) problems.push(...checkedSet.problems);
+  const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
+  const secretNames = secretNamesOf(m, secretBlob);
+  const resolved: Record<string, string> = checkedSet.ok ? { ...checkedSet.settings } : {};
+  const names: string[] = checkedSet.ok ? Object.keys(checkedSet.settings) : [];
+  for (const raw of secretAs.slice(0, MAX_EDITS)) {
+    if (typeof raw !== "string") {
+      problems.push("secret_as must be written NAME=SECRET_NAME");
+      continue;
+    }
+    const at = raw.indexOf("=");
+    if (at < 0) {
+      problems.push("secret_as must be written NAME=SECRET_NAME");
+      continue;
+    }
+    const name = raw.slice(0, at);
+    const secretName = raw.slice(at + 1);
+    const bad = nameProblem(name);
+    if (bad !== null) problems.push(bad);
+    else if (name in resolved) problems.push(`${name} is given twice`);
+    else if (!(secretName in secrets)) {
+      problems.push(secretNames.has(secretName) ? `${secretName} is a variable's name, not a secret's; name the secret itself` : `there is no secret named ${secretName} in this sandbox's secret`);
+    } else {
+      resolved[name] = secrets[secretName] as string;
+      names.push(name);
+    }
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names };
 }
 
 /** What a restart did. Never carries a value. */
@@ -174,6 +269,79 @@ export function controlHandler(ctx: {
   };
 }
 
+/** Where this run's free sandbox edits are recorded: names and labels only, beside the app's log. */
+export const EDITS_FILE = "edits.json";
+
+/** One free in-run sandbox edit, as recorded for the run record. Never carries a value. */
+export interface RecordedEdit {
+  readonly at: string;
+  readonly label: EditLabel;
+  readonly why: string;
+  readonly names: readonly string[];
+}
+
+/** Append one edit to this run's edit log. */
+export function recordEdit(logDir: string, edit: RecordedEdit): void {
+  const file = join(logDir, EDITS_FILE);
+  let list: RecordedEdit[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (Array.isArray(parsed)) list = parsed as RecordedEdit[];
+  } catch {
+    // none recorded yet
+  }
+  list.push(edit);
+  mkdirSync(logDir, { recursive: true });
+  writeFileSync(file, JSON.stringify(list));
+}
+
+/** This run's edits, in the order they were made. Empty when none were, or the file cannot be read. */
+export function readEdits(logDir: string): readonly RecordedEdit[] {
+  try {
+    const parsed = JSON.parse(readFileSync(join(logDir, EDITS_FILE), "utf8")) as unknown;
+    return Array.isArray(parsed) ? (parsed as RecordedEdit[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `bsf sandbox edit`: a free edit to this run's own sandbox — a setting, or a
+ * variable pointed at a stored secret by name. Applies at once, for this run
+ * only, and is recorded in the run's edit log with its label and reason;
+ * never a value. A `sandbox_is_wrong` edit is read back once the run ends,
+ * and starts `factory-sandbox` to carry it into the shared recipe.
+ */
+export function editHandler(ctx: {
+  readonly manifest: SandboxManifest;
+  readonly workspace: string;
+  readonly env: Record<string, string>;
+  readonly infoFile: string;
+  readonly logDir: string;
+  readonly secretBlob?: string;
+  readonly restart?: typeof restartApp;
+  readonly now?: () => string;
+}): (body: unknown) => Promise<{ readonly status: number; readonly body: RestartReport }> {
+  let busy = false;
+  return async (body) => {
+    const checked = checkEdit(ctx.manifest, body, ctx.secretBlob);
+    if (!checked.ok) return { status: 400, body: { ok: false, message: `not edited: ${checked.problems.join("; ")}`, names: [] } };
+    if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
+    busy = true;
+    try {
+      const report = await (ctx.restart ?? restartApp)({
+        manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, settings: checked.settings, infoFile: ctx.infoFile,
+        ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
+      });
+      const r = body as { label: EditLabel; why: string };
+      if (report.ok) recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why: r.why, names: checked.names });
+      return { status: report.ok ? 200 : 502, body: report };
+    } finally {
+      busy = false;
+    }
+  };
+}
+
 /**
  * The runner's side of `bsf sandbox run`: one command at a time, named in the
  * manifest, never one the agent sends.
@@ -231,8 +399,14 @@ export function askAppLog(url: string, lines: number, timeoutMs = 30_000): Promi
   });
 }
 
-/** Listen for restart, run and app-log requests until the process ends. */
-export function serveControl(port: number, handle: ReturnType<typeof controlHandler>, run?: ReturnType<typeof runHandler>, appLog?: ReturnType<typeof appLogHandler>): ReturnType<typeof createServer> {
+/** Listen for restart, edit, run and app-log requests until the process ends. */
+export function serveControl(
+  port: number,
+  handle: ReturnType<typeof controlHandler>,
+  run?: ReturnType<typeof runHandler>,
+  appLog?: ReturnType<typeof appLogHandler>,
+  edit?: ReturnType<typeof editHandler>,
+): ReturnType<typeof createServer> {
   const server = createServer((req, res) => {
     const send = (status: number, body: RestartReport | RunReport) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -240,7 +414,10 @@ export function serveControl(port: number, handle: ReturnType<typeof controlHand
     };
     const isRun = req.url === "/run" && run !== undefined;
     const isLog = req.url === "/app-log" && appLog !== undefined;
-    if (req.method !== "POST" || (req.url !== "/restart" && !isRun && !isLog)) return send(404, { ok: false, message: "only POST /restart, POST /run and POST /app-log are served", names: [] });
+    const isEdit = req.url === "/edit" && edit !== undefined;
+    if (req.method !== "POST" || (req.url !== "/restart" && !isRun && !isLog && !isEdit)) {
+      return send(404, { ok: false, message: "only POST /restart, POST /edit, POST /run and POST /app-log are served", names: [] });
+    }
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
@@ -263,6 +440,10 @@ export function serveControl(port: number, handle: ReturnType<typeof controlHand
       }
       if (isRun) {
         run(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));
+        return;
+      }
+      if (isEdit) {
+        edit(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the edit failed on the runner", names: [] }));
         return;
       }
       handle(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the restart failed on the runner", names: [] }));
@@ -317,6 +498,32 @@ export function askControl(url: string, set: readonly string[], timeoutMs = 600_
     const failed = (why: string) => resolve({ ok: false, message: why, names: [] });
     const payload = JSON.stringify({ set });
     const req = request(`${url}/restart`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as RestartReport;
+          resolve({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
+        } catch {
+          failed("the runner's answer could not be read");
+        }
+      });
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      failed("the runner did not answer in time");
+    });
+    req.on("error", () => failed("the app's controller on the runner could not be reached. This role may not be given one, or the app was not started with --serve."));
+    req.end(payload);
+  });
+}
+
+/** Send a free in-run sandbox edit to the control server. Returns its report, or a plain reason it could not be asked. */
+export function askEdit(url: string, edit: EditRequest, timeoutMs = 600_000): Promise<RestartReport> {
+  return new Promise((resolve) => {
+    const failed = (why: string) => resolve({ ok: false, message: why, names: [] });
+    const payload = JSON.stringify(edit);
+    const req = request(`${url}/edit`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {

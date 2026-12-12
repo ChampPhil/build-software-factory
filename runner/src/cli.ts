@@ -4334,17 +4334,42 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
     const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
-    const { appLogHandler, controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const { appLogHandler, controlHandler, editHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const blob = process.env["FACTORY_SANDBOX_ENV"];
+    const { tmpdir: controlTmpdir } = await import("node:os");
+    const logDir = join(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
+      editHandler({ manifest: loaded.manifest, workspace, env, infoFile, logDir, ...(blob === undefined ? {} : { secretBlob: blob }) }),
     );
     return await new Promise<number>(() => undefined);
+  }
+  if (second === "edit") {
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...`:
+    // a free change to this run's own sandbox. Applies at once, for this run
+    // only, and is recorded with its label and reason, never a value. A
+    // sandbox_is_wrong edit is carried into the shared recipe, once this run ends,
+    // by factory-sandbox.
+    const set: string[] = [];
+    const secretAs: string[] = [];
+    const argv = process.argv;
+    for (let i = 0; i < argv.length - 1; i += 1) {
+      if (argv[i] === "--set") set.push(argv[i + 1] as string);
+      if (argv[i] === "--secret-as") secretAs.push(argv[i + 1] as string);
+    }
+    const label = args["label"];
+    const why = args["why"];
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...');
+    if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
+    const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
+    const report = await askEdit(controlUrl(), { label, why, set, secret_as: secretAs });
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : 1;
   }
   if (second === "run") {
     // `bsf sandbox run test|build|coverage|check NAME`: one of the manifest's own
