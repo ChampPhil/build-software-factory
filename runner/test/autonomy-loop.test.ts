@@ -172,16 +172,12 @@ describe("factory-gates: decide runs when the gates failed", () => {
     }
   });
 
-  it("goes past a role in factory-run only when its agent ran", () => {
+  it("runs either the builder or hardener for an attempt", () => {
     const run = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows/factory-run.yml"), "utf8");
-    const jobs = (parseYaml(run) as { jobs: Record<string, { if: string; steps?: { run?: string }[] }> }).jobs;
-    for (const [id, role] of [["triaged", "triage"], ["reproduced", "reproduce"], ["hardened", "hardener"], ["specced", "spec"]] as const) {
-      expect(jobs[id]!.steps!.some((s) => s.run === `bsf run status "$WORK_ITEM" --ran ${role}`)).toBe(true);
-    }
-    expect(jobs["spec"]!.if).toContain("needs.hardened.outputs.proceed == 'true'");
+    const { jobs } = parseYaml(run) as { jobs: Record<string, { if: string }> };
+    expect(jobs["hardener"]?.if).toContain("needs.plan.outputs.needs_hardener == 'true'");
     for (const id of ["build", "build-host"]) {
-      expect(jobs[id]!.if).toContain("needs.specced.outputs.proceed == 'true'");
-      expect(jobs[id]!.if).not.toContain("needs.spec.result == 'success'");
+      expect(jobs[id]?.if).toContain("needs.plan.outputs.needs_hardener != 'true'");
     }
   });
 

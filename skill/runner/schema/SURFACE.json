@@ -1,6 +1,6 @@
 {
   "frozen_at": "2026-12-12",
-  "schema_major": 2,
+  "schema_major": 3,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
     "_common.json": {
@@ -767,7 +767,6 @@
         "type": "object",
         "properties": [
           "artifacts",
-          "looks",
           "media_prefix",
           "schema"
         ],
@@ -783,38 +782,6 @@
       "/properties/media_prefix": {
         "type": "string"
       },
-      "/properties/looks": {
-        "type": "array"
-      },
-      "/properties/looks/items": {
-        "type": "object",
-        "properties": [
-          "code_hash",
-          "looked_at",
-          "sha256",
-          "sheet"
-        ],
-        "required": [
-          "code_hash",
-          "looked_at",
-          "sha256"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/looks/items/properties/sha256": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/looks/items/properties/code_hash": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/looks/items/properties/looked_at": {
-        "type": "string"
-      },
-      "/properties/looks/items/properties/sheet": {
-        "type": "string"
-      },
       "/properties/artifacts": {
         "type": "array"
       },
@@ -828,13 +795,10 @@
           "id",
           "kind",
           "line",
-          "looked",
-          "looked_at",
           "observed",
           "poster",
           "role",
           "route",
-          "sheet",
           "surface",
           "viewport"
         ],
@@ -904,16 +868,6 @@
         "type": "string"
       },
       "/properties/artifacts/items/properties/surface": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/artifacts/items/properties/looked": {
-        "type": "boolean"
-      },
-      "/properties/artifacts/items/properties/looked_at": {
-        "type": "string"
-      },
-      "/properties/artifacts/items/properties/sheet": {
         "type": "string",
         "minLength": 1
       },

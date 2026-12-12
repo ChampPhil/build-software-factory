@@ -131,9 +131,9 @@ describe("default policy.yaml", () => {
     expect(doc.paths.protected).toContain(".github/bsf/**");
   });
 
-  it("lets only hardening tighten guardrails, and only definition change the definition", () => {
+  it("lets gardening and hardening tighten guardrails and protects the factory definition", () => {
     expect(doc.pipelines["product_work"]?.may_change).not.toContain("guardrails:tighten");
-    expect(doc.pipelines["gardening"]?.may_change).not.toContain("guardrails:tighten");
+    expect(doc.pipelines["gardening"]?.may_change).toContain("guardrails:tighten");
     expect(doc.pipelines["hardening"]?.may_change).toContain("guardrails:tighten");
     expect(doc.pipelines["definition"]?.may_change).toContain("definition");
     expect(doc.pipelines["definition"]?.requires).toBe("trusted_human_approval");
@@ -363,7 +363,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   // The hardener's is higher: it now chooses among four kinds of guardrail and
   // proves each one, which is instructions the old prompt did not carry.
   const CEILING: Record<string, number> = {
-    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 9_500, briefer: 7_500, triage: 6_000, scorer: 4_000,
+    builder: 11_000, verifier: 10_500, hardener: 9_500, briefer: 7_500, scorer: 4_000,
   };
   for (const [role, max] of Object.entries(CEILING)) {
     it(`${role} stays under ${max} bytes`, () => {
@@ -372,7 +372,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   }
 
   it("every role that judges or plans from the repo reads the picture of it", () => {
-    for (const role of ["spec", "builder", "verifier", "scorer", "hardener", "triage"]) {
+    for (const role of ["builder", "verifier", "scorer", "hardener"]) {
       // Roles that run bsf in their container ask it; the others are handed it as a file.
       expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
     }
@@ -591,7 +591,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(8);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(7);
   });
 });
 
@@ -1048,7 +1048,7 @@ describe("gh-aw files no repository issue about a factory run", () => {
   // Verifier run 47591362161 opened "[aw] Verifier (host access): reported
   // incomplete result" for a result the request already showed.
   it("turns every issue gh-aw would open off, in every role, and keeps the signal", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(13);
+    expect(roles.length).toBeGreaterThanOrEqual(10);
     for (const f of roles) {
       const text = readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n");
       const front = parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as { "safe-outputs": Record<string, unknown> };

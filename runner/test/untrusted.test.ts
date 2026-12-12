@@ -60,8 +60,8 @@ describe("the boundary around outside text", () => {
 describe("every role says what the boundary means", () => {
   const roles = readdirSync(WORKFLOWS).filter((f) => /^factory-role-.*\.md$/.test(f));
 
-  it("looks at all twelve roles, the decision-only triage included", () => {
-    expect(roles.length).toBe(12);
+  it("checks all eight role workflows", () => {
+    expect(roles.length).toBe(8);
   });
 
   for (const role of roles) {

@@ -34,7 +34,7 @@ describe("a role whose agent reads the repo picture is handed a read-only copy, 
 
   it("finds the roles that ask for the picture inside the sandbox", () => {
     expect(asking.length).toBeGreaterThan(0);
-    for (const r of ["builder", "verifier", "hardener", "spec"]) expect(asking, r).toContain(`factory-role-${r}.md`);
+    for (const r of ["builder", "verifier", "hardener"]) expect(asking, r).toContain(`factory-role-${r}.md`);
   });
 
   for (const file of asking) {

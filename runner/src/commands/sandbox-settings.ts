@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { readPortsRecord } from "../lib/ports.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { appLogFor, launchApp, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -112,12 +112,13 @@ export interface EditRequest {
   /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for the amendment's PR. */
   readonly why: string;
   readonly set?: readonly string[];
+  readonly unset?: readonly string[];
   readonly secret_as?: readonly string[];
 }
 
 /** An edit, checked. Carries only names: a value is resolved on the runner and never printed. */
 export type EditCheck =
-  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[] }
+  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[] }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 const MAX_EDITS = MAX_SETTINGS;
@@ -142,8 +143,10 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   else if (why.length > MAX_WHY) problems.push(`why is longer than ${MAX_WHY} characters; say it in one line`);
   const set = Array.isArray(r["set"]) ? (r["set"] as unknown[]) : [];
   const secretAs = Array.isArray(r["secret_as"]) ? (r["secret_as"] as unknown[]) : [];
-  if (set.length + secretAs.length === 0) problems.push("an edit must set or secret_as at least one name");
-  if (set.length + secretAs.length > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${set.length + secretAs.length} were given`);
+  const unset = Array.isArray(r["unset"]) ? (r["unset"] as unknown[]) : [];
+  const count = set.length + secretAs.length + unset.length;
+  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
+  if (count > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
   const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
@@ -172,7 +175,26 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
       names.push(name);
     }
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names };
+  const remove: string[] = [];
+  for (const key of unset.slice(0, MAX_EDITS)) {
+    if (typeof key !== "string") {
+      problems.push("a name to remove must be a string");
+      continue;
+    }
+    const bad = nameProblem(key);
+    if (bad !== null) problems.push(bad);
+    else if (names.includes(key)) problems.push(`${key} is given twice`);
+    else {
+      names.push(key);
+      remove.push(key);
+    }
+  }
+  try {
+    assertTestCredentials({ ...secrets, ...resolved });
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove };
 }
 
 /** What a restart did. Never carries a value. */
@@ -193,6 +215,8 @@ export async function restartApp(opts: {
   /** The sandbox's full environment, as it started. */
   readonly env: Readonly<Record<string, string>>;
   readonly settings: Readonly<Record<string, string>>;
+  readonly unset?: readonly string[];
+  readonly settingsAlreadyChecked?: boolean;
   readonly infoFile?: string;
   readonly secretBlob?: string;
   /** For a test: how the app is stopped and started. */
@@ -200,9 +224,13 @@ export async function restartApp(opts: {
   readonly stop?: () => void;
 }): Promise<RestartReport> {
   const m = opts.manifest;
-  const names = Object.keys(opts.settings).sort();
-  const checked = checkSettings(m, names.map((k) => `${k}=${opts.settings[k]}`), opts.secretBlob);
-  if (!checked.ok) return { ok: false, message: `not restarted: ${checked.problems.join("; ")}`, names: [] };
+  const names = [...Object.keys(opts.settings), ...(opts.unset ?? [])].sort();
+  if (opts.settingsAlreadyChecked !== true) {
+    const checked = checkSettings(m, names.map((k) => `${k}=${opts.settings[k]}`), opts.secretBlob);
+    if (!checked.ok) return { ok: false, message: `not restarted: ${checked.problems.join("; ")}`, names: [] };
+  }
+  const nextEnv = { ...opts.env, ...opts.settings };
+  for (const key of opts.unset ?? []) delete nextEnv[key];
   const server = serverOf(m);
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
@@ -215,7 +243,7 @@ export async function restartApp(opts: {
     command: hostAppCommand(m.commands.build, server.command),
     workspace: opts.workspace,
     first: null,
-    env: { ...opts.env, ...opts.settings },
+    env: nextEnv,
     out,
     appUrl: server.address,
     patient: m.commands.build !== null,
@@ -334,10 +362,16 @@ export function editHandler(ctx: {
     try {
       const report = await (ctx.restart ?? restartApp)({
         manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, settings: checked.settings, infoFile: ctx.infoFile,
+        unset: checked.unset, settingsAlreadyChecked: true,
         ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
       });
       const r = body as { label: EditLabel; why: string };
-      if (report.ok) recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why: r.why, names: checked.names });
+      if (report.ok) {
+        Object.assign(ctx.env, checked.settings);
+        for (const key of checked.unset) delete ctx.env[key];
+        const why = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: checked.names });
+      }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
       busy = false;

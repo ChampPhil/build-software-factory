@@ -169,13 +169,6 @@ describe("launchers are executable wherever a workflow copies them (fix 13)", ()
   });
 });
 
-describe("the triage role always ends its run with a noop (fix 22)", () => {
-  it("tells the agent to call noop after writing its outcome file", () => {
-    const text = roleText("triage");
-    expect(text).toContain("`noop` safe output");
-  });
-});
-
 describe("only the first attempt may open a pull request (fix 19)", () => {
   it("factory-run hands the builder the existing PR number, and the builder pushes to it", () => {
     const run = readFileSync(join(WF, "factory-run.yml"), "utf8");

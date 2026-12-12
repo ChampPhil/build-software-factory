@@ -12,15 +12,14 @@ const allowed = (text: string): string[] =>
 describe("applying research hosts to the builder role", () => {
   it("adds the repo's stack to the real builder template, keeping everything else", () => {
     const { text, added } = addAllowedHosts(BUILDER, ["nextjs.org", "react.dev", "nodejs.org"]);
-    // nodejs.org is already a default, so only the two new ones are added.
-    expect(added).toEqual(["nextjs.org", "react.dev"]);
-    expect(allowed(text)).toEqual(expect.arrayContaining(["api.anthropic.com", "github", "nextjs.org", "react.dev"]));
+    expect(added).toEqual(["nextjs.org", "react.dev", "nodejs.org"]);
+    expect(allowed(text)).toEqual(expect.arrayContaining(["cdn.playwright.dev", "nextjs.org", "react.dev"]));
     // The prompt body is untouched.
     expect(text.split("\n---\n")[1]).toBe(BUILDER.split("\n---\n")[1]);
   });
 
   it("is a no-op when every host is already there", () => {
-    expect(addAllowedHosts(BUILDER, ["github", "nodejs.org"]).text).toBe(BUILDER);
+    expect(addAllowedHosts(BUILDER, ["cdn.playwright.dev"]).text).toBe(BUILDER);
   });
 
   it("accepts hostnames and nothing else", () => {

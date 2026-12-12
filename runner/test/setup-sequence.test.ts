@@ -194,7 +194,7 @@ describe("a setup writer stopped on budget", () => {
     const failure = readRecord(store.get(SETUP_RECORD_PATH), "now").last_failure;
     expect(failure?.code).toBe("budget-stop");
     expect(failure?.detail).toContain("spent $0.024 and reached its cap of $0.02");
-    expect(failure?.detail).toContain("budget.monthly_usd");
+    expect(failure?.detail).toContain("monthly budget");
   });
 });
 

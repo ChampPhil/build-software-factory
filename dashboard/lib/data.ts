@@ -678,7 +678,7 @@ export function useActions(client: GitHubClient | null, version = 0): Loaded<{
 
 interface RequestWaiting {
   readonly status?: string;
-  readonly waiting?: { readonly for: string; readonly ends_when: string; readonly acting?: boolean };
+  readonly waiting?: { readonly for: string; readonly ends_when: string; readonly since: string; readonly state: string; readonly acting?: boolean };
 }
 
 export function useRequestWaiting(client: GitHubClient | null, workItem: string | null): Loaded<RequestWaiting | null> {

@@ -138,6 +138,17 @@ describe("editHandler", () => {
     expect(readEdits(ctx.logDir)).toEqual([]);
   });
 
+  it("keeps successful edits for later commands and allows removing a variable", async () => {
+    const ctx = baseCtx();
+    const restart = vi.fn().mockResolvedValue({ ok: true, message: "ok", names: [] });
+    const edit = editHandler({ ...ctx, restart });
+    await edit({ label: "for_this_check", why: "set the cap", set: ["CAP=10"] });
+    await edit({ label: "for_this_check", why: "drop the flag", unset: ["PLAIN"] });
+    expect(ctx.env).toEqual({ CAP: "10" });
+    expect(restart.mock.calls[1]?.[0].unset).toEqual(["PLAIN"]);
+    expect(readEdits(ctx.logDir).map((entry) => entry.names)).toEqual([["CAP"], ["PLAIN"]]);
+  });
+
   it("refuses a second edit while one is still running", async () => {
     const ctx = baseCtx();
     let release: (v: { ok: boolean; message: string; names: string[] }) => void = () => undefined;

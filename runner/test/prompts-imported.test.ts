@@ -13,7 +13,7 @@ const roles = readdirSync(WORKFLOWS_DIR).filter((f) => /^factory-(role|setup)-.*
 
 describe("every role workflow imports its prompt", () => {
   it("covers every role, setup agent and walkthrough", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(14);
+    expect(roles.length).toBeGreaterThanOrEqual(10);
   });
 
   for (const role of roles) {

@@ -4283,24 +4283,26 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return await new Promise<number>(() => undefined);
   }
   if (second === "edit") {
-    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...`:
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...`:
     // a free change to this run's own sandbox. Applies at once, for this run
     // only, and is recorded with its label and reason, never a value. A
     // sandbox_is_wrong edit is carried into the shared recipe once this run
     // ends: `bsf sandbox report` reads it back and starts an amendment.
     const set: string[] = [];
     const secretAs: string[] = [];
+    const unset: string[] = [];
     const argv = process.argv;
     for (let i = 0; i < argv.length - 1; i += 1) {
       if (argv[i] === "--set") set.push(argv[i + 1] as string);
       if (argv[i] === "--secret-as") secretAs.push(argv[i + 1] as string);
+      if (argv[i] === "--unset") unset.push(argv[i + 1] as string);
     }
     const label = args["label"];
     const why = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...');
     if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
-    const report = await askEdit(controlUrl(), { label, why, set, secret_as: secretAs });
+    const report = await askEdit(controlUrl(), { label, why, set, unset, secret_as: secretAs });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
     return report.ok ? 0 : 1;
   }

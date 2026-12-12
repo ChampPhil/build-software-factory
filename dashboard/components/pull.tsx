@@ -177,6 +177,16 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         </div>
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
+      {open && waiting !== undefined && (
+        <section className={waiting.acting ? "waiting-note acting" : "waiting-note"} data-waiting={waiting.state}>
+          <p className="waiting-lead">{waiting.acting ? "The factory is working on this" : "Waiting for"}</p>
+          <dl>
+            <dt>What</dt><dd>{waiting.for}</dd>
+            <dt>It ends when</dt><dd>{waiting.ends_when}</dd>
+            <dt>Since</dt><dd><time dateTime={waiting.since}>{ago(waiting.since)}</time></dd>
+          </dl>
+        </section>
+      )}
 
 
       <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />

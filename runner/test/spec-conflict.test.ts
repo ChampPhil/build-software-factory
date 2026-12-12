@@ -136,9 +136,9 @@ describe("the limits are held where new text is written, not in the stored recor
 });
 
 describe("the spec prompt lets the repository's own rules decide", () => {
-  const t = roleText("spec");
-  it("reads the repository's rules and raises conflicts in the structured field", () => {
-    for (const w of ["repo-prose.md", "wiki", "`conflicts`", "conflicts_raised", "3 sentences and 400 characters"]) expect(t).toContain(w);
+  const t = roleText("builder");
+  it("reads the repository rules and resolves conflicts before changing code", () => {
+    for (const w of ["repo-prose.md", "Stay within the policy", "three sentences and 400 characters"]) expect(t).toContain(w);
     expect(t).not.toContain("CONFLICT:");
   });
   it("carries no fixed rule against a file the repository's rules may require", () => {
@@ -183,28 +183,11 @@ function specFile(spec: Record<string, unknown>): string {
 }
 
 describe("conflicts stop the pipeline before any build", () => {
-  it("holds the work item for the person, asks on the issue, and stores no plan", async () => {
+  it("rejects the plan without sending a question to the person", async () => {
     const w = await world();
-    const r = await writeSpec(w.gh, w.WI, specFile({ conflicts: [conflict] }), w.now, base);
-    expect(r.held).toBe(true);
-    const item = await w.read();
-    // Not running: the run's next step (`bsf run status`) goes no further, so nothing is built.
-    expect(item["status"]).toBe("queued");
-    expect(item["blocked"]).toMatchObject({ kind: "person", who: "you", ref: "#5" });
-    expect(item["spec"]).toBeNull();
-    expect(item["conflicts_raised"]).toEqual([conflict]);
-    expect((await w.ledger()).open[0]).toMatchObject({ status: "queued" });
-    expect(w.comments).toHaveLength(1);
-    expect(w.comments[0]).toContain(conflict.file);
-    expect(w.comments[0]).toContain(conflict.instead);
-  });
-  it("asks again for a later, different conflict but never twice for the same one", async () => {
-    const w = await world();
-    await writeSpec(w.gh, w.WI, specFile({ conflicts: [conflict] }), w.now, base);
-    await writeSpec(w.gh, w.WI, specFile({ conflicts: [conflict] }), w.now, base);
-    expect(w.comments).toHaveLength(1);
-    await writeSpec(w.gh, w.WI, specFile({ conflicts: [{ ...conflict, file: ".github/workflows/other.yml" }] }), w.now, base);
-    expect(w.comments).toHaveLength(2);
+    await expect(writeSpec(w.gh, w.WI, specFile({ conflicts: [conflict] }), w.now, base)).rejects.toThrow("Choose an implementation allowed by the repository policy");
+    expect(await w.read()).toMatchObject({ status: "running", spec: null });
+    expect(w.comments).toHaveLength(0);
   });
   it("stores the plan and goes on when there are none, naming the files a person must review", async () => {
     const w = await world();

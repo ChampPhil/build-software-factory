@@ -84562,8 +84562,10 @@ function checkEdit(m, req, secretBlob) {
   else if (why2.length > MAX_WHY) problems.push(`why is longer than ${MAX_WHY} characters; say it in one line`);
   const set = Array.isArray(r["set"]) ? r["set"] : [];
   const secretAs = Array.isArray(r["secret_as"]) ? r["secret_as"] : [];
-  if (set.length + secretAs.length === 0) problems.push("an edit must set or secret_as at least one name");
-  if (set.length + secretAs.length > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${set.length + secretAs.length} were given`);
+  const unset = Array.isArray(r["unset"]) ? r["unset"] : [];
+  const count2 = set.length + secretAs.length + unset.length;
+  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
+  if (count2 > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count2} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
   const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
@@ -84592,13 +84594,36 @@ function checkEdit(m, req, secretBlob) {
       names2.push(name);
     }
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2 };
+  const remove = [];
+  for (const key of unset.slice(0, MAX_EDITS)) {
+    if (typeof key !== "string") {
+      problems.push("a name to remove must be a string");
+      continue;
+    }
+    const bad = nameProblem(key);
+    if (bad !== null) problems.push(bad);
+    else if (names2.includes(key)) problems.push(`${key} is given twice`);
+    else {
+      names2.push(key);
+      remove.push(key);
+    }
+  }
+  try {
+    assertTestCredentials({ ...secrets, ...resolved });
+  } catch (error) {
+    problems.push(error.message);
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove };
 }
 async function restartApp(opts) {
   const m = opts.manifest;
-  const names2 = Object.keys(opts.settings).sort();
-  const checked = checkSettings(m, names2.map((k) => `${k}=${opts.settings[k]}`), opts.secretBlob);
-  if (!checked.ok) return { ok: false, message: `not restarted: ${checked.problems.join("; ")}`, names: [] };
+  const names2 = [...Object.keys(opts.settings), ...opts.unset ?? []].sort();
+  if (opts.settingsAlreadyChecked !== true) {
+    const checked = checkSettings(m, names2.map((k) => `${k}=${opts.settings[k]}`), opts.secretBlob);
+    if (!checked.ok) return { ok: false, message: `not restarted: ${checked.problems.join("; ")}`, names: [] };
+  }
+  const nextEnv = { ...opts.env, ...opts.settings };
+  for (const key of opts.unset ?? []) delete nextEnv[key];
   const server = serverOf(m);
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
@@ -84611,7 +84636,7 @@ async function restartApp(opts) {
     command: hostAppCommand(m.commands.build, server.command),
     workspace: opts.workspace,
     first: null,
-    env: { ...opts.env, ...opts.settings },
+    env: nextEnv,
     out,
     appUrl: server.address,
     patient: m.commands.build !== null
@@ -84688,10 +84713,17 @@ function editHandler(ctx) {
         env: ctx.env,
         settings: checked.settings,
         infoFile: ctx.infoFile,
+        unset: checked.unset,
+        settingsAlreadyChecked: true,
         ...ctx.secretBlob === void 0 ? {} : { secretBlob: ctx.secretBlob }
       });
       const r = body;
-      if (report.ok) recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: r.why, names: checked.names });
+      if (report.ok) {
+        Object.assign(ctx.env, checked.settings);
+        for (const key of checked.unset) delete ctx.env[key];
+        const why2 = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: checked.names });
+      }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
       busy = false;
@@ -86498,7 +86530,7 @@ init_guardrails();
 init_sandbox();
 init_store();
 init_picture();
-var ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
+var ROLES = ["builder", "verifier", "hardener", "scorer"];
 var ADDED_ROLES = ["briefer", "picture"];
 var UPDATE_INSTALL = "run the update install: `node scripts/install-factory.mjs --into <checkout>` from the skill folder (it restores missing files and keeps yours; see references/re-running.md)";
 var CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"];
@@ -88604,8 +88636,7 @@ var COMMAND_NEEDS = {
   credentials: LOCAL("it reports which credentials the step was given, so it cannot require them"),
   surfaces: LOCAL("it reads the checkout"),
   evidence: LOCAL("it adds to files in the run's own folder"),
-  look: LOCAL("it reads one picture and writes a copy of it beside it"),
-  sheet: LOCAL("it reads pictures or a recording and writes one sheet beside them"),
+  phase: LOCAL("it records a phase for the builder live feed"),
   "step-report": ON_GITHUB,
   "dashboard-link": LOCAL("it builds a link from the repository name"),
   dashboard: LOCAL("it opens the dashboard on a developer's machine"),
@@ -92360,17 +92391,19 @@ async function sandboxCommandCli(second, args, third, fourth) {
   if (second === "edit") {
     const set = [];
     const secretAs = [];
+    const unset = [];
     const argv = process.argv;
     for (let i = 0; i < argv.length - 1; i += 1) {
       if (argv[i] === "--set") set.push(argv[i + 1]);
       if (argv[i] === "--secret-as") secretAs.push(argv[i + 1]);
+      if (argv[i] === "--unset") unset.push(argv[i + 1]);
     }
     const label = args["label"];
     const why2 = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--secret-as K=SECRET]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...');
     if (typeof why2 !== "string" || why2.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit: askEdit2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
-    const report = await askEdit2(controlUrl2(), { label, why: why2, set, secret_as: secretAs });
+    const report = await askEdit2(controlUrl2(), { label, why: why2, set, unset, secret_as: secretAs });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}
 `);
     return report.ok ? 0 : 1;
