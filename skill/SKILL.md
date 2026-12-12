@@ -771,18 +771,18 @@ not a rule until a label says so. `bsf assess fundamentals` refuses a
 
 `references/phase-2-sandbox.md`, "Research first"
 
-Before anything is written for the private copy, start a separate research
-agent in the person's checkout. It is a subagent of yours, it only reads, and it
-may run the product's own start and test commands. It reads the names of
-settings, never their values. It follows `templates/bsf/factory-setup-researcher.md`
-(the installer puts that file in `.github/bsf/`) and writes
-`.factory/sandbox/research.md` in seven fixed sections. Wait for the file. Do not
-write the journeys or the sandbox record from your own reading alone: write them
-from `research.md`, and answer each of its findings in the record's
-`from_research` list. `bsf setup research-check` fails until the file is
-complete and every finding is answered, and `bsf setup boot` runs it first. Tell
-the person, in plain words, that you are finding out how their product already
-runs before you build a private copy of it.
+Before anything is written for the private copy, find out how the product
+already runs: how it starts, how it is tested, what it needs from outside,
+and where each main journey really lives. Read the code, the scripts, the
+container files and the tests yourself, right here — never with a separate
+research subagent you then have to wait on and read back. A subagent can
+only hand you its own words for what it found; checking those words against
+what the sandbox record says is matching a paraphrase, not a fact, and that
+is why setup used to loop on a real answer it could not recognize. Reading
+it yourself and acting on what you read cannot lose that in translation. It
+reads the names of settings, never their values. Tell the person, in plain
+words, that you are finding out how their product already runs before you
+build a private copy of it.
 
 ## 2 — Private copy of the app
 

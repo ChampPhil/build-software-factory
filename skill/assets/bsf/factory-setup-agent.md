@@ -430,12 +430,21 @@ report has something wrong or left undone, put it in `problems`: `what`,
 
 ## How a failed boot is repaired
 
-Before you write the recipe, read the researcher's file: `/tmp/gh-aw/agent/bsf/setup/research.md`
-when it is there, else `.factory/sandbox/research.md`. Keep its findings and leave
-the file where it is: it is saved with your round. Then write `from_research` in the manifest: one entry for each finding in its
-sections 2 to 5, `{ "finding", "status", "why" }`. `status` is `followed` when
-the recipe does what the finding says, or `differs` when it does not, and `why`
-says why.
+Before you write the recipe again, find out how the failing piece really
+works by reading this repo yourself: the source the failing command ran, the
+config it reads, the container or compose file that starts it, its own
+tests. Do this in this same run, as part of writing the recipe — never by
+waiting on a separate research step, because a second agent reading the
+repo on its own can only describe what it found in its own words, and a
+check that tries to match those words back to yours is guessing at a
+paraphrase, not reading a fact. One agent reading the repo and then acting
+on what it read cannot lose that fact in translation.
+
+If `.factory/sandbox/research.md` exists from an earlier round, read it for
+what was already found; you do not have to rediscover it. You may add a line
+under the section it belongs to when you learn something that will help a
+later round, but nothing checks that file and nothing requires you to answer
+it line by line.
 
 `previous/` holds the last round's design (`setup-round-1`, `setup-round-2`)
 and what the trial measured (`trial-round-*/trial.json`): each step's command,

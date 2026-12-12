@@ -20,13 +20,13 @@ a line in this repo's recipe. It is not a new factory feature.
 ## Research for the one missing thing
 
 When a role's sandbox report names something the sandbox lacked, research
-that one thing before you edit: where the repo or the open web says the product
-does it, whether a test mode exists, and what the product does without it.
-Add what you find to `.factory/sandbox/research.md`, under the section it belongs
-to. Never rewrite the file. Then answer the new finding in the record's
-`from_research` list. After setup, the recipe workflow does this with its own
-`research` job before the writer; on your machine, use a research agent the same
-way the setup does (`phase-2-sandbox.md`, "Research first").
+that one thing yourself, right here, before you edit: where the repo or the
+open web says the product does it, whether a test mode exists, and what the
+product does without it (`phase-2-sandbox.md`, "Research first"). Do this in
+the same run as the edit, not with a separate research agent you then have to
+read back: a second agent can only hand you its own words for what it found,
+and matching those words to the fact they describe is not the same as
+reading the fact.
 
 ## The questions, in order
 

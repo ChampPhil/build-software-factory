@@ -14,7 +14,6 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeAnsweredResearch } from "./helpers/research-fixture.js";
 import {
   autoStage,
   bootDiff,
@@ -220,14 +219,6 @@ describe("bsf setup boot from the person's machine", () => {
     expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
   });
 
-  it("refuses to boot on research nobody has read, and dispatches nothing", async () => {
-    const root = mkdtempSync(join(tmpdir(), "bsf-noresearch-"));
-    const w = fakeWorld(root);
-    expect(await runLocalBoot(root, { stage: "boot" }, w)).toBe(1);
-    expect(w.out.join("\n")).toMatch(/no research file/);
-    expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
-  });
-
   it("refuses a branch origin does not have", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-unpushed-"));
     const w = fakeWorld(root, { "git rev-parse origin/": { status: 0, stdout: "0000000\n", stderr: "" } });
@@ -237,7 +228,6 @@ describe("bsf setup boot from the person's machine", () => {
 
   it("checks the recipe, dispatches with the branch as the workflow ref, finds the run, downloads, and records from the files", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-boot-"));
-    writeAnsweredResearch(join(root, ".factory/sandbox/research.md"), join(root, ".factory/sandbox/manifest.json"));
     const w = fakeWorld(root);
     const code = await runLocalBoot(root, { stage: "boot", until: "sign_in", pollMs: 1 }, w);
     expect(code).toBe(1);

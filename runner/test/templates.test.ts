@@ -10,7 +10,6 @@ import { execBitProblems } from "../src/commands/doctor.js";
 import { assertValid, validate } from "../src/lib/schema.js";
 import type { Policy } from "../src/lib/types.js";
 import { promptOf } from "./helpers/role-text.js";
-import { RESEARCH_SECTIONS } from "../src/commands/research-check.js";
 
 /**
  * The shipped defaults are validated here, so templates and schemas cannot
@@ -449,7 +448,7 @@ describe("trigger workflows", () => {
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
+      "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });
@@ -850,7 +849,7 @@ describe("setup workflows that push with the App's token", () => {
 });
 
 describe("the budget in the workflows", () => {
-  const AGENT_FILES = readdirSync(WORKFLOWS).filter((f) => /^factory-(role-.*|setup-agent|setup-researcher)\.md$/.test(f));
+  const AGENT_FILES = readdirSync(WORKFLOWS).filter((f) => /^factory-(role-.*|setup-agent)\.md$/.test(f));
   const fm = (f: string): Record<string, unknown> => {
     const text = readFileSync(join(WORKFLOWS, f), "utf8");
     return parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as Record<string, unknown>;
@@ -970,7 +969,7 @@ describe("the budget in the workflows", () => {
         jobs: Record<string, { uses?: string; needs?: string | string[]; with?: Record<string, string> }>;
       };
       for (const [id, job] of Object.entries(wf.jobs ?? {})) {
-        if (!/factory-(role-|setup-agent|setup-researcher)/.test(job.uses ?? "")) continue;
+        if (!/factory-(role-|setup-agent)/.test(job.uses ?? "")) continue;
         const key = job.with?.["budget_key"];
         expect(key, `${f}:${id} passes no budget_key`).toBe(`\${{ github.run_id }}-\${{ github.run_attempt }}-${id}`);
         const settle = wf.jobs[`${id}-budget`];
@@ -988,11 +987,10 @@ describe("the budget in the workflows", () => {
       }
     }
   });
-  it("a trial replaces the stubs folder instead of copying into it (an amendment's new stubs must land at the path the manifest names)", () => {
-    const trial = readFileSync(join(TEMPLATES, "workflows", "factory-setup-trial.yml"), "utf8");
-    const copy = trial.split("\n").find((l) => l.includes("cp -R") && l.toLowerCase().includes("design") && l.includes("/stubs"));
-    expect(copy, "factory-setup-trial.yml copies no stubs").toBeDefined();
-    expect(copy, "factory-setup-trial.yml copies stubs without clearing the old folder first").toMatch(/rm -rf \.factory\/sandbox\/stubs/);
+  it("a boot replaces the stubs folder instead of copying into it (an amendment's new stubs must land at the path the manifest names)", () => {
+    const steps = readFileSync(join(ROOT, "runner/src/commands/setup-steps.ts"), "utf8");
+    expect(steps).toMatch(/rmSync\(home, \{ recursive: true, force: true \}\)/);
+    expect(steps.indexOf("rmSync(home")).toBeLessThan(steps.indexOf("cpSync(savedStubs, home"));
     const pr = readFileSync(join(ROOT, "runner/src/commands/setup-pr.ts"), "utf8");
     expect(pr).toMatch(/rmSync\(join\(root, "\.factory\/sandbox\/stubs"/);
   });
@@ -1167,29 +1165,34 @@ describe("the write token", () => {
   });
 });
 
-describe("the setup researcher", () => {
-  const role = readFileSync(join(TEMPLATES, "bsf/factory-setup-researcher.md"), "utf8");
-  const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup-researcher.md"), "utf8");
-
-  it("is a small role file with the seven headings code checks, in order", () => {
-    expect(Buffer.byteLength(role)).toBeLessThan(6000);
-    const headings = [...role.matchAll(/^## (\d)\. (.*)$/gm)].map((m) => `${m[1]}. ${m[2]}`);
-    expect(headings).toEqual(RESEARCH_SECTIONS.map((t, i) => `${i + 1}. ${t}`));
-    expect(role).toMatch(/verdict: adopt/);
-    expect(role).toMatch(/NAMES of settings/);
+describe("setup is one agent session, not a researcher handed off to a writer", () => {
+  // Issue #157: a separate researcher wrote research.md in its own words, and
+  // the writer's from_research lines had to text-match that wording. Research
+  // reworded between rounds, the match broke, and setup looped failing boot
+  // for no real reason. The fix is one session that reads the repo and writes
+  // the recipe itself, so there is no separate wording to match.
+  it("has no separate researcher role, workflow, or compiled lock", () => {
+    for (const f of [
+      "templates/bsf/factory-setup-researcher.md",
+      "templates/workflows/factory-setup-researcher.md",
+      "templates/compiled/factory-setup-researcher.lock.yml",
+    ]) {
+      expect(existsSync(join(ROOT, f)), f).toBe(false);
+    }
   });
 
-  it("is wired like the setup agent: its own workflow imports it at run time", () => {
-    expect(wf).toContain("{{#runtime-import .github/bsf/factory-setup-researcher.md}}");
-    expect(wf).toContain("gh-aw-factory-setup-researcher-${{ github.run_id }}-${{ inputs.budget_key }}");
-    expect(wf).toContain("bsf budget reserve");
-  });
-
-  it("runs in the recipe workflow before the writer, which waits for it and its settlement", () => {
+  it("the recipe workflow has no research job, and the writer needs only plan", () => {
     const recipe = parseYaml(readFileSync(join(TEMPLATES, "workflows/factory-setup-recipe.yml"), "utf8")) as {
       jobs: Record<string, { uses?: string; needs?: string | string[] }>;
     };
-    expect(recipe.jobs["research"]?.uses).toBe("./.github/workflows/factory-setup-researcher.lock.yml");
-    expect(recipe.jobs["writer"]?.needs).toEqual(expect.arrayContaining(["research", "research-budget"]));
+    expect(recipe.jobs["research"]).toBeUndefined();
+    expect(recipe.jobs["research-budget"]).toBeUndefined();
+    expect(recipe.jobs["writer"]?.needs).toEqual(["plan"]);
+  });
+
+  it("the setup agent researches a repair itself instead of reading a researcher's file", () => {
+    const role = readFileSync(join(TEMPLATES, "bsf/factory-setup-agent.md"), "utf8");
+    expect(role).not.toMatch(/read the researcher's file/);
+    expect(role).not.toMatch(/from_research/);
   });
 });

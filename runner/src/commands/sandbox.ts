@@ -56,7 +56,12 @@ export interface SandboxManifest {
   readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary"; readonly convert?: string };
   /** How people or programs use the product, in a form that fits any product (2.0.4). A record with only `app_url` is read as one web way. */
   readonly use?: SandboxUse;
-  /** One line per finding in the research file: followed, or differs and why (2.0.4). */
+  /**
+   * One line per finding in the research file: followed, or differs and why.
+   * Kept in the schema for a manifest written before setup became one
+   * session; nothing writes or checks it any more, and a new manifest should
+   * not set it.
+   */
   readonly from_research?: readonly { readonly finding: string; readonly status: "followed" | "differs"; readonly why: string }[];
   /** Home-folder download caches, added to the built-in defaults (2.0.4). */
   readonly download_caches?: readonly string[];
