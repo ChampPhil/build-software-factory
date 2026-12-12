@@ -166,7 +166,7 @@ export function proseViolations(audit: ProseAuditResult, list: GuardrailList): r
 /** What one pull request is about: one class, at most `files_per_tidy_pr` files. */
 export interface FixItem {
   readonly cls: string;
-  readonly kind: GuardrailKind;
+  readonly kind: GuardrailKind | "discovery";
   readonly title: string;
   readonly requires: string;
   readonly why: string;
@@ -216,6 +216,9 @@ const KIND_WORDS: Readonly<Record<GuardrailKind, string>> = {
 
 /** The text a builder is handed: what the rule is, what breaks it, and the bar the change is held to. */
 export function itemBody(item: FixItem): string {
+  if (item.kind === "discovery") {
+    return "Look for an important behavior or invariant that no guardrail protects. Choose one group of related gaps, then add and prove every guardrail that holds up for that group. Keep the change within 20 files. If the code already has adequate checks, report what you checked and open no pull request.";
+  }
   const out = [
     `The owners agreed to a guardrail, ${KIND_WORDS[item.kind]}, and the code does not keep it yet. Bring the code under it.`,
     "",
@@ -486,7 +489,17 @@ export function waitingNote(unreadFiles: number, partsLater: number, stopped: st
   return `${bits.join(" and ")} not checked tonight because ${why}. They go first next run.`;
 }
 
-export async function runGarden(opts: GardenOptions): Promise<GardenReport> {
+const GUARDRAIL_DISCOVERY: FixItem = {
+  cls: "guardrail-discovery",
+  kind: "discovery",
+  title: "Add guardrails for an uncovered part of the code",
+  requires: "",
+  why: "",
+  files: [],
+  lines: [],
+};
+
+export async function runGarden(opts: GardenOptions & { readonly discoverGuardrails?: boolean }): Promise<GardenReport> {
   const store = new FactoryStore(opts.gh);
   const notes: string[] = [];
   const ledger = await store.ledger(opts.now);
@@ -536,7 +549,10 @@ export async function runGarden(opts: GardenOptions): Promise<GardenReport> {
 
   /* 4. fix */
   const live = violations.filter((v) => v.path === "" ? !claimed.classes.has(v.cls) : !claimed.files.has(v.path));
-  const items = fixItems(live);
+  const repairs = fixItems(live);
+  const discover = opts.discoverGuardrails === true && head !== audit?.commit &&
+    repairs.length === 0 && !claimed.classes.has(GUARDRAIL_DISCOVERY.cls);
+  const items = discover ? [GUARDRAIL_DISCOVERY] : repairs;
   const result = await fileFixItems({
     gh: opts.gh, store, ledger, now: opts.now, items, scopes: claimed.scopes,
     ...(opts.plan === true ? { plan: true } : {}),

@@ -396,10 +396,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
-  bsf guardrail-finder collect --out DIR
-      What the guardrail finder reads beside the picture: the guardrail list and the last changes.
-  bsf guardrail-finder file --from PATH [--plan]
-      File the finder's proposals as ONE hardening request. Files nothing while an earlier one is open.
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
@@ -846,18 +842,6 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
-    case "guardrail-finder": {
-      const g = await import("./commands/guardrail-finder.js");
-      if (second === "collect") {
-        const r = g.collect({ root: process.cwd(), out: requireOut(args, "usage: bsf guardrail-finder collect --out DIR") });
-        process.stdout.write(`${r.guardrails} guardrail(s) and ${r.changes} recent change(s) written for the finder\n`);
-        return 0;
-      }
-      if (second !== "file" || typeof args["from"] !== "string") die("usage: bsf guardrail-finder collect --out DIR | bsf guardrail-finder file --from PATH [--plan]");
-      const r = await g.fileFinderItem({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), from: args["from"], ...(args["plan"] === true ? { plan: true } : {}) });
-      process.stdout.write(`${r.why}\n`);
-      return 0;
-    }
     case "picture": {
       const cfg = await factoryConfig();
       return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
@@ -3147,6 +3131,7 @@ async function gardenCommand(second: string | undefined, args: Args): Promise<nu
   if (ai === null) process.stdout.write("no model key here, so the written rules are not read tonight\n");
   const report = await garden.runGarden({
     gh, now, root, list, ai, freeSlots, checked,
+    discoverGuardrails: args["discover-guardrails"] === true,
     surfaces: await surfaces(),
     ...(args["plan"] === true ? { plan: true } : {}),
   });

@@ -1,6 +1,6 @@
 {
   "frozen_at": "2026-12-12",
-  "schema_major": 1,
+  "schema_major": 2,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
     "_common.json": {
@@ -970,7 +970,6 @@
           "chief_of_staff",
           "garden_confirm",
           "garden_flag",
-          "guardrail_finder",
           "hardener",
           "judge",
           "picture",
@@ -1011,9 +1010,6 @@
         "type": "string"
       },
       "/properties/models/properties/picture": {
-        "type": "string"
-      },
-      "/properties/models/properties/guardrail_finder": {
         "type": "string"
       },
       "/properties/models/properties/garden_flag": {
@@ -3124,6 +3120,7 @@
           "answers",
           "blocks",
           "conceptual",
+          "decisions",
           "documents",
           "focus",
           "problems",
@@ -3147,6 +3144,14 @@
         "maxItems": 3
       },
       "/properties/summary/items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "/properties/decisions": {
+        "type": "array"
+      },
+      "/properties/decisions/items": {
         "type": "string",
         "minLength": 1,
         "maxLength": 200

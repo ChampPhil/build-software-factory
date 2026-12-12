@@ -270,7 +270,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: bsf garden --checked "$RUNNER_TEMP/garden-checked.json"
+        run: bsf garden --discover-guardrails --checked "$RUNNER_TEMP/garden-checked.json"
     outputs:
       audit_work_item: ${{ steps.garden.outputs.audit_work_item }}
       audit_commit: ${{ steps.garden.outputs.audit_commit }}

@@ -43,7 +43,6 @@ jobs:
     outputs:
       model_scorer: ${{ steps.models.outputs.model_scorer }}
       model_picture: ${{ steps.models.outputs.model_picture }}
-      model_guardrail_finder: ${{ steps.models.outputs.model_guardrail_finder }}
       picture_due: ${{ steps.picture.outputs.due }}
       picture_since: ${{ steps.picture.outputs.since }}
       due: ${{ steps.check.outputs.due }}
@@ -194,43 +193,6 @@ jobs:
     uses: ./.github/workflows/factory-budget-settle.yml
     with:
       key: ${{ github.run_id }}-${{ github.run_attempt }}-picture
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # After the picture was rebuilt: an agent reads it with the guardrail list and
-  # proposes guardrails for the parts nothing covers, with no cap on how many.
-  # `bsf guardrail-finder file` files them as ONE hardening request. Skipped
-  # when the picture was not rebuilt. This runs on the review's own schedule,
-  # because that is when the picture is freshly rebuilt, but what it spends
-  # is billed against gardening's budget (pipeline: gardening, below): finding
-  # what gardening has nothing to keep yet is gardening's own work, not the
-  # review's.
-  guardrail-finder:
-    needs: [due, picture, picture-budget]
-    if: needs.picture.result == 'success'
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-      id-token: write
-      issues: write
-      pull-requests: read
-    uses: ./.github/workflows/factory-role-guardrail-finder.lock.yml
-    with:
-      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-guardrail-finder
-      model: ${{ needs.due.outputs.model_guardrail_finder }}
-      work_item: guardrail-finder
-      pipeline: gardening
-    secrets: inherit
-
-  guardrail-finder-budget:
-    needs: guardrail-finder
-    if: always() && needs.guardrail-finder.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-guardrail-finder
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 

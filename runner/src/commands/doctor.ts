@@ -55,10 +55,10 @@ const ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"] as
  * Roles added after the first release. They need no model line of their own
  * (a stand-in model runs them), so a missing line says nothing about whether
  * they are wanted. They are always checked. Named by their file, so the
- * finder's model line (`guardrail_finder`) and its files (`guardrail-finder`)
+
  * are never confused.
  */
-const ADDED_ROLES = ["briefer", "picture", "guardrail-finder"] as const;
+const ADDED_ROLES = ["briefer", "picture"] as const;
 type RoleName = (typeof ROLES)[number] | (typeof ADDED_ROLES)[number];
 /**
  * The fix for a missing file the factory itself ships: the update install

@@ -29,7 +29,6 @@ export const STAND_INS: Readonly<Record<string, string>> = {
   garden_flag: "triage",
   garden_confirm: "builder",
   // 2.0.0: reads the fresh picture and the guardrail list and says what has no guardrail. Reading code is the picture's skill.
-  guardrail_finder: "picture",
 };
 
 const named = (cfg: ModelSettings | null | undefined, role: string): string | undefined => {

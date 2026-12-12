@@ -51,7 +51,7 @@ pipelines:
   product_work:
     may_change: [code, tests]
   gardening:
-    may_change: [code, tests]
+    may_change: [code, tests, "guardrails:tighten"]
   hardening:
     # Hardening adds and tightens guardrails of every kind (the list, the
     # tools' configs, formal specs), tests and refactors. Weakening one still

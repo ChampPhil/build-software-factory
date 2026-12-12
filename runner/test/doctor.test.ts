@@ -319,7 +319,7 @@ describe("the picture of the repo", () => {
 
 describe("rolesOf and rubricsOf", () => {
   it("follow the factory's own config", () => {
-    expect(rolesOf({ models: { triage: "a", builder: "b" } })).toEqual(["triage", "builder", "briefer", "picture", "guardrail-finder"]);
+    expect(rolesOf({ models: { triage: "a", builder: "b" } })).toEqual(["triage", "builder", "briefer", "picture"]);
     expect(rubricsOf({ pipelines: { product_work: {}, gardening: {} } })).toEqual([
       "product_work.yaml",
       "gardening.yaml",

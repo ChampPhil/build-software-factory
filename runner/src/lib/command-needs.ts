@@ -178,9 +178,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "picture write": ON_GITHUB,
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,
-  "guardrail-finder": LOCAL("the agent and the runner both use it; each sub-command that talks to GitHub says so below"),
-  "guardrail-finder collect": LOCAL("it reads the checkout and the guardrail list"),
-  "guardrail-finder file": ON_GITHUB,
   // `--trial FILE` only prints where a trial's time went; without it the report goes to GitHub.
   // Planning reads GitHub (the newest release, the open pull request), and the pull request step writes to it.
   // Applying only reads a release folder and writes this checkout, so it is given no token at all.

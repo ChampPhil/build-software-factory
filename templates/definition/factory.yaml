@@ -47,7 +47,6 @@ models:
   # the parts of the product that have none, with no cap on how many. Runs
   # only when the picture is rebuilt; what it spends is gardening's work, so
   # it is billed against gardening's budget, not the review's.
-  guardrail_finder: claude-sonnet-5-5
 
 # Product work, gardening, hardening, definition changes, and conflict
 # rebuilds start with auto-merge off. Setup pull requests are not these pipelines.

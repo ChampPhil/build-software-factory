@@ -41,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
+const ROLES = ["builder", "verifier", "briefer", "hardener", "scorer", "picture"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -696,7 +696,7 @@ describe("host-access role variants", () => {
   });
 
   it("keeps triage and spec inside the builder session", () => {
-    const { jobs } = load("factory-run.yml") as { jobs: Record<string, unknown> };
+    const { jobs } = parseYaml(readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8")) as { jobs: Record<string, unknown> };
     expect(jobs).not.toHaveProperty("triage");
     expect(jobs).not.toHaveProperty("reproduce");
     expect(jobs).not.toHaveProperty("spec");
