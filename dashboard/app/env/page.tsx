@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { explain, useApp } from "@/components/app";
 import { Bar, Check, Loading, Problem, Spin } from "@/components/ui";
 import { useWaitingSettings, type WaitingSetting } from "@/lib/data";
@@ -9,6 +9,7 @@ import {
   countEnvKeys,
   filterWaitingSettings,
   isWaitingDecision,
+  settleSentChoices,
   sortWaitingSettings,
   summarizeSettings,
   type EnvChoice,
@@ -65,6 +66,10 @@ export default function EnvScreen() {
   const signIn = settings.state === "ready" ? (settings.data?.sign_in ?? []) : [];
 
   const [choice, setChoice] = useState<Record<string, EnvChoice>>({});
+  // A choice just saved: shown at once as decided, until the scan that read `env/wait.json` agrees
+  // (the decision is applied by a GitHub Actions run, which takes real time). Without this, the
+  // screen flips straight back to asking the same question the moment the save call returns.
+  const [sent, setSent] = useState<Record<string, EnvChoice>>({});
   const [filter, setFilter] = useState<EnvFilter>("all");
   const [query, setQuery] = useState("");
   const [fileText, setFileText] = useState("");
@@ -74,9 +79,17 @@ export default function EnvScreen() {
   const [notice, setNotice] = useState<SaveNotice | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Drop a sent choice once the row's real decision matches what it promised.
+  useEffect(() => {
+    setSent((current) => settleSentChoices(rows, current));
+  }, [rows]);
+
+  // What a card shows: a fresh unsaved pick, or (failing that) a saved one still applying.
+  const overlay = useMemo(() => ({ ...sent, ...choice }), [sent, choice]);
+
   const persistedWaiting = useMemo(() => rows.filter((r) => isWaitingDecision(r.decision)).length, [rows]);
   const persistedDecided = rows.length - persistedWaiting;
-  const summary = useMemo(() => summarizeSettings(rows, choice), [rows, choice]);
+  const summary = useMemo(() => summarizeSettings(rows, overlay), [rows, overlay]);
   const visibleRows = useMemo(() => filterWaitingSettings(rows, filter, query), [rows, filter, query]);
   const fileKeyCount = useMemo(() => countEnvKeys(fileText), [fileText]);
 
@@ -180,6 +193,7 @@ export default function EnvScreen() {
       await app.client.dispatchWorkflow("factory-env-decide.yml", branch, {
         decisions: JSON.stringify({ use, fake, ignore, undo }),
       });
+      setSent((current) => ({ ...current, ...choice }));
       setChoice({});
       clearEnvFile();
       app.bump();
@@ -282,7 +296,13 @@ export default function EnvScreen() {
 
                 <section className="env-list" aria-label="Configuration names">
                   {visibleRows.map((row) => (
-                    <SettingRow key={row.name} row={row} chosen={choice[row.name]} onPick={pick} />
+                    <SettingRow
+                      key={row.name}
+                      row={row}
+                      chosen={overlay[row.name]}
+                      applying={choice[row.name] === undefined && sent[row.name] !== undefined}
+                      onPick={pick}
+                    />
                   ))}
                   {visibleRows.length === 0 && (
                     <div className="callout">
@@ -534,10 +554,13 @@ export default function EnvScreen() {
 function SettingRow({
   row,
   chosen,
+  applying,
   onPick,
 }: {
   readonly row: WaitingSetting;
   readonly chosen: EnvChoice | undefined;
+  /** This card's choice was already saved and is waiting for the factory to apply it, not freshly picked. */
+  readonly applying: boolean;
   readonly onPick: (name: string, value: EnvChoice) => void;
 }) {
   const badgeTone =
@@ -568,7 +591,12 @@ function SettingRow({
             {row.decision === "use" && <Check />}
             {DECISION_LABEL[row.decision]}
           </span>
-          {chosen !== undefined && <span className="badge env-staged">&rarr; {CHOICE_LABEL[chosen]}</span>}
+          {chosen !== undefined && (
+            <span className="badge env-staged">
+              {applying && <Spin />}
+              {applying ? `Saved, applying ${CHOICE_LABEL[chosen].toLowerCase()}` : <>&rarr; {CHOICE_LABEL[chosen]}</>}
+            </span>
+          )}
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import {
   countEnvKeys,
   effectiveDecision,
   filterWaitingSettings,
+  settleSentChoices,
   sortWaitingSettings,
   summarizeSettings,
 } from "../lib/env-view";
@@ -83,6 +84,34 @@ describe("environment settings view helpers", () => {
     expect(after.use).toBe(2);
     expect(after.fake).toBe(2);
     expect(after.ignore).toBe(2);
+  });
+
+  it("keeps a saved choice showing as applying until the real decision catches up", () => {
+    // USER is "missing" and was just saved as "ignore": the GitHub Actions run that writes
+    // that hasn't landed yet, so it stays shown as sent.
+    const stillWaiting = settleSentChoices(SAMPLE, { USER: "ignore" });
+    expect(stillWaiting).toEqual({ USER: "ignore" });
+
+    // Once env/wait.json shows USER as decided, the sent choice is dropped.
+    const caughtUp: readonly WaitingSetting[] = SAMPLE.map((r) => (r.name === "USER" ? { ...r, decision: "ignore" } : r));
+    expect(settleSentChoices(caughtUp, { USER: "ignore" })).toEqual({});
+  });
+
+  it("settles an undo back to missing the same way as any other choice", () => {
+    const stillIgnored = settleSentChoices(SAMPLE, { TMPDIR: "undo" });
+    expect(stillIgnored).toEqual({ TMPDIR: "undo" });
+
+    const undone: readonly WaitingSetting[] = SAMPLE.map((r) => (r.name === "TMPDIR" ? { ...r, decision: "missing" } : r));
+    expect(settleSentChoices(undone, { TMPDIR: "undo" })).toEqual({});
+  });
+
+  it("drops only the names that caught up, keeping the rest and returning the same object otherwise", () => {
+    const sent = { USER: "ignore" as const, API_TOKEN: "use" as const };
+    const noneYet = settleSentChoices(SAMPLE, sent);
+    expect(noneYet).toBe(sent); // nothing changed: same reference back
+
+    const oneCaughtUp: readonly WaitingSetting[] = SAMPLE.map((r) => (r.name === "USER" ? { ...r, decision: "ignore" } : r));
+    expect(settleSentChoices(oneCaughtUp, sent)).toEqual({ API_TOKEN: "use" });
   });
 
   it("counts unique variable names in a local env file while ignoring comments and blanks", () => {
