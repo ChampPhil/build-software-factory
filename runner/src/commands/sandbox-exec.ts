@@ -19,7 +19,7 @@ export function sandboxExec(workspace: string, command: string, env: Readonly<Re
     .filter((dir) => dir.startsWith(TOOLS + "/") || dir.startsWith("/usr/"));
   const path = [...new Set([...pathname, "/usr/local/bin", "/usr/bin", "/bin"])].join(":");
   const args = [
-    "run", "--rm", "--init", "--interactive", "--name", name,
+    "run", "--rm", "--interactive", "--name", name,
     "--cap-drop=ALL", "--security-opt=no-new-privileges",
     "--network=none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,mode=1777",
     "--user", `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,

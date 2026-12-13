@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import type { CommandEdits } from "./sandbox-recipe-edits.js";
 import { sandboxExec } from "./sandbox-exec.js";
 import { sandboxControlHeaders } from "../lib/sandbox-control.js";
 import { request } from "node:http";
@@ -29,12 +30,13 @@ const MAX_OUTPUT = 200_000;
 const MAX_RUN_MS = 30 * 60 * 1000;
 
 /** The command text for a request, from the manifest. Null with the plain reason when there is none. */
-export function commandFor(m: SandboxManifest, req: unknown): { readonly command: string; readonly label: string; readonly isolated?: true } | { readonly problem: string } {
+export function commandFor(m: SandboxManifest, req: unknown, commands: CommandEdits = {}): { readonly command: string; readonly label: string; readonly isolated?: true } | { readonly problem: string } {
   const name = typeof req === "object" && req !== null ? (req as { name?: unknown }).name : undefined;
   if (name === "test" || name === "build" || name === "coverage") {
-    const text = m.commands[name];
+    const edited = Object.hasOwn(commands, name);
+    const text = edited ? commands[name] : m.commands[name];
     if (text === null || text === undefined || text.trim() === "") return { problem: `this sandbox has no ${name} command` };
-    return { command: text, label: name };
+    return { command: text, label: name, ...(edited ? { isolated: true as const } : {}) };
   }
   if (name === "command") {
     const command = (req as { command?: unknown }).command;
@@ -63,6 +65,7 @@ export function commandFor(m: SandboxManifest, req: unknown): { readonly command
  */
 export async function runManifestCommand(opts: {
   readonly manifest: SandboxManifest;
+  readonly commands?: CommandEdits;
   readonly workspace: string;
   readonly env: Readonly<Record<string, string>>;
   readonly request: unknown;
@@ -70,7 +73,7 @@ export async function runManifestCommand(opts: {
   /** For a test: how long a command may run. */
   readonly timeoutMs?: number;
 }): Promise<RunReport> {
-  const found = commandFor(opts.manifest, opts.request);
+  const found = commandFor(opts.manifest, opts.request, opts.commands);
   if ("problem" in found) return { ok: false, exitCode: null, message: `nothing was run: ${found.problem}`, output: "" };
   const secrets = [
     ...Object.values(opts.secretBlob === undefined ? {} : parseDotenv(opts.secretBlob)),

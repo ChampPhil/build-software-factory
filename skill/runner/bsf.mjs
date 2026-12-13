@@ -84551,6 +84551,23 @@ function applyServiceEdits(services, changes) {
   for (const service of changes.services ?? []) next.set(service.name, service);
   return [...next.values()];
 }
+function commandEdits(raw) {
+  if (raw === void 0) return {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Give command edits as a map of command names to shell text or null.");
+  }
+  const edits = {};
+  for (const [name, text2] of Object.entries(raw)) {
+    if (name !== "build" && name !== "test" && name !== "coverage") {
+      throw new Error("The available command edits are build, test, and coverage.");
+    }
+    if (text2 !== null && (typeof text2 !== "string" || !text2.trim() || text2.length > 16384 || text2.includes("\0"))) {
+      throw new Error(`Give ${name} a shell command of at most 16,384 characters, or null to remove it.`);
+    }
+    edits[name] = text2;
+  }
+  return edits;
+}
 var NAME, IMAGE2;
 var init_sandbox_recipe_edits = __esm({
   "src/commands/sandbox-recipe-edits.ts"() {
@@ -84574,7 +84591,6 @@ function sandboxExec(workspace, command, env) {
   const args = [
     "run",
     "--rm",
-    "--init",
     "--interactive",
     "--name",
     name,
@@ -84636,12 +84652,13 @@ import { spawn as spawn11, spawnSync as spawnSync12 } from "node:child_process";
 import { request } from "node:http";
 import { tmpdir as tmpdir11 } from "node:os";
 import { join as join83 } from "node:path";
-function commandFor(m, req) {
+function commandFor(m, req, commands = {}) {
   const name = typeof req === "object" && req !== null ? req.name : void 0;
   if (name === "test" || name === "build" || name === "coverage") {
-    const text2 = m.commands[name];
+    const edited = Object.hasOwn(commands, name);
+    const text2 = edited ? commands[name] : m.commands[name];
     if (text2 === null || text2 === void 0 || text2.trim() === "") return { problem: `this sandbox has no ${name} command` };
-    return { command: text2, label: name };
+    return { command: text2, label: name, ...edited ? { isolated: true } : {} };
   }
   if (name === "command") {
     const command = req.command;
@@ -84662,7 +84679,7 @@ function commandFor(m, req) {
   return { problem: "ask for one of: test, build, coverage, check NAME, or command TEXT" };
 }
 async function runManifestCommand(opts) {
-  const found = commandFor(opts.manifest, opts.request);
+  const found = commandFor(opts.manifest, opts.request, opts.commands);
   if ("problem" in found) return { ok: false, exitCode: null, message: `nothing was run: ${found.problem}`, output: "" };
   const secrets = [
     ...Object.values(opts.secretBlob === void 0 ? {} : parseDotenv(opts.secretBlob)),
@@ -84832,26 +84849,34 @@ function checkEdit(m, req, secretBlob) {
   const set = Array.isArray(r["set"]) ? r["set"] : [];
   const secretAs = Array.isArray(r["secret_as"]) ? r["secret_as"] : [];
   const unset = Array.isArray(r["unset"]) ? r["unset"] : [];
+  const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
+  const credentialValues = Object.values(secrets);
   let serviceChange = {};
+  let commands = {};
   try {
+    commands = commandEdits(r["commands"]);
+    for (const text2 of Object.values(commands)) {
+      if (text2 !== null && redactValues(text2, credentialValues) !== text2) {
+        throw new Error("Keep stored test credential values out of command recipes.");
+      }
+    }
     serviceChange = serviceEdits(m, r["services"], r["remove_services"]);
     for (const service of serviceChange.services ?? []) {
       assertTestCredentials(service.env ?? {});
       const text2 = JSON.stringify(service);
-      if (redactValues(text2, Object.values(parseDotenv(secretBlob ?? ""))) !== text2) {
+      if (redactValues(text2, credentialValues) !== text2 || Object.values(service.env ?? {}).some((value) => credentialValues.includes(value))) {
         throw new Error("Keep stored test credential values out of service recipes.");
       }
     }
   } catch (error) {
     problems.push(error.message);
   }
-  const count2 = set.length + secretAs.length + unset.length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
+  const count2 = set.length + secretAs.length + unset.length + Object.keys(commands).length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service");
+  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service or command");
   if (count2 > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count2} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
-  const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
   const secretNames = secretNamesOf(m, secretBlob);
   const resolved = checkedSet.ok ? { ...checkedSet.settings } : {};
   const names2 = checkedSet.ok ? Object.keys(checkedSet.settings) : [];
@@ -84897,7 +84922,7 @@ function checkEdit(m, req, secretBlob) {
   } catch (error) {
     problems.push(error.message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove, serviceChange };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove, serviceChange, commands };
 }
 async function restartApp(opts) {
   const m = opts.manifest;
@@ -85005,6 +85030,10 @@ function editHandler(ctx) {
     if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
     busy = true;
     try {
+      const commandNames = Object.keys(checked.commands);
+      if (commandNames.length > 0 && ctx.commands === void 0) {
+        return { status: 400, body: { ok: false, message: "This controller cannot replace sandbox commands.", names: [] } };
+      }
       const nextServices = applyServiceEdits(services, checked.serviceChange);
       const serviceNames = [
         ...(checked.serviceChange.services ?? []).map((service) => service.name),
@@ -85033,8 +85062,8 @@ function editHandler(ctx) {
       };
       let report = {
         ok: true,
-        message: serviceNames.length > 0 ? "The sandbox services were updated for this run." : "The sandbox settings were updated for this run.",
-        names: [...checked.names, ...serviceNames]
+        message: "The sandbox was updated for this run.",
+        names: [...checked.names, ...serviceNames, ...commandNames]
       };
       if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
         try {
@@ -85051,12 +85080,13 @@ function editHandler(ctx) {
       const r = body;
       if (report.ok) {
         services = nextServices;
+        if (ctx.commands !== void 0) Object.assign(ctx.commands, checked.commands);
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why2 = redactValues(r.why, hidden);
         const shared = body;
-        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange } : void 0;
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: [...checked.names, ...serviceNames], ...recipe === void 0 ? {} : { recipe } });
+        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...commandNames.length > 0 ? { commands: checked.commands } : {} } : void 0;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: [...checked.names, ...serviceNames, ...commandNames], ...recipe === void 0 ? {} : { recipe } });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
@@ -85075,6 +85105,7 @@ function runHandler(ctx) {
         workspace: ctx.workspace,
         env: ctx.env,
         request: body,
+        ...ctx.commands === void 0 ? {} : { commands: ctx.commands },
         ...ctx.secretBlob === void 0 ? {} : { secretBlob: ctx.secretBlob }
       });
       return { status: report.exitCode === null && !report.ok ? report.message.startsWith("nothing was run") ? 400 : 502 : 200, body: report };
@@ -85424,15 +85455,17 @@ __export(sandbox_repair_exports, {
 function applySandboxRepair(manifest, edits) {
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
   let services = manifest.services;
+  let commands = manifest.commands;
   const env = new Map(manifest.env.map((v) => [v.name, v]));
   for (const edit of edits) {
-    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services"].includes(key))) {
-      throw new Error("Use setting names, test credential references, or service edits in a shared repair.");
+    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services", "commands"].includes(key))) {
+      throw new Error("Use setting names, test credential references, service edits, or commands in a shared repair.");
     }
-    const { why: why2, unset, secret_as: aliases, services: add2, remove_services: remove } = edit;
+    const { why: why2, unset, secret_as: aliases, services: add2, remove_services: remove, commands: commandChange } = edit;
     if (typeof why2 !== "string" || why2.trim() === "" || why2.length > 300 || !Array.isArray(unset) || !Array.isArray(aliases) || unset.length + aliases.length > 20) {
       throw new Error("Each sandbox edit must give a reason and at most 20 setting names or references.");
     }
+    if (commandChange !== void 0) commands = { ...commands, ...commandEdits(commandChange) };
     const serviceChange = serviceEdits({ ...manifest, services }, add2, remove);
     for (const service of serviceChange.services ?? []) assertTestCredentials(service.env ?? {});
     services = applyServiceEdits(services, serviceChange);
@@ -85450,7 +85483,7 @@ function applySandboxRepair(manifest, edits) {
       env.set(name, { name, secret, kind: "test_mode", why: why2.replace(/\s+/g, " ").trim() });
     }
   }
-  const candidate = { ...manifest, services, env: [...env.values()] };
+  const candidate = { ...manifest, services, commands, env: [...env.values()] };
   assertValid("sandbox", candidate);
   return candidate;
 }
@@ -92854,13 +92887,14 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const { tmpdir: controlTmpdir } = await import("node:os");
     const logDir = join86(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
+    const commands = {};
     serveControl2(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT2,
       token,
       controlHandler2({ manifest: loaded.manifest, workspace, env, infoFile, ...blob === void 0 ? {} : { secretBlob: blob } }),
-      runHandler2({ manifest: loaded.manifest, workspace, env, ...blob === void 0 ? {} : { secretBlob: blob } }),
+      runHandler2({ manifest: loaded.manifest, workspace, env, commands, ...blob === void 0 ? {} : { secretBlob: blob } }),
       appLogHandler2(blob === void 0 ? {} : { secretBlob: blob }),
-      editHandler2({ manifest: loaded.manifest, workspace, env, infoFile, logDir, ...blob === void 0 ? {} : { secretBlob: blob } })
+      editHandler2({ manifest: loaded.manifest, workspace, env, commands, infoFile, logDir, ...blob === void 0 ? {} : { secretBlob: blob } })
     );
     return await new Promise(() => void 0);
   }
@@ -92876,12 +92910,13 @@ async function sandboxCommandCli(second, args, third, fourth) {
     }
     const label = args["label"];
     const why2 = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...');
     if (typeof why2 !== "string" || why2.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit: askEdit2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const services = typeof args["services"] === "string" ? JSON.parse(readFileSync80(args["services"], "utf8")) : void 0;
     const removeServices = [];
     for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--remove-service") removeServices.push(argv[i + 1]);
+    const commands = typeof args["commands"] === "string" ? JSON.parse(readFileSync80(args["commands"], "utf8")) : void 0;
     const report = await askEdit2(controlUrl2(), {
       label,
       why: why2,
@@ -92889,6 +92924,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       unset,
       secret_as: secretAs,
       ...services === void 0 ? {} : { services },
+      ...commands === void 0 ? {} : { commands },
       ...removeServices.length === 0 ? {} : { remove_services: removeServices }
     });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}

@@ -51,3 +51,24 @@ export function applyServiceEdits(services: readonly Service[], changes: Service
   for (const service of changes.services ?? []) next.set(service.name, service);
   return [...next.values()];
 }
+
+export type EditableCommand = "build" | "test" | "coverage";
+export type CommandEdits = Partial<Record<EditableCommand, string | null>>;
+
+export function commandEdits(raw: unknown): CommandEdits {
+  if (raw === undefined) return {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Give command edits as a map of command names to shell text or null.");
+  }
+  const edits: CommandEdits = {};
+  for (const [name, text] of Object.entries(raw as Record<string, unknown>)) {
+    if (name !== "build" && name !== "test" && name !== "coverage") {
+      throw new Error("The available command edits are build, test, and coverage.");
+    }
+    if (text !== null && (typeof text !== "string" || !text.trim() || text.length > 16_384 || text.includes("\0"))) {
+      throw new Error(`Give ${name} a shell command of at most 16,384 characters, or null to remove it.`);
+    }
+    edits[name] = text;
+  }
+  return edits;
+}

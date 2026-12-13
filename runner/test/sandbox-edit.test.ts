@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CommandEdits } from "../src/commands/sandbox-recipe-edits.js";
+import { commandFor } from "../src/commands/sandbox-run.js";
 import { applySandboxRepair } from "../src/commands/sandbox-repair.js";
 import { appLogFor, clearContainer, replaceSandboxServices, type SandboxManifest } from "../src/commands/sandbox.js";
 import { checkEdit, editHandler, readEdits, recordEdit, restartApp, type RecordedEdit } from "../src/commands/sandbox-settings.js";
@@ -262,15 +264,15 @@ it.runIf(process.env["BSF_SANDBOX_CORPUS"] === "1")("adds and removes a containe
   const edit = editHandler({
     manifest: { ...repairRecipe, services: [] }, workspace: logDir, env: {}, infoFile: join(logDir, "app.json"), logDir,
   });
-  const service = { name: "edit-fixture", image: "alpine:3.20", port: address.port, container_port: 8080,
-    why: "This test app needs a file service", command: ["httpd", "-f", "-p", "8080", "-h", "/etc"] };
+  const service = { name: "edit-fixture", image: "python:3.12-alpine", port: address.port, container_port: 8080,
+    why: "This test app needs a file service", command: ["python", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/etc"] };
   try {
     const added = await edit({ label: "for_this_check", why: "Serve a file from the fixture", services: [service] });
     expect(added.body.message).toMatch(/updated/);
     expect(added.status).toBe(200);
     const reply = await fetch(`http://127.0.0.1:${address.port}/alpine-release`);
     expect(reply.status).toBe(200);
-    expect(await reply.text()).toMatch(/^3\.20/);
+    expect(await reply.text()).toMatch(/^3\./);
     const removed = await edit({ label: "for_this_check", why: "Check the app without its service", remove_services: [service.name] });
     expect(removed.status).toBe(200);
     await expect(fetch(`http://127.0.0.1:${address.port}/alpine-release`, { signal: AbortSignal.timeout(3000) })).rejects.toThrow();
@@ -278,3 +280,31 @@ it.runIf(process.env["BSF_SANDBOX_CORPUS"] === "1")("adds and removes a containe
     clearContainer(`bsf-${service.name}`);
   }
 }, 130_000);
+
+describe("run-local commands", () => {
+  it("takes a declared command from the run rather than the original recipe and keeps it isolated", async () => {
+    const logDir = mkdtempSync(join(tmpdir(), "bsf-edit-command-"));
+    const commands: CommandEdits = {};
+    const edit = editHandler({ manifest: repairRecipe, workspace: logDir, env: {}, commands, infoFile: join(logDir, "app.json"), logDir });
+    const applied = await edit({ label: "for_this_check", why: "Try a reduced suite", commands: { test: "echo reduced" } });
+    expect(applied.status).toBe(200);
+    expect(commandFor(repairRecipe, { name: "test" }, commands)).toEqual({ command: "echo reduced", label: "test", isolated: true });
+    expect(repairRecipe.commands.test).toBeNull();
+    expect(readEdits(logDir)[0]).toMatchObject({ label: "for_this_check", names: ["test"] });
+    expect(readEdits(logDir)[0]?.recipe).toBeUndefined();
+  });
+
+  it("replays only a successful shared command edit into a fresh recipe", async () => {
+    const logDir = mkdtempSync(join(tmpdir(), "bsf-edit-command-"));
+    const commands: CommandEdits = {};
+    const edit = editHandler({ manifest: repairRecipe, workspace: logDir, env: {}, commands, infoFile: join(logDir, "app.json"), logDir });
+    const rejected = await edit({ label: "sandbox_is_wrong", why: "Update the test", commands: { test: "" } });
+    expect(rejected.status).toBe(400);
+    expect(readEdits(logDir)).toEqual([]);
+    const applied = await edit({ label: "sandbox_is_wrong", why: "Update the test", commands: { test: "echo check" } });
+    expect(applied.status).toBe(200);
+    const result = applySandboxRepair(repairRecipe, [readEdits(logDir)[0]?.recipe]);
+    expect(result.commands.test).toBe("echo check");
+    expect(repairRecipe.commands.test).toBeNull();
+  });
+});

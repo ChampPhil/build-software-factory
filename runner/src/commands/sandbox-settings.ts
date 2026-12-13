@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { sandboxControlAuthorized, sandboxControlHeaders, sandboxControlTokenFile } from "../lib/sandbox-control.js";
 import { readPortsRecord } from "../lib/ports.js";
-import { applyServiceEdits, serviceEdits, type ServiceEdits } from "./sandbox-recipe-edits.js";
+import { applyServiceEdits, commandEdits, serviceEdits, type CommandEdits, type ServiceEdits } from "./sandbox-recipe-edits.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
 import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, replaceSandboxServices, REDACT_FILE, startedSecretValues, stopApp, shellBase, type SandboxManifest } from "./sandbox.js";
 
@@ -116,6 +116,7 @@ export type EditLabel = "for_this_check" | "sandbox_is_wrong";
  * request: the runner looks `SECRET_NAME` up itself.
  */
 export interface EditRequest extends ServiceEdits {
+  readonly commands?: CommandEdits;
   readonly label: EditLabel;
   /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for the amendment's PR. */
   readonly why: string;
@@ -126,7 +127,7 @@ export interface EditRequest extends ServiceEdits {
 
 /** An edit, checked. Carries only names: a value is resolved on the runner and never printed. */
 export type EditCheck =
-  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[]; readonly serviceChange: ServiceEdits }
+  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[]; readonly serviceChange: ServiceEdits; readonly commands: CommandEdits }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 const MAX_EDITS = MAX_SETTINGS;
@@ -152,26 +153,34 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   const set = Array.isArray(r["set"]) ? (r["set"] as unknown[]) : [];
   const secretAs = Array.isArray(r["secret_as"]) ? (r["secret_as"] as unknown[]) : [];
   const unset = Array.isArray(r["unset"]) ? (r["unset"] as unknown[]) : [];
+  const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
+  const credentialValues = Object.values(secrets);
   let serviceChange: ServiceEdits = {};
+  let commands: CommandEdits = {};
   try {
+    commands = commandEdits(r["commands"]);
+    for (const text of Object.values(commands)) {
+      if (text !== null && redactValues(text, credentialValues) !== text) {
+        throw new Error("Keep stored test credential values out of command recipes.");
+      }
+    }
     serviceChange = serviceEdits(m, r["services"], r["remove_services"]);
     for (const service of serviceChange.services ?? []) {
       assertTestCredentials(service.env ?? {});
       const text = JSON.stringify(service);
-      if (redactValues(text, Object.values(parseDotenv(secretBlob ?? ""))) !== text) {
+      if (redactValues(text, credentialValues) !== text || Object.values(service.env ?? {}).some((value) => credentialValues.includes(value))) {
         throw new Error("Keep stored test credential values out of service recipes.");
       }
     }
   } catch (error) {
     problems.push((error as Error).message);
   }
-  const count = set.length + secretAs.length + unset.length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
+  const count = set.length + secretAs.length + unset.length + Object.keys(commands).length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service");
+  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service or command");
   if (count > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
-  const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
   const secretNames = secretNamesOf(m, secretBlob);
   const resolved: Record<string, string> = checkedSet.ok ? { ...checkedSet.settings } : {};
   const names: string[] = checkedSet.ok ? Object.keys(checkedSet.settings) : [];
@@ -217,7 +226,7 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   } catch (error) {
     problems.push((error as Error).message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove, serviceChange };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove, serviceChange, commands };
 }
 
 /** What a restart did. Never carries a value. */
@@ -339,6 +348,7 @@ export const EDITS_FILE = "edits.json";
 
 /** One free in-run sandbox edit, as recorded for the run record. Never carries a value. */
 export interface SharedRecipeEdit extends ServiceEdits {
+  readonly commands?: CommandEdits;
   readonly why: string;
   readonly unset: readonly string[];
   readonly secret_as: readonly string[];
@@ -382,6 +392,7 @@ export function editHandler(ctx: {
   readonly manifest: SandboxManifest;
   readonly workspace: string;
   readonly env: Record<string, string>;
+  readonly commands?: CommandEdits;
   readonly infoFile: string;
   readonly logDir: string;
   readonly secretBlob?: string;
@@ -399,6 +410,10 @@ export function editHandler(ctx: {
     if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
     busy = true;
     try {
+      const commandNames = Object.keys(checked.commands);
+      if (commandNames.length > 0 && ctx.commands === undefined) {
+        return { status: 400, body: { ok: false, message: "This controller cannot replace sandbox commands.", names: [] } };
+      }
       const nextServices = applyServiceEdits(services, checked.serviceChange);
       const serviceNames = [
         ...(checked.serviceChange.services ?? []).map((service) => service.name),
@@ -422,8 +437,8 @@ export function editHandler(ctx: {
       };
       let report: RestartReport = {
         ok: true,
-        message: serviceNames.length > 0 ? "The sandbox services were updated for this run." : "The sandbox settings were updated for this run.",
-        names: [...checked.names, ...serviceNames],
+        message: "The sandbox was updated for this run.",
+        names: [...checked.names, ...serviceNames, ...commandNames],
       };
       if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
         try {
@@ -440,12 +455,13 @@ export function editHandler(ctx: {
       const r = body as { label: EditLabel; why: string };
       if (report.ok) {
         services = nextServices;
+        if (ctx.commands !== undefined) Object.assign(ctx.commands, checked.commands);
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why = redactValues(r.why, hidden);
         const shared = body as { secret_as?: readonly string[] };
-        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange } : undefined;
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: [...checked.names, ...serviceNames], ...(recipe === undefined ? {} : { recipe }) });
+        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...(commandNames.length > 0 ? { commands: checked.commands } : {}) } : undefined;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: [...checked.names, ...serviceNames, ...commandNames], ...(recipe === undefined ? {} : { recipe }) });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
@@ -456,6 +472,7 @@ export function editHandler(ctx: {
 
 export function runHandler(ctx: {
   readonly manifest: SandboxManifest;
+  readonly commands?: CommandEdits;
   readonly workspace: string;
   readonly env: Record<string, string>;
   readonly secretBlob?: string;
@@ -468,6 +485,7 @@ export function runHandler(ctx: {
     try {
       const report = await (ctx.run ?? runManifestCommand)({
         manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, request: body,
+        ...(ctx.commands === undefined ? {} : { commands: ctx.commands }),
         ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
       });
       return { status: report.exitCode === null && !report.ok ? (report.message.startsWith("nothing was run") ? 400 : 502) : 200, body: report };

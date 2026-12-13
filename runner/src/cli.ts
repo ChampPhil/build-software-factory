@@ -4324,18 +4324,19 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const { tmpdir: controlTmpdir } = await import("node:os");
     const logDir = join(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
+    const commands: import("./commands/sandbox-recipe-edits.js").CommandEdits = {};
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       token,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
-      runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      runHandler({ manifest: loaded.manifest, workspace, env, commands, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
-      editHandler({ manifest: loaded.manifest, workspace, env, infoFile, logDir, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      editHandler({ manifest: loaded.manifest, workspace, env, commands, infoFile, logDir, ...(blob === undefined ? {} : { secretBlob: blob }) }),
     );
     return await new Promise<number>(() => undefined);
   }
   if (second === "edit") {
-    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...`:
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...`:
     // a free change to this run's own sandbox. Applies at once, for this run
     // only, and is recorded with its label and reason, never a value. A
     // sandbox_is_wrong edit is carried into the shared recipe once this run
@@ -4351,15 +4352,17 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const label = args["label"];
     const why = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...');
     if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
     const services = typeof args["services"] === "string" ? JSON.parse(readFileSync(args["services"], "utf8")) as import("./commands/sandbox.js").SandboxManifest["services"] : undefined;
     const removeServices: string[] = [];
     for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--remove-service") removeServices.push(argv[i + 1] as string);
+    const commands = typeof args["commands"] === "string" ? JSON.parse(readFileSync(args["commands"], "utf8")) as import("./commands/sandbox-recipe-edits.js").CommandEdits : undefined;
     const report = await askEdit(controlUrl(), {
       label, why, set, unset, secret_as: secretAs,
       ...(services === undefined ? {} : { services }),
+      ...(commands === undefined ? {} : { commands }),
       ...(removeServices.length === 0 ? {} : { remove_services: removeServices }),
     });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
