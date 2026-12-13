@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       base: ${{ steps.base.outputs.sha }}
+      recipe: ${{ steps.recipe.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -27,9 +28,12 @@ jobs:
         id: base
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Apply the shared edit
+        id: recipe
         env:
           BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
-        run: .factory/bin/bsf sandbox apply-repair
+        run: |
+          .factory/bin/bsf sandbox apply-repair
+          echo "sha256=$(sha256sum .factory/sandbox/manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Put the runner on PATH
         run: echo "$GITHUB_WORKSPACE/.factory/bin" >> "$GITHUB_PATH"
       - name: Boot a fresh sandbox
@@ -65,6 +69,13 @@ jobs:
         run: |
           bash .factory/sandbox/verify.sh
           bsf sandbox walkthrough-check --file "$BSF_SETUP_PROOF/report.json"
+      - name: Attach the fresh sandbox trial
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sandbox-repair-trial
+          path: ${{ runner.temp }}/sandbox-trial.json
+          if-no-files-found: ignore
   publish:
     needs: trial
     runs-on: ubuntu-latest
@@ -87,7 +98,7 @@ jobs:
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-          permission-checks: read
+          permission-checks: write
           permission-contents: write
           permission-pull-requests: write
       - name: Publish the same recipe that passed its trial
@@ -95,11 +106,16 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
+          TESTED_RECIPE: ${{ needs.trial.outputs.recipe }}
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           .factory/bin/bsf sandbox apply-repair
           file=.factory/sandbox/manifest.json
+          if [ "$(sha256sum "$file" | cut -d' ' -f1)" != "$TESTED_RECIPE" ]; then
+            echo "The recipe to publish differs from the one that was tested."
+            exit 1
+          fi
           if git diff --quiet -- "$file"; then exit 0; fi
           gh auth setup-git
           if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$(git rev-parse HEAD)" ]; then
@@ -111,12 +127,19 @@ jobs:
           git add -- "$file"
           git -c user.name=factory -c user.email=factory@users.noreply.github.com commit -m 'Repair the shared sandbox settings'
           git push origin "$branch"
-          jq -r '"A fresh sandbox boot passed with these changes.\n", (.[] | "- " + (.why | gsub("[\r\n]+"; " ")))' \
+          head=$(git rev-parse HEAD)
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name='factory/sandbox-trial' -f head_sha="$head" -f details_url="$run_url" \
+            -f status=completed -f conclusion=success \
+            -f 'output[title]=The changed sandbox booted from scratch' \
+            -f 'output[summary]=The recipe matches the trial, and its applicable runtime checks passed.' >/dev/null
+          jq --arg run "$run_url" -r '("A fresh sandbox boot passed with these changes. [Trial and evidence](" + $run + ").\n"), (.[] | "- " + (.why | gsub("[\r\n]+"; " ")))' \
             <<< "$BSF_SANDBOX_REPAIR" > "$RUNNER_TEMP/sandbox-pr.md"
           pr=$(gh pr create --base "$BASE" --head "$branch" --title 'Repair the shared sandbox settings' \
             --body-file "$RUNNER_TEMP/sandbox-pr.md" --label 'factory:sandbox')
           echo "number=${pr##*/}" >> "$GITHUB_OUTPUT"
-          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
       - name: Merge the tested recipe after factory checks pass
         if: steps.pr.outputs.number != ''
         env:
@@ -129,7 +152,7 @@ jobs:
           set -euo pipefail
           for _ in $(seq 1 60); do
             checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
-            if jq -e '[.check_runs[] | select(.conclusion == "success") | .name] | contains(["factory/gates", "factory/policy"])' <<< "$checks" >/dev/null; then
+            if jq -e '[.check_runs[] | select(.conclusion == "success") | .name] | contains(["factory/gates", "factory/policy", "factory/sandbox-trial"])' <<< "$checks" >/dev/null; then
               if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$TRIAL_BASE" ]; then
                 echo "The default branch has changed since the trial. A fresh trial is needed."
                 exit 1

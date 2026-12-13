@@ -452,6 +452,12 @@ describe("trigger workflows", () => {
     expect(trial[verify]?.run).toContain("bsf sandbox walkthrough-check");
     expect(trial[verify]?.env).not.toHaveProperty("FACTORY_SANDBOX_ENV");
     expect(workflow.jobs["publish"]?.needs).toBe("trial");
+    const publication = workflow.jobs["publish"]!.steps.find((step) => step.id === "pr");
+    expect(publication?.env?.["TESTED_RECIPE"]).toContain("needs.trial.outputs.recipe");
+    expect(publication?.run).toContain("factory/sandbox-trial");
+    expect(publication?.run).toContain("head_sha");
+    expect(publication?.run).toContain("Trial and evidence");
+
   });
 
   it("factory-gates runs on merge_group, for repos with the native merge queue", () => {
