@@ -15,6 +15,14 @@ const manifest = {
 } as unknown as SandboxManifest;
 
 describe("checkSettings", () => {
+  it("rejects production key formats without echoing the proposed value", () => {
+    const proposed = "sk_live_example-format-only";
+    const checked = checkSettings(manifest, [`PAYMENT_KEY=${proposed}`]);
+    expect(checked.ok).toBe(false);
+    expect(JSON.stringify(checked)).toContain("PAYMENT_KEY");
+    expect(JSON.stringify(checked)).not.toContain(proposed);
+  });
+
   it("accepts plain KEY=VALUE pairs, values with = kept whole", () => {
     expect(checkSettings(manifest, ["CAP=1", "URL=a=b"])).toEqual({ ok: true, settings: { CAP: "1", URL: "a=b" } });
   });

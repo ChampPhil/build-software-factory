@@ -95,6 +95,11 @@ export function checkSettings(m: SandboxManifest, pairs: readonly unknown[], sec
     else if (Object.hasOwn(settings, key)) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
+  try {
+    assertTestCredentials(settings);
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
 }
 
