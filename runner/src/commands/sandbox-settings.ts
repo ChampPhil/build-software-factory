@@ -516,7 +516,8 @@ export function serveControl(
         return;
       }
       active = true;
-      const action = isRun ? run : isEdit ? edit : handle;
+      const action: (request: unknown) => Promise<{ status: number; body: RestartReport | RunReport }> =
+        isRun ? run : isEdit ? edit : handle;
       const failure = isRun ? "The command failed to run."
         : isEdit ? "The edit failed on the runner."
           : "The restart failed on the runner.";
