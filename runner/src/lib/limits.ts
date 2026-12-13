@@ -37,6 +37,7 @@ export const LIMITS = {
   amendment_ended_minutes: { default: 30, min: 1, means: "Once no sandbox repair is running or open, it is counted as ended this long after it was started." },
   mining_correction_threshold: { default: 0.4, min: 0, means: "How strongly a message must read as a correction before it is kept as one. Lower keeps more; higher keeps only clear ones." },
   mining_strong_confidence: { default: 0.7, min: 0, means: "A message this clearly a correction skips the model's check and is kept at once." },
+  hardening_review_hours: { default: 48, min: 1, means: "How often hardening reviews everything captured since last time, across the whole repository: hook messages, PR comments and pushes onto factory branches." },
 } as const satisfies Readonly<Record<string, LimitSpec>>;
 
 export type LimitName = keyof typeof LIMITS;

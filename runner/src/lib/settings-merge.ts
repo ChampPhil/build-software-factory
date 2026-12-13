@@ -110,6 +110,16 @@ export function mergeSettings(installed: string, defaults: string, past: PastDef
   const missing: string[] = [];
   const edits: { from: number; to: number; text: string }[] = [];
   let rewrite = false;
+  // These settings have no meaning in the rewritten factory. Removing them
+  // during the update keeps the definition valid and the monthly cap intact.
+  const retired = new Map<string, unknown>();
+  for (const path of ["budget.shares", "models.acceptance", "models.guardrail_finder", "models.triage", "models.spec"]) {
+    const keys = path.split(".");
+    if (!doc.hasIn(keys) || want.has(path) || [...want.keys()].some((key) => key.startsWith(`${path}.`))) continue;
+    retired.set(path, doc.getIn(keys));
+    doc.deleteIn(keys);
+    rewrite = true;
+  }
   // What each setting holds once this is done, for a new setting that borrows another's.
   const final = new Map<string, unknown>();
 
@@ -155,6 +165,12 @@ export function mergeSettings(installed: string, defaults: string, past: PastDef
         const chosen = kept.find((k) => k.path === `models.${stand}`);
         if (chosen !== undefined) {
           value = chosen.value;
+          break;
+        }
+        const oldPath = "models." + stand;
+        const old = retired.get(oldPath);
+        if (typeof old === "string" && !(past[oldPath] ?? []).some((defaultValue) => same(defaultValue, old))) {
+          value = old;
           break;
         }
         stand = STAND_INS[stand];
@@ -205,9 +221,9 @@ export interface PolicyMerge {
 export function mergePolicyPaths(installed: string, defaults: string, past: Readonly<Record<string, readonly string[]>> = PAST_POLICY_PATHS): PolicyMerge {
   const doc = parseDocument(installed);
   if (doc.errors.length > 0 || !isMap(doc.contents)) return { text: installed, added: [], problem: "The policy file in your repository could not be read, so it was left as it is." };
-  let wanted: { paths?: Record<string, unknown> };
+  let wanted: { paths?: Record<string, unknown>; pipelines?: { gardening?: { may_change?: readonly string[] } } };
   try {
-    wanted = (parseYaml(defaults) ?? {}) as { paths?: Record<string, unknown> };
+    wanted = (parseYaml(defaults) ?? {}) as typeof wanted;
   } catch {
     return { text: installed, added: [], problem: "The release's policy could not be read, so your policy file was left as it is." };
   }
@@ -222,6 +238,13 @@ export function mergePolicyPaths(installed: string, defaults: string, past: Read
       have.add(doc.createNode(e));
       added.push({ list, path: e });
     }
+  }
+  const gardenPermissions = ["pipelines", "gardening", "may_change"];
+  const current = doc.getIn(gardenPermissions, true);
+  const gardenDefault = wanted.pipelines?.gardening?.may_change;
+  if (isSeq(current) && same(current.toJSON(), ["code", "tests"]) && same(gardenDefault, ["code", "tests", "guardrails:tighten"])) {
+    current.add(doc.createNode("guardrails:tighten"));
+    added.push({ list: "pipelines.gardening.may_change", path: "guardrails:tighten" });
   }
   return { text: added.length === 0 ? installed : doc.toString({ lineWidth: 0 }), added };
 }

@@ -405,7 +405,7 @@ export const PLAYWRIGHT_CLI_CONFIG = ".playwright/cli.config.json";
  *
  * Playwright's own list, which the walkthrough has to repeat because Chromium
  * keeps only the last `--disable-features`, plus AutofillServerCommunication,
- * the one the factory adds. Keep in step with factory-setup-walkthrough.md.
+ * the one earlier installs wrote to the Playwright configuration.
  */
 export const FACTORY_DISABLED_FEATURES = [
   "AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades",

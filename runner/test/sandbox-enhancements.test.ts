@@ -23,7 +23,6 @@ import {
   type SandboxManifest,
 } from "../src/commands/sandbox.js";
 import { thinnerTest } from "../src/commands/boot-checks.js";
-import { detectTerminalApiError } from "../src/commands/setup-steps.js";
 import { assembleMine } from "../src/commands/mine-classify.js";
 import { validate } from "../src/lib/schema.js";
 
@@ -38,6 +37,13 @@ const BASE_MANIFEST: SandboxManifest = {
 };
 
 describe("dockerRunArgs and schema services[].command / entrypoint", () => {
+  it("rejects values that cannot occupy the Docker image position", () => {
+    const service = { name: "test-db", image: "postgres:16", port: 5432, why: "Use a test database" };
+    expect(dockerRunArgs(service)).toContain(service.image);
+    expect(() => dockerRunArgs({ ...service, image: "-invalid" })).toThrow(/container image reference/);
+    expect(() => dockerRunArgs({ ...service, image: "unexpected separator" })).toThrow(/container image reference/);
+  });
+
   it("passes optional entrypoint and command arguments to docker run", () => {
     const args = dockerRunArgs({
       name: "minio",
@@ -231,26 +237,6 @@ describe("thinnerTest compound multi-suite commands", () => {
   });
 });
 
-describe("detectTerminalApiError", () => {
-  it("detects Anthropic 400 usage limit errors from _agent-diag logs", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-api-err-"));
-    mkdirSync(join(dir, "_agent-diag"), { recursive: true });
-    writeFileSync(
-      join(dir, "_agent-diag/agent-stdio.log"),
-      '{"type":"result","result":"API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}\n',
-    );
-    const err = detectTerminalApiError(dir);
-    expect(err).not.toBeNull();
-    expect(err).toContain("API Error: 400");
-    expect(err).toContain("2026-12-01");
-  });
-
-  it("returns null when no diagnostic error exists", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-api-ok-"));
-    expect(detectTerminalApiError(dir)).toBeNull();
-  });
-});
-
 describe("local-only mine-corrections message", () => {
   it("instructs writing classes.json without telling the user to set ANTHROPIC_API_KEY", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-mine-msg-"));
@@ -291,13 +277,12 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     }
   });
 
-  it("factory-setup-boot.yml supports direct branch ref boot with --require-met and artifact upload", () => {
-    const yml = readFileSync(join(ROOT, "templates/workflows/factory-setup-boot.yml"), "utf8");
+  it("factory-setup-check.yml supports direct branch ref boot with --require-met and artifact upload", () => {
+    const yml = readFileSync(join(ROOT, "templates/workflows/factory-setup-check.yml"), "utf8");
     expect(yml).toContain("ref:");
     expect(yml).toContain("bsf sandbox trial --candidate .factory/sandbox/manifest.json");
     expect(yml).toContain("--require-met");
     expect(yml).toContain("name: setup-boot-trial");
-    expect(yml).toContain("bsf setup boot");
   });
 
   it("SKILL.md and dashboard reflect local-first setup, grouped env names, and ~1 hour timescale", () => {
@@ -379,7 +364,6 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     for (const file of [
       "templates/workflows/factory-role-builder-host.md",
       "templates/workflows/factory-role-verifier-host.md",
-      "templates/workflows/factory-setup-walkthrough.md",
     ]) {
       const raw = readFileSync(join(ROOT, file), "utf8");
       expect(raw).toContain("8793");

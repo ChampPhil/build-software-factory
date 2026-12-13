@@ -16,6 +16,7 @@
  */
 
 import { networkNote, networkTrouble, RETRY_WAITS_SECONDS, sleepSeconds } from "../lib/transient.js";
+import { redactValues } from "../lib/redact.js";
 import { spawnSync } from "node:child_process";
 import {
   CACHED_ORDER,
@@ -117,6 +118,13 @@ export class StepRunner {
     cache = true,
     /** Home-folder download caches the sandbox record names, added to the built-in ones. */
     private readonly extraCaches: readonly string[] = [],
+    /**
+     * Secret values live in this sandbox's environment. A command's own
+     * output can echo one (a startup banner, a verbose client), and that
+     * output is what the agent reads next to decide what to change. Every
+     * tail this runner keeps goes through {@link redactValues} with this list.
+     */
+    private readonly secrets: readonly string[] = [],
   ) {
     this.cacheOn = cache;
     this.cache = null;
@@ -164,6 +172,11 @@ export class StepRunner {
   /** Something other than a recipe step may have changed the workspace: take a fresh snapshot next time. */
   invalidateSnapshot(): void {
     this.lastSnapshot = null;
+  }
+
+  /** The tail of a command's output, with every secret value in this sandbox replaced. */
+  private tail(text: string): string {
+    return tailOf(this.secrets.length === 0 ? text : redactValues(text, this.secrets));
   }
 
   /**
@@ -254,7 +267,7 @@ export class StepRunner {
     const t0 = Date.now();
     const traceFirst = record && before !== null && this.traceReads === undefined;
     const first = runObserved(this.workspace, command, this.env, this.timeoutMs, traceFirst);
-    attempts.push({ exit: first.status, seconds: since(t0), tail: tailOf(`${first.stdout}\n${first.stderr}`), traced: first.traced });
+    attempts.push({ exit: first.status, seconds: since(t0), tail: this.tail(`${first.stdout}\n${first.stderr}`), traced: first.traced });
     this.mark(step, t0);
     let ok = first.status === 0;
     let lastText = `${first.stdout}\n${first.stderr}`;
@@ -263,7 +276,7 @@ export class StepRunner {
       this.log(`${step}: failed (exit ${String(first.status)}); trying once more without the tracer`);
       const t1 = Date.now();
       const second = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
-      attempts.push({ exit: second.status, seconds: since(t1), tail: tailOf(`${second.stdout}\n${second.stderr}`), traced: false });
+      attempts.push({ exit: second.status, seconds: since(t1), tail: this.tail(`${second.stdout}\n${second.stderr}`), traced: false });
       this.mark(`${step} (second attempt)`, t1);
       ok = second.status === 0;
       lastText = `${second.stdout}\n${second.stderr}`;
@@ -281,7 +294,7 @@ export class StepRunner {
         if (opts.beforeRetry !== undefined) await opts.beforeRetry();
         const t2 = Date.now();
         const again = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
-        attempts.push({ exit: again.status, seconds: since(t2), tail: tailOf(`${again.stdout}\n${again.stderr}`), traced: false });
+        attempts.push({ exit: again.status, seconds: since(t2), tail: this.tail(`${again.stdout}\n${again.stderr}`), traced: false });
         this.mark(`${step} (try ${attempts.length})`, t2);
         lastText = `${again.stdout}\n${again.stderr}`;
         ok = again.status === 0;
@@ -408,9 +421,12 @@ export function plainRun(
   cwd: string,
   env: Record<string, string>,
   timeoutMs: number,
+  /** Secret values to replace in the output before the caller can read it. */
+  secrets: readonly string[] = [],
 ): { status: number | null; output: string } {
   const t0 = Date.now();
   const r = spawnSync("bash", ["-c", command], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs });
   runner.mark(name, t0);
-  return { status: r.status, output: `${r.stdout ?? ""}\n${r.stderr ?? ""}` };
+  const output = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  return { status: r.status, output: secrets.length === 0 ? output : redactValues(output, secrets) };
 }

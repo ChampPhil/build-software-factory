@@ -14,16 +14,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeAnsweredResearch } from "./helpers/research-fixture.js";
 import {
   autoStage,
   bootDiff,
-  BOOTS_DIR,
   bootReading,
   commitCommand,
   formatBoot,
   uncommittedForBoot,
-  previousVerdicts,
   recordLocalBoot,
   runLocalBoot,
   trialReading,
@@ -81,24 +78,7 @@ describe("how far a boot got", () => {
   });
 });
 
-describe("the next walkthrough is given the last one's verdicts", () => {
-  it("reads them from the newest boot that walked through, skipping cancelled and walk-less boots", () => {
-    const root = mkdtempSync(join(tmpdir(), "bsf-prev-"));
-    const report = (ok: boolean) => ({
-      schema: "setup-walkthrough/1", verdict: ok ? "pass" : "fail", summary: "s", console_errors: [], failed_requests: [],
-      journeys: [{ name: "Pay   an invoice", signed_in: true, ok, steps_taken: ["x"], observed: "paid", screenshot: null, error: ok ? null : "the button did nothing" }],
-    });
-    const put = (runId: string, r: unknown) => {
-      mkdirSync(join(root, BOOTS_DIR, runId, "walkthrough"), { recursive: true });
-      writeFileSync(join(root, BOOTS_DIR, runId, "walkthrough", "report.json"), JSON.stringify(r));
-    };
-    put("1", report(true));
-    put("2", report(false));
-    expect(previousVerdicts(root, [])).toBeNull();
-    const got = JSON.parse(previousVerdicts(root, [boot(1, "walkthrough"), boot(2, "test"), boot(3, "run"), boot(4, "run", { cancelled: true })]) ?? "null");
-    expect(got).toEqual({ run: "2", journeys: [{ name: "Pay an invoice", ok: false, observed: "the button did nothing" }] });
-  });
-});
+
 
 describe("the progress breaker", () => {
   it("replays the product repo's 11 boots and trips at boot 8, then counts again from there", () => {
@@ -156,7 +136,7 @@ describe("the progress breaker", () => {
 describe("choosing what to dispatch", () => {
   it("dispatches the walkthrough alone only when Stage 1 passed and only the walkthrough workflow changed since", () => {
     const passed = [boot(1, "test", { head: "abc" })];
-    expect(autoStage(passed, () => [".github/workflows/factory-setup-walkthrough.md", ".github/workflows/factory-setup-walkthrough.lock.yml"])).toBe("walkthrough");
+    expect(autoStage(passed, () => [".factory/sandbox/verify.sh"])).toBe("walkthrough");
     expect(autoStage(passed, () => [".factory/sandbox/manifest.json"])).toBe("boot");
     expect(autoStage([boot(1, "seed")], () => [])).toBe("boot");
   });
@@ -220,14 +200,6 @@ describe("bsf setup boot from the person's machine", () => {
     expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
   });
 
-  it("refuses to boot on research nobody has read, and dispatches nothing", async () => {
-    const root = mkdtempSync(join(tmpdir(), "bsf-noresearch-"));
-    const w = fakeWorld(root);
-    expect(await runLocalBoot(root, { stage: "boot" }, w)).toBe(1);
-    expect(w.out.join("\n")).toMatch(/no research file/);
-    expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
-  });
-
   it("refuses a branch origin does not have", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-unpushed-"));
     const w = fakeWorld(root, { "git rev-parse origin/": { status: 0, stdout: "0000000\n", stderr: "" } });
@@ -237,12 +209,11 @@ describe("bsf setup boot from the person's machine", () => {
 
   it("checks the recipe, dispatches with the branch as the workflow ref, finds the run, downloads, and records from the files", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-boot-"));
-    writeAnsweredResearch(join(root, ".factory/sandbox/research.md"), join(root, ".factory/sandbox/manifest.json"));
     const w = fakeWorld(root);
     const code = await runLocalBoot(root, { stage: "boot", until: "sign_in", pollMs: 1 }, w);
     expect(code).toBe(1);
     expect(w.ran).toEqual(expect.arrayContaining(["bsf sandbox check", "bsf sandbox secrets --file .factory/sandbox/manifest.json"]));
-    expect(w.ran).toContain("gh workflow run factory-setup-boot.yml --ref factory/setup -f ref=factory/setup -f stage=boot -f until=sign_in");
+    expect(w.ran).toContain("gh workflow run factory-setup-check.yml --ref factory/setup -f ref=abc1234def -f stage=boot -f until=sign_in");
     const state = loadLocalSetupState(root);
     expect(state.boots?.[0]).toMatchObject({ runId: "77", head: "abc1234def", furthest: "run", until: "sign_in" });
     const printed = w.out.join("\n");

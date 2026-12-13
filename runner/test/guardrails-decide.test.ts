@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { decide, missingForActive, parseRejected, withRejection } from "../src/commands/guardrails-decide.js";
 import { occasionsIn, parseGuardrails } from "../src/lib/guardrails.js";
 import { guardrailDecision } from "../src/commands/intake-run.js";
-import { proposalProblems, requestBody } from "../src/commands/guardrail-finder.js";
 
 const LIST = parseGuardrails(`schema: guardrails/1
 guardrails:
@@ -89,18 +88,3 @@ describe("the dashboard's accept and reject", () => {
   });
 });
 
-describe("the guardrail finder's proposals", () => {
-  const ok = { kind: "static", title: "T", rule: "R", why: "W", scope: ["src/**"] };
-  it("accepts a good file and rejects a bad one", () => {
-    expect(proposalProblems({ proposals: [ok] })).toEqual([]);
-    expect(proposalProblems({ proposals: [] })).toEqual([]);
-    expect(proposalProblems({ proposals: [{ ...ok, kind: "magic" }] }).length).toBeGreaterThan(0);
-    expect(proposalProblems({ proposals: Array(9).fill(ok) }).join()).toMatch(/one run may file/);
-    expect(proposalProblems("x").length).toBe(1);
-  });
-  it("puts every proposal in one request", () => {
-    const body = requestBody([ok, { ...ok, title: "Second" }] as never);
-    expect(body).toContain("1. T (static)");
-    expect(body).toContain("2. Second (static)");
-  });
-});

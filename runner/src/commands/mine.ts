@@ -242,11 +242,52 @@ const SECRETS: readonly { readonly re: RegExp; readonly as: Replacement }[] = [
   },
 ];
 
+/**
+ * Swearing and slurs, stripped for the same reason secrets are: this text is
+ * read by other people (on a PR, in a work item) and, for the strongest
+ * words, by a model that is told to carry it into a guardrail. A person's
+ * anger at an agent is still real signal — "you keep doing X" survives this
+ * untouched — only the words that would be ugly to read later are masked.
+ *
+ * A word list is never complete and never exact: creative spelling gets past
+ * it, and a rare real word that happens to contain one of these as a
+ * substring could get caught. Word boundaries keep that rare; perfection is
+ * not the bar, "nobody has to read a slur in a work item" is.
+ */
+const PROFANITY_WORDS: readonly string[] = [
+  "fuck(?:ing|ed|er|s)?",
+  "shit(?:ting|ted|ty|s)?",
+  "bullshit",
+  "bitch(?:ing|y|es)?",
+  "bastard(?:s)?",
+  "asshole(?:s)?",
+  "ass(?:hole)?",
+  "dick(?:head|s)?",
+  "cunt(?:s)?",
+  "piss(?:ing|ed)?",
+  "crap(?:py)?",
+  "goddamn(?:ed|it)?",
+  "jackass(?:es)?",
+  "douche(?:bag|s)?",
+  "retard(?:ed|s)?",
+  "whore(?:s)?",
+  "slut(?:s|ty)?",
+  "nigger(?:s)?",
+  "nigga(?:s)?",
+  "spic(?:s)?",
+  "chink(?:s)?",
+  "kike(?:s)?",
+  "faggot(?:s)?",
+  "tranny",
+];
+const PROFANITY = new RegExp(`\\b(?:${PROFANITY_WORDS.join("|")})\\b`, "gi");
+
 export function redact(text: string): string {
   let out = text;
   for (const s of SECRETS) {
     out = typeof s.as === "string" ? out.replace(s.re, s.as) : out.replace(s.re, s.as);
   }
+  out = out.replace(PROFANITY, (m) => `[${m[0]}${"*".repeat(Math.max(1, m.length - 1))}]`);
   return out;
 }
 

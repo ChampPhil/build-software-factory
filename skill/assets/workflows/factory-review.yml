@@ -43,7 +43,6 @@ jobs:
     outputs:
       model_scorer: ${{ steps.models.outputs.model_scorer }}
       model_picture: ${{ steps.models.outputs.model_picture }}
-      model_guardrail_finder: ${{ steps.models.outputs.model_guardrail_finder }}
       picture_due: ${{ steps.picture.outputs.due }}
       picture_since: ${{ steps.picture.outputs.since }}
       due: ${{ steps.check.outputs.due }}
@@ -144,6 +143,13 @@ jobs:
           REFRESH: ${{ inputs.refresh_picture }}
         run: bsf picture due --force "${REFRESH:-false}"
 
+  hardening-now:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/factory-rollup.yml
+    with:
+      force_hardening: true
+    secrets: inherit
+
   score:
     needs: due
     if: needs.due.outputs.due == 'true' && needs.due.outputs.env_ready == 'true'
@@ -185,60 +191,4 @@ jobs:
       pipeline: review
       since: ${{ needs.due.outputs.picture_since }}
     secrets: inherit
-
-  picture-budget:
-    needs: picture
-    if: always() && needs.picture.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-picture
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # After the picture was rebuilt: an agent reads it with the guardrail list and
-  # proposes guardrails for the parts nothing covers. `bsf guardrail-finder file`
-  # files them as ONE hardening request. Skipped when the picture was not rebuilt.
-  guardrail-finder:
-    needs: [due, picture, picture-budget]
-    if: needs.picture.result == 'success'
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-      id-token: write
-      issues: write
-      pull-requests: read
-    uses: ./.github/workflows/factory-role-guardrail-finder.lock.yml
-    with:
-      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-guardrail-finder
-      model: ${{ needs.due.outputs.model_guardrail_finder }}
-      work_item: guardrail-finder
-      pipeline: review
-    secrets: inherit
-
-  guardrail-finder-budget:
-    needs: guardrail-finder
-    if: always() && needs.guardrail-finder.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-guardrail-finder
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # Charge score's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  score-budget:
-    needs: score
-    if: always() && needs.score.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-score
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 

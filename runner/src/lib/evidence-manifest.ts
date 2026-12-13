@@ -34,23 +34,6 @@ export interface EvidenceArtifact {
   readonly compare?: string;
   /** The name of the picture surface this is a capture of, when it is one (see `bsf picture show`). */
   readonly surface?: string;
-  /** Whether the author opened a stamped viewing copy and read its code (`bsf look`, `--seen`). Absent in older records. */
-  readonly looked?: boolean;
-  /** When the look was recorded. */
-  readonly looked_at?: string;
-  /** A contact sheet of a recording, relative to the same media directory. */
-  readonly sheet?: string;
-}
-
-/** A receipt that a picture was shown with a code. Only a hash of the code is kept. */
-export interface Look {
-  /** Hash of the picture file's bytes: a retaken picture needs a new look. */
-  readonly sha256: string;
-  /** Hash of the picture hash and the code; the code itself is never stored. */
-  readonly code_hash: string;
-  readonly looked_at: string;
-  /** The contact sheet that carried the code, when one did. */
-  readonly sheet?: string;
 }
 
 export interface EvidenceManifest {
@@ -58,8 +41,6 @@ export interface EvidenceManifest {
   /** Where the files are on the media ref, when one prefix holds them all (else each role's stored prefix applies). */
   readonly media_prefix?: string;
   readonly artifacts: readonly EvidenceArtifact[];
-  /** Receipts from `bsf look` and `bsf sheet`, newest last. Absent in older records. */
-  readonly looks?: readonly Look[];
 }
 
 export const ARTIFACT_KINDS: readonly ArtifactKind[] = ["screenshot", "recording", "capture", "query_result", "log", "report"];

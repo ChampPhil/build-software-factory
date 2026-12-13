@@ -348,6 +348,7 @@ export function isSetupChange(
  */
 export const SETUP_PR_CHECKS: Readonly<Record<string, string>> = {
   "factory/gate-static": "applies: setup records the baselines in the same PR, so the ratchet starts at no new findings",
+  "factory/gate-prose": "applies wherever written rules cover changed files. The reader uses the committed files without running the change.",
   "factory/gate-formal": "applies: the proofs setup wrote run in the same PR, and a proof that fails fails setup; with no proof to run it reports nothing checked",
   "factory/gate-tests": "applies: the recipe's own tests must pass",
   "factory/gate-coverage": "applies to the floor only: setup sets the floor from the boot's measure, and diff coverage is waived (pipeline setup)",

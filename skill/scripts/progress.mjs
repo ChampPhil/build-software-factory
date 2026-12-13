@@ -95,7 +95,7 @@ export const SETUP_WORKFLOWS = [
   "factory-setup.yml",
   "factory-setup-journeys.yml",
   "factory-setup-recipe.yml",
-  "factory-setup-boot.yml",
+  "factory-setup-check.yml",
   "factory-setup-pr.yml",
 ];
 
@@ -341,10 +341,10 @@ if (runningAsEntryPoint(import.meta.url)) {
           const isTerminal =
             workflowArg !== undefined ||
             run.workflow === "factory-setup-pr.yml" ||
-            run.workflow === "factory-setup-boot.yml";
+            run.workflow === "factory-setup-check.yml";
           if (run.conclusion === "success" && isTerminal) {
             console.log(
-              run.workflow === "factory-setup-boot.yml"
+              run.workflow === "factory-setup-check.yml"
                 ? "The sandbox boot and walkthrough finished."
                 : "The long run on GitHub has finished.",
             );
@@ -352,7 +352,7 @@ if (runningAsEntryPoint(import.meta.url)) {
           }
           if (run.conclusion === "success") {
             console.log("That step finished. The next one starts on its own.");
-          } else if (workflowArg !== undefined || run.workflow === "factory-setup-boot.yml") {
+          } else if (workflowArg !== undefined || run.workflow === "factory-setup-check.yml") {
             console.log(`The ${run.workflow} run finished with ${run.conclusion ?? "failure"}.`);
             process.exit(1);
           } else {

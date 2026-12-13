@@ -53,7 +53,7 @@ describe("a rollup that starts with the hour spent", () => {
 });
 
 describe("a role's daily limit, held by the factory", () => {
-  const limits: BudgetLimits = { monthlyUsd: 1000, shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 }, productHardStopPct: 90, dailyRoleUsd: 2 };
+  const limits: BudgetLimits = { monthlyUsd: 1000, productHardStopPct: 90, dailyRoleUsd: 2 };
   const ask = (key: string, role = "verifier") => ({ key, pipeline: "product_work", role, model: "claude-haiku-5-5", detectionCapCredits: 50 });
   const at = "2026-12-05T10:00:00Z";
 
@@ -66,7 +66,7 @@ describe("a role's daily limit, held by the factory", () => {
 
   it("never allows a step more than the day has left, and refuses once it is used", () => {
     const first = reserve(null, ask("a"), limits, at);
-    expect(first.ok && first.holdUsd).toBeLessThanOrEqual(2);
+    expect(first.ok && first.allowanceUsd).toBe(1.5);
     if (!first.ok) return;
     const done = settle(first.doc, { key: "a", agentUsd: 1.9, detectionUsd: 0.1 }, at).doc;
     const second = reserve(done, ask("b"), limits, "2026-12-05T20:00:00Z");

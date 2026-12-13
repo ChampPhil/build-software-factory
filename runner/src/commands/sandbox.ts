@@ -21,6 +21,9 @@ import { serverOf, waysOf } from "../lib/ways.js";
 import { plainRun, since, StepRunner, tailOf, type Phase, type StepName, type StepOutcome } from "./step-runner.js";
 import { ensureHowToUse, HOW_TO_USE_PATH } from "../lib/how-to-use.js";
 import { networkNote, retryWhileNetworkTrouble } from "../lib/transient.js";
+import { redactValues } from "../lib/redact.js";
+
+export { redactValues } from "../lib/redact.js";
 
 export { tailOf, type StepAttempt, type StepOutcome, type Phase } from "./step-runner.js";
 
@@ -56,7 +59,12 @@ export interface SandboxManifest {
   readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary"; readonly convert?: string };
   /** How people or programs use the product, in a form that fits any product (2.0.4). A record with only `app_url` is read as one web way. */
   readonly use?: SandboxUse;
-  /** One line per finding in the research file: followed, or differs and why (2.0.4). */
+  /**
+   * One line per finding in the research file: followed, or differs and why.
+   * Kept in the schema for a manifest written before setup became one
+   * session; nothing writes or checks it any more, and a new manifest should
+   * not set it.
+   */
   readonly from_research?: readonly { readonly finding: string; readonly status: "followed" | "differs"; readonly why: string }[];
   /** Home-folder download caches, added to the built-in defaults (2.0.4). */
   readonly download_caches?: readonly string[];
@@ -264,6 +272,12 @@ export function parseDotenv(text: string): Record<string, string> {
   return out;
 }
 
+/** Reject recognizable live payment and identity key formats without returning their values. */
+export function assertTestCredentials(values: Readonly<Record<string, string>>): void {
+  const live = Object.entries(values).filter(([, value]) => /^(?:(?:sk|pk|rk)_live_|sk-ant-api)[a-z\d-]/i.test(value.trim())).map(([name]) => name);
+  if (live.length > 0) throw new Error(`Use test credentials for the sandbox. These settings have a live key format: ${live.join(", ")}.`);
+}
+
 /**
  * The sandbox's whole environment: exactly the manifest's variables.
  *
@@ -277,16 +291,18 @@ export function sandboxEnv(
   secretBlob: string | undefined,
 ): { readonly env: Record<string, string>; readonly missing: readonly string[] } {
   const secrets = secretBlob === undefined ? {} : parseDotenv(secretBlob);
+  assertTestCredentials(secrets);
   const env: Record<string, string> = {};
   const missing: string[] = [];
   for (const v of manifest.env) {
     if (v.value !== undefined) env[v.name] = v.value;
     else if (v.secret !== undefined) {
-      const s = secrets[v.secret];
+      const s = Object.hasOwn(secrets, v.secret) ? secrets[v.secret] : undefined;
       if (s === undefined) missing.push(`${v.name} (from ${v.secret} in FACTORY_SANDBOX_ENV)`);
       else env[v.name] = s;
     }
   }
+  assertTestCredentials(env);
   return { env, missing };
 }
 
@@ -447,6 +463,11 @@ export async function runServiceContainer(
  * @returns Argument list to pass to `docker`.
  */
 export function dockerRunArgs(svc: SandboxManifest["services"][number]): string[] {
+  // Docker parses arguments before IMAGE as options. Keep recipe data in the
+  // image position from being interpreted as runner privileges or mounts.
+  if (!/^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/.test(svc.image)) {
+    throw new Error("A sandbox service needs a valid container image reference.");
+  }
   const targetPort = svc.container_port ?? svc.port;
   const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
   for (const extra of svc.extra_ports ?? []) {
@@ -491,6 +512,42 @@ export function stripHostSecrets(
   return out;
 }
 
+/** Start a service using the same image, bindings and readiness checks as setup. */
+export async function startSandboxService(svc: SandboxManifest["services"][number], log: (line: string) => void): Promise<void> {
+  const args = dockerRunArgs(svc);
+  clearContainer(`bsf-${svc.name}`);
+  log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
+  const started = await runServiceContainer(svc, args, log);
+  if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `\n${started.note}`}`);
+  if (!(await waitForServiceReady(svc, 90_000))) throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
+}
+
+/** Replace only changed services and put the previous recipes back if a new service fails. */
+export async function replaceSandboxServices(
+  before: SandboxManifest["services"],
+  after: SandboxManifest["services"],
+  tools: { start: typeof startSandboxService; clear: typeof clearContainer } = {
+    start: startSandboxService, clear: clearContainer,
+  },
+): Promise<void> {
+  const diff = (left: SandboxManifest["services"], right: SandboxManifest["services"]) =>
+    left.filter((service) => !right.some((other) => JSON.stringify(other) === JSON.stringify(service)));
+  const remove = diff(before, after);
+  const add = diff(after, before);
+  for (const service of remove) tools.clear(`bsf-${service.name}`);
+  try {
+    for (const service of add) await tools.start(service, () => undefined);
+  } catch (error) {
+    for (const service of add) tools.clear(`bsf-${service.name}`);
+    try {
+      for (const service of remove) await tools.start(service, () => undefined);
+    } catch {
+      throw new Error("The new service could not start, and the previous service could not be restored.");
+    }
+    throw error;
+  }
+}
+
 export async function startSandbox(opts: {
   readonly root: string;
   readonly workspace: string;
@@ -515,16 +572,7 @@ export async function startSandbox(opts: {
   if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
 
   if (m.services.length > 0) livePhase(`Sandbox: starting ${m.services.map((s) => s.name).join(", ")}`);
-  for (const svc of m.services) {
-    clearContainer(`bsf-${svc.name}`);
-    const args = dockerRunArgs(svc);
-    log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
-    const started = await runServiceContainer(svc, args, log);
-    if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `\n${started.note}`}`);
-    if (!(await waitForServiceReady(svc, 90_000))) {
-      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
-    }
-  }
+  for (const svc of m.services) await startSandboxService(svc, log);
 
   // Stubs that answer at a third party's own address: names, trust, front.
   const stubDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-stubs");
@@ -558,40 +606,24 @@ export async function startSandbox(opts: {
   // The roles are told to follow how-to-use.md. A repository without one gets a default made from this recipe.
   if (ensureHowToUse(opts.workspace, m, excludeFromGit)) log(`wrote a default ${HOW_TO_USE_PATH}: the repository has none`);
 
+  const secrets = secretValuesOf(m, env, opts.secretBlob);
+  const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secrets);
   if (m.commands.install !== null) {
-    // Only the manifest's variables, plus what a shell needs to find tools.
-    // Nothing else from the runner's environment, so a missed variable is
-    // absent rather than inherited. The last trial's install is restored
-    // from the command cache when its inputs are unchanged.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+    // The last trial's install is restored when its inputs are unchanged.
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
-    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
+    if (!r.ok) throw new Error("install failed (exit " + (r.exit ?? "signal") + ")");
   }
 
-  // Every boot loads the seed into this run's private data. The recipe's
-  // seed command is what makes the next boot fresh. Scratch notes, if a
-  // later step adds them, are not applied here.
-  if (m.commands.warm_up) {
-    log(`warming up: ${m.commands.warm_up}`);
-    livePhase("Sandbox: warming up");
-    const warmed = spawnSync("bash", ["-c", m.commands.warm_up], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit",
-    });
-    if (warmed.status !== 0) throw new Error(`warm_up failed (exit ${warmed.status ?? "signal"}): ${m.commands.warm_up}`);
-  }
-  if (m.commands.seed) {
-    log(`seeding: ${m.commands.seed}`);
-    livePhase("Sandbox: loading the seed data");
-    const seeded = spawnSync("bash", ["-c", m.commands.seed], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit",
-    });
-    if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
+  // Seed and warm-up write to this run's data and must execute on every boot.
+  // Use the same output filter as install even when the command fails.
+  for (const [step, command] of [["warm_up", m.commands.warm_up], ["seed", m.commands.seed]] as const) {
+    if (!command) continue;
+    livePhase(step === "seed" ? "Sandbox: loading the seed data" : "Sandbox: warming up");
+    const result = await runner.run("seed", command, { cacheable: false, retry: false });
+    if (result.tail !== "") log(result.tail);
+    if (!result.ok) throw new Error(step + " failed (exit " + (result.exit ?? "signal") + ")");
   }
 
   return {
@@ -985,7 +1017,10 @@ export async function trialSandbox(opts: {
   const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(webAddress === null ? {} : { BSF_APP_URL: webAddress }) };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
   excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+  // Every value the sandbox's secrets hold, so a command's own echo of one
+  // never reaches the trial report the agent reads next.
+  const secretValues = secretValuesOf(m, env, opts.secretBlob);
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValues);
   runner.mark("read the recipe and check it", tRead);
 
   // Static recipe problems (thinner tests, missing NEXT_PUBLIC names) used
@@ -1160,7 +1195,7 @@ export async function trialSandbox(opts: {
         const reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
-          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);
+          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000, secretValues);
           if (reseed.status !== 0) {
             // The data the first seed loaded is still there; coverage runs
             // against it rather than failing on a seed that is not safe to
@@ -1173,7 +1208,7 @@ export async function trialSandbox(opts: {
           found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
         } else {
           log(`trial coverage: ${m.commands.coverage}`);
-          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1000);
+          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1000, secretValues);
           const numbers = readCoverage(opts.workspace, report);
           const files = numbers === null ? 0 : Object.keys(numbers.by_file).length;
           found.push({
@@ -1190,7 +1225,7 @@ export async function trialSandbox(opts: {
     }
     for (const check of m.static_checks ?? []) {
       log(`trial static check ${check.name}: ${check.command}`);
-      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
+      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv, secretValues));
       const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
       found.push({
         kind: "static", name: check.name, ok: !r.unavailable,
@@ -1302,7 +1337,7 @@ export async function trialSandbox(opts: {
       if (startedCmds.length > 0 || wayOutcomes.some((o) => !o.ready)) {
         steps.push({ step: "run", command: startedCmds.map((w) => w.start).join(" && ") || null, ok: any, exit: null,
           seconds: Math.round((Date.now() - t0) / 1000),
-          tail: tailOf(`${started.map((x) => x.output()).join("\n")}\n${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`),
+          tail: tailOf(redactValues(`${started.map((x) => x.output()).join("\n")}\n${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`, secretValues)),
           ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
       }
       const firstWeb = ways.findIndex((w, i) => w.address !== null && wayOutcomes[i]?.ready === true);
@@ -1361,7 +1396,7 @@ export async function trialSandbox(opts: {
       const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
       steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
         seconds: Math.round((Date.now() - t0) / 1000),
-        tail: tailOf(`${output}\n${listenNote}`),
+        tail: tailOf(redactValues(`${output}\n${listenNote}`, secretValues)),
         ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
       if (!answered) return;
       if (!(await inspect(address))) return;
@@ -1743,6 +1778,15 @@ export function applyProof(kept: Record<string, unknown>, t: TrialReport, droppe
 
 /* ------------------------------------------------------------- inadequacy */
 
+/**
+ * What a role writes when it answers a guardrail check `could_not_do`: the
+ * sandbox did not have what the check needed. A role can now also fix what
+ * it needs for its own run on the spot, with `bsf sandbox edit`, labelled
+ * `sandbox_is_wrong` when every run would need the same fix — that in-run
+ * edit is recorded beside the run, not here. This report is still how a
+ * need gets carried into an amendment round when fixing it on the spot
+ * either isn't enough (`needs_the_change`) or wasn't done.
+ */
 export interface InadequacyReport {
   readonly role: string;
   readonly needs: string;
@@ -1750,8 +1794,8 @@ export interface InadequacyReport {
   readonly why: string;
   /**
    * True only when what is missing is something the change itself adds (a
-   * test runner, a new service): the repair then waits for the change to
-   * merge. Anything main's sandbox already lacks is repaired at once.
+   * test runner, a new service): fixing it only makes sense once the change
+   * merges. Anything main's sandbox already lacks can be fixed on the spot.
    */
   readonly needs_the_change?: boolean;
 }
@@ -1937,6 +1981,9 @@ export async function serveOnHost(opts: {
   assertAgentCanSee("The agent's environment file", forAgent, visibleHere);
   writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(forAgent), { mode: 0o600 });
   excludeFromGit(opts.workspace, AGENT_ENV);
+  // Every value the sandbox's secrets hold, so a failed start's own log tail
+  // — written into the agent's folder so it can read why — never carries one.
+  const secretValues = secretValuesOf(m, opts.env);
 
   const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
   mkdirSync(logDir, { recursive: true });
@@ -1961,7 +2008,7 @@ export async function serveOnHost(opts: {
     // The first build goes through the command cache, so the build the last
     // trial made is restored instead of made again. Later rebuilds, on file
     // changes, are the supervisor's as before.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValues);
     let firstOnly: string | null = null;
     let restoredBuild = false;
     let firstBuildFailed = false;
@@ -1999,7 +2046,7 @@ export async function serveOnHost(opts: {
           ? "the app restarted itself in a loop (see the log tail)"
           : `the app did not answer at ${server.address}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
-      logTail = tailOfFile(join(logDir, "app.log"), 200);
+      logTail = redactValues(tailOfFile(join(logDir, "app.log"), 200), secretValues);
       // The agent can only read its own folder, so the log goes there too.
       try {
         mkdirSync(dirname(opts.infoFile), { recursive: true });
@@ -2154,16 +2201,25 @@ export function appLogFor(path: string, sandboxEnv: string, lines: number): stri
 }
 
 /**
- * Replace every given secret value in a text. Values shorter than 6
- * characters are left: replacing "true" or "3000" everywhere would hide the
- * text, not a secret. This is the one redaction every output the agent reads
- * from the runner goes through.
+ * Every secret value live in this sandbox: the blob's own values (so a name
+ * no variable happens to use is still caught), plus the resolved value of
+ * each secret-backed or `test_mode` variable. Passed to {@link redactValues}
+ * so a process the runner starts on the agent's behalf — the recipe's own
+ * commands, a restart, a trial — can never hand the agent a value back,
+ * whatever name it was given under.
+ *
+ * @param m - the sandbox manifest.
+ * @param env - the sandbox's resolved environment (secret values already filled in).
+ * @param secretBlob - FACTORY_SANDBOX_ENV, when known.
  */
-export function redactValues(text: string, secrets: readonly string[]): string {
-  let out = text;
-  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
-  for (const v of values) out = out.split(v).join("[redacted]");
-  return out;
+export function secretValuesOf(m: SandboxManifest, env: Readonly<Record<string, string>>, secretBlob?: string): string[] {
+  return [
+    ...Object.values(secretBlob === undefined ? {} : parseDotenv(secretBlob)),
+    ...m.env
+      .filter((v) => v.secret !== undefined || v.kind === "test_mode")
+      .map((v) => env[v.name])
+      .filter((v): v is string => v !== undefined),
+  ];
 }
 
 /** The secret values the sandbox started with, read from the list `bsf sandbox start` wrote beside the app's log. */
@@ -2187,6 +2243,30 @@ const FORWARD_MARK = "bsf-port-forward";
  * logFile: the request log, on the runner.
  * mirror: a copy refreshed every few seconds where the agent can read it.
  */
+/** Restore the browser address when an in-run repair starts an app that failed its first boot. */
+export async function exposeRecoveredSandbox(infoFile: string, original: URL, logDir: string, browserAppPort: number): Promise<void> {
+  if (!existsSync(infoFile)) return;
+  const text = readFileSync(infoFile, "utf8");
+  const info = JSON.parse(text) as Record<string, unknown>;
+  if (typeof info["url"] === "string" || !PORT_POOL.includes(browserAppPort)) return;
+  const originalPort = Number(original.port || (original.protocol === "https:" ? 443 : 80));
+  let requests: string | null = null;
+  if (browserAppPort !== originalPort) {
+    const log = join(logDir, "requests.jsonl");
+    requests = join(dirname(infoFile), "requests.jsonl");
+    writeFileSync(log, "");
+    forwardHttp(browserAppPort, originalPort, log, requests);
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !(await portOpen(browserAppPort))) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  delete info["error"];
+  delete info["log_tail"];
+  const url = `${original.protocol}//host.docker.internal:${browserAppPort}${original.pathname}${original.search}`;
+  writeFileSync(infoFile, `${JSON.stringify({ ...info, url, request_log: requests }, null, 2)}\n`);
+}
+
 function forwardHttp(listen: number, to: number, logFile: string, mirror: string): void {
   try { mkdirSync(dirname(mirror), { recursive: true }); } catch { /* the mirror is a convenience */ }
   spawn(process.execPath, ["--input-type=module", "-e", HTTP_FORWARD_SOURCE, String(listen), String(to), logFile, mirror, FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();

@@ -83,7 +83,7 @@ Do not dispatch cloud `factory-setup.yml`, `factory-setup-journeys.yml`,
 or `factory-setup-recipe.yml` for initial setup —
 `factory-setup-recipe.yml` is kept only for post-setup unattended amendments.
 
-The deterministic GitHub boot (`factory-setup-boot.yml`) starts only after
+The deterministic GitHub boot (`factory-setup-check.yml`) starts only after
 the Anthropic secret exists, the GitHub App is installed on this repository,
 and the development environment is saved. A bootstrap pull request merging
 must not start a cloud setup run. You may run fast local static, syntax,
@@ -130,22 +130,25 @@ an early one.
    If setup pull requests merge on their own, merge this one when its checks
    are green, and still watch until it has merged.
 
-2. **Research first.** Start a separate research agent (a subagent in the
-   person's checkout) with `.github/bsf/factory-setup-researcher.md` as its
-   instructions. It is read-only for the repository, it may run the product's
-   own start and test commands on this machine, and it reads the names of
-   settings, never their values. It writes `.factory/sandbox/research.md`
-   with seven sections: what the product is, how it is started today, how it
-   is checked today (each item marked adopt, repair or build new), what it
-   needs from outside, what takes time or depends on chance, where each
-   journey really lives, and what it could not find. Wait for that file.
-   Nothing below starts until it exists. Do not look for a website: the
-   researcher looks for how this product is used, whatever it is (a site, a
+2. **Research first.** Before you write anything for the private copy, find
+   out how this product already runs, in this same session: read its
+   manifest files for how to install, build, test and run it; its README,
+   docs, CI workflows, Dockerfiles and compose files for what it needs
+   installed; every place its code reads configuration, for what each
+   setting is for (read the NAMES of settings, never their values); its own
+   tests and seed data; and where each main journey really lives, checked
+   against the code. You may run the product's own start and test commands
+   on this machine to see what really happens. Do not start a separate
+   subagent for this and wait on a file it hands back: a second agent
+   reading the repo on its own can only describe what it found in its own
+   words, and then you would be matching a paraphrase back to a fact instead
+   of reading the fact yourself. One agent reading the repo and then acting
+   on what it read cannot lose that in translation. Do not look for a
+   website: look for how this product is used, whatever it is (a site, a
    command-line tool, a library, a job, an app).
 
-3. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.** Read
-   `research.md` first: it is where the start command, Compose files,
-   migrations, and seed were found. Write
+3. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.**
+   From what you found researching it, write
    the feature map of the main journeys, from the user's side, with the
    steps and the traps. Put what must run only once on fresh data
    (migrations, creating a bucket or a queue) in `commands.warm_up`, and the
@@ -176,17 +179,14 @@ an early one.
       container, no key in `FACTORY_SANDBOX_ENV`, and genuinely out-of-scope
       interactive vendor UI.
 
-   Write the record's `from_research` list: one line for each finding in
-   sections 2 to 5 of `research.md`, with `finding` (the finding's own words),
-   `status` (`followed` or `differs`) and `why`. A product with no server is
+   A product with no server is
    still used by someone. Write down how, in the record's `use` field: how its
    users reach it, and for each way (the command line, a library call, a
    scheduled run, an app) what starts it if anything, how to tell it is ready,
    what the agent uses, and what to save as proof. Do not leave `use` empty
    because there is no web address.
 
-   Run `bsf setup research-check` to see that nothing is unanswered, then
-   `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
+   Run `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
    `bsf sandbox check --file .factory/sandbox/manifest.json` locally (<1s
    pre-flight catching schema, Compose-parity, and anti-defeatism issues)
    plus any fast local syntax/unit checks available, commit, push your setup
@@ -232,8 +232,8 @@ an early one.
    not chase refused hosts in the firewall log, which then holds only the
    agent's own commands.
 
-   Only when the owner turned the open network off do the walkthrough and
-   the builder's browser run inside the firewall, which rejects a match-all
+   Only when the owner turned the open network off does the builder's
+   browser run inside the firewall, which rejects a match-all
    domain. Then a host the app calls from inside it, and that was not
    replaced with a local stub, goes in the manifest's `egress` array as a
    hostname, and a host the walkthrough's firewall refused that should stay
@@ -246,12 +246,13 @@ an early one.
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).
 
-4. **Autonomous repair across both boot stages.** `factory-setup-boot.yml`
-   runs Stage 1 (`boot`, deterministic zero-LLM `bsf sandbox trial`) and —
-   once Stage 1 passes at `renders` — Stage 2 (`walkthrough`, Claude +
-   Playwright running on the exact `serveOnHost` + `session.json` verifier
-   path to click through every finish-line journey in Chromium and verify
-   per-journey screenshots via `bsf sandbox walkthrough-check`). If either
+4. **Boot and verify.** Write .factory/sandbox/verify.sh in this setup
+   session. Read BSF_SETUP_APP for the app URL and the path to signed-in test
+   state. Use the repo's test tools to drive each journey and runtime rule.
+   Fill in BSF_SETUP_PROOF/report.json and save the proof beside it. Keep
+   credentials and browser state out of the proof. The workflow checks the
+   report against the declared journeys, runtime rules, and app responses.
+   If either
    stage (or any check or workflow) fails, read what `bsf setup boot`
    printed and the files it downloaded into `.factory/setup/boots/<run-id>/`:
    `trial.json` (phases, both attempts of a failing step, the sign-in

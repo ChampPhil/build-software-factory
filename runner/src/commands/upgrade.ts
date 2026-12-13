@@ -610,7 +610,10 @@ export function upgradeBody(r: UpgradeResult, notes: readonly string[]): string 
   const goneRules = r.written.filter((p) => p.startsWith(".factory/rules/")).length;
   if (prompts > 0) out.push(`- The text each agent reads before it works (in \`.github/bsf\`): ${prompts} file${prompts === 1 ? "" : "s"} updated.`);
   if (goneRules > 0) out.push(`- The rule packs the factory ships (in \`.factory/rules\`): ${goneRules} file${goneRules === 1 ? "" : "s"} updated.`);
-  for (const p of r.policyAdded) out.push(`- A new protection is added to your policy: changes to \`${p.path}\` need a trusted person's approval, as workflow files already do.`);
+  for (const p of r.policyAdded) {
+    if (p.list === "pipelines.gardening.may_change") out.push("- Gardening can now add or tighten guardrails. The usual checks still apply.");
+    else out.push(`- A new protection is added to your policy: changes to \`${p.path}\` need a trusted person's approval, as workflow files already do.`);
+  }
   const fresh = r.written.filter((p) => /^\.factory\/(definition|guardrails)\//.test(p) && !["factory.yaml", "policy.yaml"].some((f) => p.endsWith(`/${f}`)));
   if (fresh.length > 0) out.push(`- New files this release adds: ${fresh.map((f) => `\`${f}\``).join(", ")}.`);
   if (r.removed.length > 0) out.push(`- ${r.removed.length} file${r.removed.length === 1 ? "" : "s"} the release no longer ships ${r.removed.length === 1 ? "is" : "are"} removed.`);

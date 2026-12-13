@@ -328,15 +328,14 @@ describe("auditing the running app", () => {
     expect(audit().parts).toEqual({});
   });
 
-  it("counts could not do as unanswered and files a sandbox report naming what is missing", async () => {
+  it("counts an unavailable runtime check as unanswered without starting a paid repair", async () => {
     const r = await run({ list, checked: checkedWith([]), surfaces: web });
     verifierSaid(r.runtime!.workItem, r.runtime!.commit, { answer: "could_not_do", why: "the mail service is not there", missing: "a test mail service" });
     const res = await garden.runtimeResult({ gh, now: NOW, list });
     expect(res?.unanswered).toEqual(["signup-works"]);
     expect(audit().parts).toEqual({});
     const reports = [...files.entries()].filter(([k]) => k.startsWith("sandbox-reports/"));
-    expect(reports).toHaveLength(1);
-    expect(JSON.parse(reports[0]![1])).toMatchObject({ role: "verifier", needs: "a test mail service" });
+    expect(reports).toHaveLength(0);
   });
 
   it("asks the audit's verifier to do every check and to say so when the sandbox lacks something", async () => {

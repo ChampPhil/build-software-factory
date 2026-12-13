@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = join(ROOT, "scripts/lock-hash.mjs");
-const ROLE = "factory-role-triage";
+const ROLE = "factory-role-verifier";
 
 /**
  * Run the script and keep what it printed.

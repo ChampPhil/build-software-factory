@@ -98,7 +98,7 @@ describe("a broken definition", () => {
   });
 
   it("catches factory.yaml that parses but does not match its schema", async () => {
-    writeFileSync(join(root, ".factory/definition/factory.yaml"), "schema: factory/1\nharness: nonsense\n");
+    writeFileSync(join(root, ".factory/definition/factory.yaml"), "schema: factory/2\nharness: nonsense\n");
     const r = await runDoctor({ root });
     expect(details(r)).toContain("does not match its schema");
   });
@@ -179,22 +179,22 @@ describe("workflows", () => {
   it("catches a role prompt edited after it was compiled", async () => {
     // The lock file is what runs, so the edit is not in effect — and nothing
     // on GitHub would say so.
-    const md = join(root, ".github/workflows/factory-role-spec.md");
+    const md = join(root, ".github/workflows/factory-role-builder.md");
     writeFileSync(md, `${readFileSync(md, "utf8")}\n\nan edit made after compiling\n`);
     const r = await runDoctor({ root });
-    const f = broken(r).find((x) => x.detail.includes("factory-role-spec.md"));
+    const f = broken(r).find((x) => x.detail.includes("factory-role-builder.md"));
     expect(f?.detail).toContain("body (the prompt) changed");
     expect(f?.repair).toContain("recompile");
   });
 
   it("catches a role workflow that was never compiled", async () => {
-    rmSync(join(root, ".github/workflows/factory-role-triage.lock.yml"));
+    rmSync(join(root, ".github/workflows/factory-role-verifier.lock.yml"));
     const r = await runDoctor({ root });
-    expect(details(r)).toContain("factory-role-triage.md has never been compiled");
+    expect(details(r)).toContain("factory-role-verifier.md has never been compiled");
   });
 
   it("treats a stale lock file as broken, since gh-aw refuses to run it", async () => {
-    const lock = join(root, ".github/workflows/factory-role-spec.lock.yml");
+    const lock = join(root, ".github/workflows/factory-role-builder.lock.yml");
     writeFileSync(lock, "name: x\non: {}\njobs: {}\n");
     const r = await runDoctor({ root });
     expect(broken(r).map((f) => f.detail).join(" ")).toContain("no gh-aw-metadata hashes");
@@ -319,7 +319,7 @@ describe("the picture of the repo", () => {
 
 describe("rolesOf and rubricsOf", () => {
   it("follow the factory's own config", () => {
-    expect(rolesOf({ models: { triage: "a", builder: "b" } })).toEqual(["triage", "builder", "briefer", "picture", "guardrail-finder"]);
+    expect(rolesOf({ models: { builder: "b" } })).toEqual(["builder", "briefer", "picture"]);
     expect(rubricsOf({ pipelines: { product_work: {}, gardening: {} } })).toEqual([
       "product_work.yaml",
       "gardening.yaml",
@@ -336,8 +336,8 @@ describe("rolesOf and rubricsOf", () => {
 
   it("check everything when the config says nothing, rather than nothing", () => {
     // Silence there would hide a missing role file behind a second mistake.
-    expect(rolesOf(null)).toHaveLength(9);
-    expect(rolesOf({ models: {} })).toHaveLength(9);
+    expect(rolesOf(null)).toHaveLength(6);
+    expect(rolesOf({ models: {} })).toHaveLength(6);
     expect(rubricsOf(null)).toContain("product_work.yaml");
   });
 });
@@ -365,14 +365,14 @@ describe("requirements are read from the installed workflows", () => {
     // with them.
     // beforeEach has installed the templates into root.
     const r = referencedInWorkflows(root);
-    expect(r.secrets).toEqual(["ANTHROPIC_API_KEY", "COPILOT_GITHUB_TOKEN", "FACTORY_APP_PRIVATE_KEY", "FACTORY_SANDBOX_ENV", "RECOMPILER_APP_PRIVATE_KEY"]);
+    expect(r.secrets).toEqual(["ANTHROPIC_API_KEY", "FACTORY_APP_PRIVATE_KEY", "FACTORY_SANDBOX_ENV", "RECOMPILER_APP_PRIVATE_KEY"]);
     expect(r.vars).toEqual(["FACTORY_APP_CLIENT_ID", "RECOMPILER_APP_CLIENT_ID"]);
     expect(r.optionalVars).toEqual(["GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS"]);
   });
 
   it("follows an engine swap without a map of engines to key names", () => {
     // beforeEach has installed the templates into root.
-    const md = join(root, ".github/workflows/factory-role-spec.md");
+    const md = join(root, ".github/workflows/factory-role-builder.md");
     writeFileSync(md, readFileSync(md, "utf8").replace(/ANTHROPIC_API_KEY/g, "CURSOR_API_KEY"));
     expect(referencedInWorkflows(root).secrets).toContain("CURSOR_API_KEY");
   });

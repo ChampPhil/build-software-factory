@@ -94,6 +94,13 @@ export function LiveFeed({ client, live, compact = false, progress }: { client: 
           </a>
         )}
       </div>
+      {p.builderPhases?.map((phase, i) => {
+        const next = p.builderPhases?.[i + 1];
+        const end = next?.at ?? (p.finished === null ? now : Date.parse(p.heartbeatAt));
+        const endSpend = next === undefined ? p.spentUsd : next.spendAtStart;
+        const cost = endSpend === null || (phase.spendAtStart === null && i > 0) ? null : Math.max(0, endSpend - (phase.spendAtStart ?? 0));
+        return <p key={phase.name}>{phase.name[0]?.toUpperCase()}{phase.name.slice(1)} ? {clockSince(phase.at, typeof end === "number" ? end : Date.parse(end))}{cost === null ? "" : ` ? about ${usd(cost)}`}</p>;
+      })}
       {lines.length > 0 && (
         <ol className="feed">
           {lines.map((l) => (

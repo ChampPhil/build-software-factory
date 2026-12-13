@@ -173,7 +173,7 @@ export function Conversation({ request }: { request: Request }) {
               summary={s}
               before={before}
               current={s === latest}
-              agreedBy={agreed?.version === s.version ? agreed.by : null}
+              agreedBy={agreed !== undefined && agreed.version === s.version ? agreed.by : null}
               agreeing={agreeing === s.version}
               mayAgree={mayWrite && !ended && !replied}
               replied={!ended && replied}

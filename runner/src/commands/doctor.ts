@@ -50,15 +50,13 @@ export interface DoctorReport {
  * The conversation is not one of them: it is a plain job with a model setting
  * of its own (`models.brainstorm`) and nothing for a rubric to judge.
  */
-const ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"] as const;
+const ROLES = ["builder", "verifier", "hardener", "scorer"] as const;
 /**
  * Roles added after the first release. They need no model line of their own
  * (a stand-in model runs them), so a missing line says nothing about whether
- * they are wanted. They are always checked. Named by their file, so the
- * finder's model line (`guardrail_finder`) and its files (`guardrail-finder`)
- * are never confused.
+ * they are wanted. They are always checked.
  */
-const ADDED_ROLES = ["briefer", "picture", "guardrail-finder"] as const;
+const ADDED_ROLES = ["briefer", "picture"] as const;
 type RoleName = (typeof ROLES)[number] | (typeof ADDED_ROLES)[number];
 /**
  * The fix for a missing file the factory itself ships: the update install

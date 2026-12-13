@@ -172,16 +172,12 @@ describe("factory-gates: decide runs when the gates failed", () => {
     }
   });
 
-  it("goes past a role in factory-run only when its agent ran", () => {
+  it("runs either the builder or hardener for an attempt", () => {
     const run = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows/factory-run.yml"), "utf8");
-    const jobs = (parseYaml(run) as { jobs: Record<string, { if: string; steps?: { run?: string }[] }> }).jobs;
-    for (const [id, role] of [["triaged", "triage"], ["reproduced", "reproduce"], ["hardened", "hardener"], ["specced", "spec"]] as const) {
-      expect(jobs[id]!.steps!.some((s) => s.run === `bsf run status "$WORK_ITEM" --ran ${role}`)).toBe(true);
-    }
-    expect(jobs["spec"]!.if).toContain("needs.hardened.outputs.proceed == 'true'");
+    const { jobs } = parseYaml(run) as { jobs: Record<string, { if: string }> };
+    expect(jobs["hardener"]?.if).toContain("needs.plan.outputs.needs_hardener == 'true'");
     for (const id of ["build", "build-host"]) {
-      expect(jobs[id]!.if).toContain("needs.specced.outputs.proceed == 'true'");
-      expect(jobs[id]!.if).not.toContain("needs.spec.result == 'success'");
+      expect(jobs[id]?.if).toContain("needs.plan.outputs.needs_hardener != 'true'");
     }
   });
 
@@ -197,14 +193,6 @@ describe("agentGate", () => {
     const g = agentGate("success", outcome("fail"));
     expect(g.result).toBe("failure");
     expect(g.note).toContain("rejected it (1 finding)");
-  });
-
-  it("says the acceptance judge said no, not the verifier, when only the judge did", () => {
-    const acceptance = { status: "judged" as const, commit: "c", attempt: 1, result: { schema: "acceptance/1" as const, commit: "c", attempt: 1, surfaces: [{ surface: "web", kind: "web_page", accept: false, problems: [] }] } };
-    const g = agentGate("success", { verdict: "fail", findings: [], stored: null, acceptance } as never);
-    expect(g.result).toBe("failure");
-    expect(g.note).toContain("the acceptance judge");
-    expect(g.note).not.toContain("the verifier");
   });
 
   it("does not count a verifier that could not run its checks as a pass", () => {
@@ -356,7 +344,8 @@ describe("a failed verification (the PR #72 case)", () => {
     const r = await finishRun({ ...base, gh, attempt: 1, pr: 5 });
 
     expect(r.next).toBe("reverify");
-    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    expect(dispatched).toEqual([]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     expect(JSON.parse(files.get(`work-items/${WI}.json`)!)).toMatchObject({ status: "in_review", reverifies: 1 });
     expect(files.has(`gate-failures/${WI}.json`)).toBe(false);
   });
@@ -378,7 +367,8 @@ describe("a failed verification (the PR #72 case)", () => {
     const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
 
     expect(r).toMatchObject({ next: "reverify", attempt: 3, rejudge: true });
-    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    expect(dispatched).toEqual([]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     const comment = sent.find((s) => s.path.endsWith("/issues/5/comments"))!.body.body!;
     expect(comment).toContain("fixed what it showed");
     expect(comment).not.toContain("could not run its checks");
@@ -511,7 +501,8 @@ describe("retryReviewedItem (Retry on a draft in review)", () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("in_review")));
     const { gh, dispatched } = fakeGh(gatesFailed);
     expect((await ask(gh)).kind).toBe("reverified");
-    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-reverify.yml"]);
+    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-rollup.yml"]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
   });
 
   it("lets a person start a fresh round of attempts after the cap", async () => {
@@ -530,7 +521,8 @@ describe("retryReviewedItem (Retry on a draft in review)", () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("escalated")));
     const { gh, dispatched } = fakeGh(gatesFailed);
     expect((await ask(gh)).kind).toBe("reverified");
-    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-reverify.yml"]);
+    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-rollup.yml"]);
+    expect(files.has(`gate-retries/5-${HEAD}.json`)).toBe(true);
     expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
   });
 

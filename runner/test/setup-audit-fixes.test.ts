@@ -240,14 +240,10 @@ describe("Canvas 1 — local setup CLI state machine & 2-strike circuit breaker"
 });
 
 describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
-  it("F-01 & F-04/F-05: factory-setup.yml has no push trigger and factory-setup-boot.yml uses claude-sonnet-5-5 + inputs.ref bin", () => {
-    const setupYml = readFileSync(join(REPO, "templates/workflows/factory-setup.yml"), "utf8");
-    expect(setupYml).toContain("workflow_dispatch:");
-    expect(setupYml).not.toMatch(/^\s+push:/m);
-
-    const bootYml = readFileSync(join(REPO, "templates/workflows/factory-setup-boot.yml"), "utf8");
-    expect(bootYml).toContain("claude-sonnet-5-5");
-    expect(bootYml).not.toContain("claude-sonnet-4-6");
+  it("the single setup boot checks the pinned branch recipe without a model", () => {
+    expect(existsSync(join(REPO, "templates/workflows/factory-setup.yml"))).toBe(false);
+    const bootYml = readFileSync(join(REPO, "templates/workflows/factory-setup-check.yml"), "utf8");
+    expect(bootYml).not.toContain("ANTHROPIC_API_KEY");
     expect(bootYml).toContain(".factory/bin");
   });
 
@@ -383,7 +379,7 @@ describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
     }
   });
 
-  it("F-16: blockingFindings treats lock_file_stale and lock_file_missing as blocking and staleLockFiles scans factory-setup-walkthrough.md", async () => {
+  it("F-16: blockingFindings treats lock_file_stale and lock_file_missing as blocking and staleLockFiles scans factory-role-verifier.md", async () => {
     const findings = blockingFindings([
       { kind: "lock_file_stale", detail: "stale" },
       { kind: "lock_file_missing", detail: "missing" },
@@ -395,9 +391,9 @@ describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
     try {
       const wfDir = join(dir, ".github", "workflows");
       mkdirSync(wfDir, { recursive: true });
-      writeFileSync(join(wfDir, "factory-setup-walkthrough.md"), "# walkthrough\n");
+      writeFileSync(join(wfDir, "factory-role-verifier.md"), "# walkthrough\n");
       const missing = await staleLockFiles(dir, ".github/workflows");
-      expect(missing.some((f) => f.kind === "lock_file_missing" && f.detail.includes("factory-setup-walkthrough.md"))).toBe(true);
+      expect(missing.some((f) => f.kind === "lock_file_missing" && f.detail.includes("factory-role-verifier.md"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

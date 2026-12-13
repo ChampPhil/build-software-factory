@@ -51,9 +51,6 @@ describe("the browser runs on the runner, outside the agent's firewall", () => {
       expect(base).not.toContain("bsf browser serve");
       expect(hostVariant(base, role)).toBe(host);
     }
-    const walk = readFileSync(join(repo, "factory-setup-walkthrough.md"), "utf8");
-    expect(walk).toContain("run: bsf browser serve");
-    expect(walk).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
   });
 });
 
@@ -86,7 +83,7 @@ describe("the app's origin is a secure context for the agent's browser", () => {
   it("is done in every workflow whose agent may reach the app on the runner", () => {
     const repo = join(__dirname, "..", "..", "templates", "workflows");
     const reaching = readdirSync(repo).filter((f) => f.endsWith(".md") && readFileSync(join(repo, f), "utf8").includes("allow-host-ports:"));
-    expect(reaching.length).toBeGreaterThanOrEqual(3);
+    expect(reaching.length).toBeGreaterThanOrEqual(2);
     for (const f of reaching) expect(readFileSync(join(repo, f), "utf8"), f).toContain("run: bsf browser serve");
   });
 });

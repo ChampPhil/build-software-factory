@@ -29,7 +29,7 @@ import {
   DECISIONS_PATH, WAIT_PATH, applyChoice, buildWait, emptyDecisions, enqueue, mergeDecisions, parseDecisions,
   type EnvDecisions, type QueuedJob, type WaitFile,
 } from "./env-state.js";
-import { parseDotenv } from "./sandbox.js";
+import { assertTestCredentials, parseDotenv } from "./sandbox.js";
 import { DataRefStore } from "../lib/dataref.js";
 import { GitHub } from "../lib/github.js";
 
@@ -113,7 +113,9 @@ async function saveDecisions(root: string, decisions: EnvDecisions): Promise<voi
  * Returns the set of names. The secret text is not kept.
  */
 function secretKeys(args: Record<string, string | boolean>): Set<string> {
-  const keys = new Set(Object.keys(parseDotenv(process.env["FACTORY_SANDBOX_ENV"] ?? "")));
+  const credentials = parseDotenv(process.env["FACTORY_SANDBOX_ENV"] ?? "");
+  assertTestCredentials(credentials);
+  const keys = new Set(Object.keys(credentials));
   const file = args["names-file"];
   if (typeof file === "string" && existsSync(file)) {
     for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {

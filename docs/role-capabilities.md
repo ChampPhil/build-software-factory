@@ -16,18 +16,10 @@ does not declare, or declares anything it does not provide.
 | `factory-role-briefer` | · | · | · | · |
 | `factory-role-builder-host` | yes | yes | yes | · |
 | `factory-role-builder` | yes | yes | yes | · |
-| `factory-role-guardrail-finder` | · | · | · | · |
 | `factory-role-hardener` | · | yes | · | · |
 | `factory-role-picture` | · | · | · | · |
 | `factory-role-scorer` | · | · | · | · |
-| `factory-role-spec` | · | · | · | · |
-| `factory-role-triage-light` | · | · | · | · |
-| `factory-role-triage` | yes | yes | · | · |
 | `factory-role-verifier-host` | yes | yes | yes | · |
 | `factory-role-verifier` | yes | yes | yes | · |
-| `factory-setup-agent` | · | · | · | · |
-| `factory-setup-researcher` | · | · | · | · |
-| `factory-setup-walkthrough` | yes | yes | · | · |
 
-Triage decides with no app or browser (`factory-role-triage-light`). The
-full triage role runs only as the `reproduce` job, for bug requests.
+The builder triages the agreed work, writes the spec and builds in one session.

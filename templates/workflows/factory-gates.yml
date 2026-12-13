@@ -36,6 +36,7 @@ jobs:
       agent_verification: ${{ steps.plan.outputs.agent_verification }}
       commit: ${{ steps.plan.outputs.commit }}
       work_item: ${{ steps.plan.outputs.work_item }}
+      pipeline: ${{ steps.plan.outputs.pipeline }}
       pr_number: ${{ steps.plan.outputs.pr_number }}
       # 'false' only when told not to judge: on the PR that installs the
       # factory, or for a label that changes nothing. An older runner on the
@@ -281,10 +282,44 @@ jobs:
             python3 -m pip install --quiet --user "semgrep==1.188.0"
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Gate 1 — static rules
+      - name: Check static rules
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bsf gates static --report-check factory/gate-static
+        run: bsf gates static --report-check factory/gate-static --prose-in-verifier
+
+  prose:
+    needs: plan
+    if: >-
+      needs.plan.outputs.commit != '' && needs.plan.outputs.judge != 'false' &&
+      !(needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.work_item != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          path: .factory-change
+          persist-credentials: false
+      - name: Fetch the trusted runner and model settings
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Read the change against its written rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          trusted="$GITHUB_WORKSPACE/.factory-trusted"
+          cd "$GITHUB_WORKSPACE/.factory-change"
+          BSF_TRUSTED_ROOT="$trusted" "$trusted/.factory/bin/bsf" gates prose --report-check factory/gate-prose
 
   # The proofs: formal guardrails, each a property a checking program proves.
   # Only the proofs this change can affect run (their covered code or their own
@@ -453,26 +488,13 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification
       model: ${{ needs.plan.outputs.model_verifier }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
 
   # The verifier compiled with host access, for a sandbox that needs the
   # runner; see build-host in factory-run.
-
-  # Charge agent-verification's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  agent-verification-budget:
-    needs: agent-verification
-    if: always() && needs.agent-verification.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   agent-verification-host:
     needs: [plan, verification]
@@ -497,95 +519,13 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification-host
       model: ${{ needs.plan.outputs.model_verifier }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
 
-  # Charge agent-verification-host's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  agent-verification-host-budget:
-    needs: agent-verification-host
-    if: always() && needs.agent-verification-host.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification-host
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # What the change made, looked at by code. After the verifier has judged, this
-  # asks one model one question about each surface the change touched: would the
-  # person who asked accept this as finished? It runs no agent, so nothing can
-  # talk it round, and it is not the verifier's word: the picture alone can say
-  # no. Its answer is stored with the work item's reports, bound to the commit,
-  # and `record` and `decide` read it like any other report. A change that
-  # touches nothing a person sees is skipped, and the PR says so.
-  #
-  # This job also holds the second reader. When the verifier answered a guardrail
-  # check "not affected", this job asks the model once, for all of them together,
-  # whether the change could affect each. A disagreement is a flag on the pull
-  # request and never fails the gate. The job runs after every agent verification
-  # that ran (the `if` below names no surface), so a "not affected" answer is
-  # always read a second time, whatever the change touched.
-  acceptance:
-    needs: [plan, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget]
-    if: >-
-      !cancelled() && needs.plan.result == 'success' &&
-      needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' &&
-      (needs.agent-verification.result == 'success' || needs.agent-verification-host.result == 'success') &&
-      github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      # The default branch's files only: the runner, the definition and the repo's
-      # own written rules are what judge the change, never the change's copy of them.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-      - name: Put the trusted runner on PATH
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/bsf"
-          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
-          chmod +x "$RUNNER_TEMP/bsf/"*
-          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
-          for d in definition sandbox; do
-            if [ -d ".factory/$d" ]; then cp -R ".factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
-          done
-          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
-      - name: Stop if the credentials this job needs are missing
-        env:
-          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
-          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
-          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
-        run: bsf credentials check --need app,model
-      - name: Mint a repo-scoped token
-        id: token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-        with:
-          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: read
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-      - name: Look at what the change made
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
-          COMMIT: ${{ needs.plan.outputs.commit }}
-          PR: ${{ github.event.pull_request.number }}
-        run: bsf acceptance --work-item "$WORK_ITEM" --commit "$COMMIT" --pr "$PR"
-
   record:
-    needs: [plan, static, formal, verification, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget, acceptance]
+    needs: [plan, static, prose, formal, verification, agent-verification, agent-verification-host]
     # A label that is not the verify label changes nothing about the change,
     # so it neither re-judges it nor records a second verdict on the commit.
     if: always() && needs.plan.outputs.judge != 'false'
@@ -642,11 +582,10 @@ jobs:
           PLAN_FORMAL: ${{ needs.plan.outputs.formal }}
           PLAN_VERIFICATION: ${{ needs.plan.outputs.tests == 'true' || needs.plan.outputs.coverage == 'true' }}
           PLAN_AGENT: ${{ needs.plan.outputs.agent_verification }}
-          STATIC: ${{ needs.static.result }}
+          STATIC: ${{ (needs.prose.result == 'failure' || needs.prose.result == 'cancelled') && 'failure' || needs.static.result }}
           FORMAL: ${{ needs.formal.result }}
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
-          ACCEPTANCE: ${{ needs.acceptance.result }}
           WORK_ITEM: ${{ needs.plan.outputs.work_item }}
           PR: ${{ github.event.pull_request.number }}
         # --work-item names where the verdict is: only a pass the verifier stated
@@ -655,7 +594,7 @@ jobs:
         run: >-
           bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM" --pr "$PR"
           --plan-static "$PLAN_STATIC" --plan-formal "$PLAN_FORMAL" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
-          --static "$STATIC" --formal "$FORMAL" --verification "$VERIFICATION" --agent "$AGENT" --acceptance "$ACCEPTANCE"
+          --static "$STATIC" --formal "$FORMAL" --verification "$VERIFICATION" --agent "$AGENT"
       # A verdict reported with the workflow token starts no workflow — GitHub
       # does not raise check_suite for it — so merge would wait for some other
       # event. Starting it here is what moves a passed PR on. Dispatch is the
@@ -695,22 +634,10 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
-
-  # Charge the briefing's budget hold with what gh-aw measured.
-  briefer-budget:
-    needs: briefer
-    if: always() && needs.briefer.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   # The breakdowns are the only prose most people read about a change, so a
   # briefing that falls short of the standard is written again: only the
@@ -719,7 +646,7 @@ jobs:
   # what it still lacks stays on the PR as a note, as it always did.
 
   briefing-check-1:
-    needs: [plan, briefer, briefer-budget]
+    needs: [plan, briefer]
     if: always() && needs.briefer.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -763,26 +690,15 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-1
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 2
       feedback: ${{ needs.briefing-check-1.outputs.feedback }}
     secrets: inherit
 
-  briefer-retry-1-budget:
-    needs: briefer-retry-1
-    if: always() && needs.briefer-retry-1.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-1
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   briefing-check-2:
-    needs: [plan, briefer-retry-1, briefer-retry-1-budget]
+    needs: [plan, briefer-retry-1]
     if: always() && needs.briefer-retry-1.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -826,26 +742,15 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-2
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 3
       feedback: ${{ needs.briefing-check-2.outputs.feedback }}
     secrets: inherit
 
-  briefer-retry-2-budget:
-    needs: briefer-retry-2
-    if: always() && needs.briefer-retry-2.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-2
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   briefing-check-3:
-    needs: [plan, briefer-retry-2, briefer-retry-2-budget]
+    needs: [plan, briefer-retry-2]
     if: always() && needs.briefer-retry-2.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -889,23 +794,12 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-3
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 4
       feedback: ${{ needs.briefing-check-3.outputs.feedback }}
     secrets: inherit
-
-  briefer-retry-3-budget:
-    needs: briefer-retry-3
-    if: always() && needs.briefer-retry-3.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-3
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   # The run that built this change does not wait for its gates: it parks and
   # leaves. When the verdict is recorded, this finishes it: clear, retry or
@@ -917,7 +811,7 @@ jobs:
   # a failed verification — skipped it and the change waited for a person.
   # Only a skipped `record` (nothing was judged) or a cancelled run stops it.
   decide:
-    needs: [record, briefer, briefer-budget, briefing-check-1, briefer-retry-1, briefer-retry-1-budget, briefing-check-2, briefer-retry-2, briefer-retry-2-budget, briefing-check-3, briefer-retry-3, briefer-retry-3-budget]
+    needs: [record, briefer, briefing-check-1, briefer-retry-1, briefing-check-2, briefer-retry-2, briefing-check-3, briefer-retry-3]
     if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -42,11 +42,7 @@ limits:
 budget:
   monthly_usd: 35
   monthly_actions_minutes: 2000   # default: the plan's included minutes; null on public repos
-  shares:                         # % of each limit each pipeline may use
-    product_work: 60
-    gardening: 25
-    review_and_benchmarks: 15     # scheduled reviews and scorers
-  product_work_hard_stop_pct: 110 # kept for compatibility; no longer read: product work may use what the other shares leave, never past the total
+  product_work_hard_stop_pct: 110 # product work (and conflict fixes) may spend past the plain budget, up to this % of it; everything else stops at 100%
 triggers:
   issues: true
   comments: true
@@ -432,7 +428,7 @@ Not a stored file: the list is code (`runner/src/lib/settings.ts`, copied to `da
 | id | path | values |
 | --- | --- | --- |
 | `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
-| `share_product_work`, `share_gardening`, `share_review` | `budget.shares.*` | 0 to 100; the three add to 100 |
+| `product_work_hard_stop_pct` | `budget.product_work_hard_stop_pct` | 100 to 500 |
 | `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening` | `pipelines.*.auto_merge` | on or off |
 | `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the one `cron` line of `factory-garden.yml` |
 

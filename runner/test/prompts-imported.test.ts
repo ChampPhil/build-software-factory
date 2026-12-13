@@ -12,8 +12,10 @@ import { PROMPTS_DIR, REPO_ROOT, WORKFLOWS_DIR, importedPrompt, promptOf, workfl
 const roles = readdirSync(WORKFLOWS_DIR).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f)).map((f) => f.replace(/\.md$/, ""));
 
 describe("every role workflow imports its prompt", () => {
-  it("covers every role, setup agent and walkthrough", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(14);
+  it("covers the builder and verifier role variants", () => {
+    expect(roles).toEqual(expect.arrayContaining([
+      "factory-role-builder", "factory-role-builder-host", "factory-role-verifier", "factory-role-verifier-host",
+    ]));
   });
 
   for (const role of roles) {
@@ -52,7 +54,7 @@ describe("every role workflow imports its prompt", () => {
 
   it("no prompt file is left that no workflow imports", () => {
     const used = new Set(roles.map((r) => importedPrompt(r)));
-    for (const f of readdirSync(PROMPTS_DIR)) expect(used.has(f), `${f} is imported by no workflow`).toBe(true);
+    for (const f of readdirSync(PROMPTS_DIR)) expect(used.has(f) || roles.some((r) => workflowSource(r).includes("  - .github/bsf/" + f)), `${f} is imported by no workflow`).toBe(true);
   });
 });
 

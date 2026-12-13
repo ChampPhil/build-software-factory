@@ -37,10 +37,8 @@ export const PAST_DEFAULTS: PastDefaults = {
   "models.hardener": ["claude-opus-5", "claude-sonnet-5-5"],
   "models.scorer": ["claude-sonnet-5-5", "claude-haiku-5-5"],
   "models.picture": ["claude-sonnet-5-5"],
-  "models.acceptance": ["claude-sonnet-5-5"],
   "models.garden_flag": ["claude-haiku-5-5"],
   "models.garden_confirm": ["claude-sonnet-5-5"],
-  "models.guardrail_finder": ["claude-sonnet-5-5"],
 
   // The conversation about a request.
   "brainstorm.effort": ["medium"],

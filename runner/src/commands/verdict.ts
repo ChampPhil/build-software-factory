@@ -1,10 +1,10 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
-import { ACCEPTANCE_ROLE, whoSaidNo, type StoredAcceptance } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
-import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
-import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, type GuardrailList } from "../lib/guardrails.js";
-import type { FactoryStore } from "../lib/store.js";
-import { workItemPath } from "../lib/store.js";
+import { factoryBroke } from "../lib/factory-fault.js";
+import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, newGuardrailChecks, parseGuardrails, type GuardrailList } from "../lib/guardrails.js";
+import type { GitHub } from "../lib/github.js";
+import { selectProse } from "./gates-prose.js";
+import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
 
 /**
@@ -39,10 +39,6 @@ export interface VerifierOutcome {
   readonly stored: StoredReport | null;
   /** What only a person can give: promises not checked, blocking problems that need a person. */
   readonly needs?: readonly string[];
-  /** The acceptance check could not run for this commit: the factory's fault, in plain words. It is never a pass. */
-  readonly acceptanceFault?: string;
-  /** What the acceptance judge looked at and concluded for this commit, when it judged. */
-  readonly acceptance?: StoredAcceptance;
 }
 
 /**
@@ -67,7 +63,8 @@ export async function promisesOf(
   item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
 ): Promise<readonly string[]> {
   const own = await ownPromises(store, item);
-  return own.length === 0 ? own : [...own, TESTS_STILL_RUN, ...(await guardrailChecksOf(store, item))];
+  if (own.length === 0 && (item.pr == null || item.pipeline === "product_work" || item.pipeline === undefined)) return own;
+  return [...own, TESTS_STILL_RUN, ...(await guardrailChecksOf(store, item))];
 }
 
 /**
@@ -78,45 +75,47 @@ export async function promisesOf(
  * ones the change can affect is the verifier's call, not a guess from file
  * names. On top of those, each check the pull request adds or changes (its list
  * against its copy at the branch point) is owed as a new check. When there is
- * no pull request yet, there are none. A read that fails says so and adds
- * none: the other promises are still held to.
+ * no pull request yet, there are none. An unreadable list stops verification.
  */
 async function guardrailChecksOf(store: FactoryStore, item: { readonly pr?: number | null }): Promise<readonly string[]> {
   if (typeof item.pr !== "number") return [];
   const pr = item.pr;
-  let owed: readonly string[];
-  let fresh: readonly { readonly id: string; readonly promise: string }[] = [];
-  try {
-    const gh = store.gh;
-    const branch = await gh.defaultBranch();
-    const list = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, branch));
-    try {
-      fresh = await newChecksOn(store, pr, branch);
-    } catch (err) {
-      ifBroken("the guardrail checks this pull request adds or changes", undefined, "Its existing checks are still asked for.")(err);
-    }
-    owed = everyRuntimeCheck(list, new Set(fresh.map((f) => f.id)));
-  } catch (err) {
-    return ifBroken("the repository's guardrail checks", [], "The change is held to its other promises only.")(err);
+  const gh = store.gh;
+  const branch = await gh.defaultBranch();
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, branch) ?? "");
+  const pull = await gh.pull(pr);
+  const after = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, pull.head.sha) ?? "");
+  const fresh = await newChecksOn(store, pull, branch, after);
+  const owed = everyRuntimeCheck(before, new Set(fresh.map((f) => f.id)));
+
+  let written: readonly string[] = [];
+  if ([...activeOf(before), ...activeOf(after)].some((rule) => rule.kind === "prose")) {
+    const files = (await gh.pullFiles(pr)).filter((f) => f.status !== "removed").map((f) => f.filename);
+    written = [...new Set([before, after].flatMap((list) =>
+      selectProse(list, files).flatMap(({ path, rules }) => rules.map((rule) => writtenRulePromise(path, rule))),
+    ))];
   }
-  return [...owed, ...fresh.map((f) => f.promise)];
+  return [...owed, ...fresh.map((f) => f.promise), ...written];
+}
+
+/** A written rule and the file the verifier must read against it. */
+function writtenRulePromise(path: string, rule: { readonly id: string; readonly rule: string }): string {
+  return "Written rule: " + path + " must follow " + rule.id + ". " + rule.rule.replace(/\s+/g, " ").trim();
 }
 
 /**
  * The checks a pull request adds or changes: its guardrail list against the list where its branch left the default branch.
  * A branch point that cannot be found is replaced by where the pull request was opened from.
  */
-async function newChecksOn(store: FactoryStore, pr: number, branch: string): Promise<readonly { readonly id: string; readonly promise: string }[]> {
+async function newChecksOn(store: FactoryStore, pull: Awaited<ReturnType<GitHub["pull"]>>, branch: string, after: GuardrailList): Promise<readonly { readonly id: string; readonly promise: string }[]> {
   const gh = store.gh;
-  const pull = await gh.pull(pr);
   const head = pull.head.sha;
   const cmp = await gh
     .get<{ merge_base_commit?: { sha?: string } }>(`repos/${gh.repo}/compare/${encodeURIComponent(branch)}...${head}`)
     .catch(() => null);
   const point = cmp?.merge_base_commit?.sha ?? pull.base.sha ?? branch;
-  const after = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, head));
   if (activeOf(after).every((g) => g.kind !== "runtime")) return [];
-  const before = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, point));
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, point) ?? "");
   return newGuardrailChecks(before, after);
 }
 
@@ -181,24 +180,17 @@ export function problemsOf(r: StoredReport): readonly Problem[] {
  *
  * @param verifier - the verifier's stored report for this commit: it is the report whose arrival means a verdict can be made
  * @param promises - the work item's promises (empty for an item from before 1.0)
- * @param others - other roles' stored reports, the acceptance judge's among them: each problem it found fails the change like any other
+ * @param others - other roles' stored reports: each problem one of them found fails the change like any other
  */
 export function judged(verifier: StoredReport, promises: readonly string[], others: readonly StoredReport[]): VerifierOutcome & { readonly decision: Decision } {
-  const decideOf = (reports: readonly StoredReport[]): Decision =>
-    decide({
-      promises,
-      answers: reports.flatMap((r) => r.report.answers ?? []),
-      problems: reports.flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
-      weak: reports.flatMap((r) => r.weak ?? []),
-    });
-  const all = [verifier, ...others];
-  const decision = decideOf(all);
+  const decision = decide({
+    promises,
+    answers: [verifier, ...others].flatMap((r) => r.report.answers ?? []),
+    problems: [verifier, ...others].flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
+    weak: [verifier, ...others].flatMap((r) => r.weak ?? []),
+  });
   // What the builder reads on its next try: every failure, with where it was, what was expected and what was seen.
-  // The acceptance judge's problems have their own section there (with the capture itself), so they are not listed twice.
-  const acceptance = others.filter((r) => r.role === ACCEPTANCE_ROLE);
-  const fault = acceptance.find((r) => r.acceptance?.status === "fault")?.acceptance?.note;
-  const forBuilder = acceptance.length === 0 ? decision : decideOf(all.filter((r) => r.role !== ACCEPTANCE_ROLE));
-  const findings: Finding[] = forBuilder.failed.map((f) => ({
+  const findings: Finding[] = decision.failed.map((f) => ({
     check: f.what,
     ...(f.where === undefined ? {} : { route: f.where }),
     expected: f.expected ?? f.what,
@@ -210,8 +202,6 @@ export function judged(verifier: StoredReport, promises: readonly string[], othe
     findings: decision.verdict === "fail" ? findings : [],
     stored: verifier,
     needs: decision.needs,
-    ...(fault === undefined ? {} : { acceptanceFault: fault }),
-    ...(acceptance[0]?.acceptance === undefined ? {} : { acceptance: acceptance[0].acceptance }),
     decision,
   };
 }
@@ -242,8 +232,8 @@ export async function verifierOutcome(store: FactoryStore, workItem: string, com
   }
   const item = await readStoredOrBreak<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(store, workItemPath(workItem), "the work item");
   const others: StoredReport[] = [];
-  for (const role of ["builder", "hardener", ACCEPTANCE_ROLE]) {
-    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`);
+  for (const role of ["builder", "hardener"]) {
+    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), `the ${role}'s report`);
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
@@ -317,7 +307,7 @@ export async function rerunFailedGates(opts: {
       // that job ended well without judging (its agent was refused), only the
       // whole run starts it again; gates that passed are still not repeated.
       const verifierFailed = jobs.some(
-        (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
+        (j) => /^agent-verification(-host)?( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
       return `ran ${verifierFailed ? "the failed jobs of " : ""}run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
@@ -325,6 +315,34 @@ export async function rerunFailedGates(opts: {
     if (waited >= opts.waitMs) throw new Error(`no finished factory-gates run for ${opts.sha.slice(0, 7)} within ${Math.round(opts.waitMs / 60_000)} minutes`);
     await sleep(opts.pollMs);
     waited += opts.pollMs;
+  }
+}
+
+const GATE_RETRIES = "gate-retries/";
+
+/** Record the retry before the gate job exits. Rollup handles it when GitHub marks that run complete. */
+export const gateRetry = (pr: number, sha: string) => ({
+  path: `${GATE_RETRIES}${pr}-${sha}.json`,
+  content: json({ pr, sha }),
+});
+
+export async function retryFinishedGates(gh: GitHub, head?: string): Promise<void> {
+  const store = new FactoryStore(gh);
+  for (const path of await store.data.list(GATE_RETRIES)) {
+    const match = /^gate-retries\/(\d+)-([a-f\d]{40})\.json$/.exec(path);
+    if (match === null) continue;
+    const [, rawPr, sha] = match;
+    if (sha === undefined || (head !== undefined && sha !== head)) continue;
+    try {
+      const pr = await gh.pull(Number(rawPr));
+      if (pr.state === "open" && pr.head.sha === sha) {
+        const said = await rerunFailedGates({ gh, sha, waitMs: 0, pollMs: 0 });
+        process.stdout.write(`${said}\n`);
+      }
+      await store.put([{ path, content: null }], "gate retry handled");
+    } catch (error) {
+      process.stdout.write(`Gate retry for PR #${rawPr} is still pending: ${(error as Error).message}\n`);
+    }
   }
 }
 
@@ -353,21 +371,10 @@ export const AGENT_PASS_LINE = "agent: the verifier passed this commit";
  */
 export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): AgentGate {
   if (job !== "success") return { result: job, note: null };
-  // The verifier passed it, but the check that looks at what it made could not run: not judged, so not passed.
-  if (outcome.verdict === "pass" && outcome.acceptanceFault !== undefined) return { result: "failure", note: `agent: the verifier passed this commit, but ${outcome.acceptanceFault}` };
   if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome.verdict === "fail") {
     const n = outcome.findings.length;
-    // Say who said no: the verifier, the acceptance judge, or both. A person reading the gate
-    // must learn the real cause, not the nearest role.
-    const said = whoSaidNo(n, outcome.acceptance);
-    const who =
-      said === "judge"
-        ? "the acceptance judge looked at what was made and said the person who asked would not accept it as finished"
-        : said === "both"
-          ? "the verifier rejected this commit, and the acceptance judge also said the person who asked would not accept it"
-          : "the verifier judged this commit and rejected it";
-    return { result: "failure", note: `agent: ${who}${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome.verdict === "could_not_verify") {
     const needs = outcome.needs ?? [];

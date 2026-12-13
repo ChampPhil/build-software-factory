@@ -404,18 +404,8 @@ describe("whether the proof check passes", async () => {
   });
 });
 
-describe("the second reader's flags and the guardrail line on the pull request", () => {
-  const withAcceptance = stored("acceptance", { schema: "pr-report/2", summary: [], blocks: [] });
-  const flag = "The verifier said this change cannot affect 'Sign-up works'. A second reader disagreed: The change edits the sign-up form. The nightly audit runs this check.";
+describe("the guardrail line on the pull request", () => {
   const g = (n: number): string => `Guardrail check: Check ${n}. Do: x. Then this must be true: y.`;
-
-  it("puts one line for each doubted answer near the top, and none when there is nothing to doubt", () => {
-    const flagged = { ...withAcceptance, acceptance: { status: "skipped" as const, commit: "c", attempt: 1, second_reader: { status: "read" as const, asked: [], opinions: [], flags: [flag] } } };
-    const body = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier, flagged] }).body;
-    expect(body).toContain(`- ${flag}`);
-    expect(body.indexOf(flag)).toBeLessThan(body.indexOf("<details>"));
-    expect(renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier, withAcceptance] }).body).not.toContain("A second reader");
-  });
 
   it("says each kind of guardrail answer in one line, with the reasons folded underneath", () => {
     const v = stored("verifier", {

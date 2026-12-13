@@ -70,7 +70,7 @@ export interface LocalStepSpec {
 }
 
 /**
- * Recorded outcome of one `factory-setup-boot.yml` attempt for circuit-breaker tracking.
+ * Recorded outcome of one `factory-setup-check.yml` attempt for circuit-breaker tracking.
  *
  * @property attempt - 1-based sequential boot attempt counter.
  * @property stage - Which stage (`1` deterministic trial or `2` Playwright walkthrough) ran.
@@ -187,7 +187,7 @@ export function progressBreaker(boots: readonly BootRecord[], resetAt = 0): { tr
  * @property notes - Optional short notes attached when completing a step.
  * @property choices - User preferences recorded during `user_choices` (`autoMerge`, `localHook`).
  * @property envConfirmed - True only after explicit user confirmation via `bsf setup confirm-env`.
- * @property bootAttempts - Chronological log of `factory-setup-boot.yml` runs.
+ * @property bootAttempts - Chronological log of `factory-setup-check.yml` runs.
  * @property lastErrorHash - Fingerprint of the most recent failing boot error (null after a pass).
  * @property consecutiveSameError - Count of consecutive failing boots with identical `errorHash`.
  * @property circuitBreakerTripped - True when `consecutiveSameError >= 2`; cleared by a new error or pass.
@@ -302,7 +302,7 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
     number: 9,
     title: "Stage 2 Playwright journey walkthrough",
     instruction:
-      "Verify Stage 2 Playwright walkthrough passes on `factory-setup-boot.yml` (or record N/A for non-UI repos), then run `bsf setup complete sandbox_boot_stage2`.",
+      "Verify Stage 2 Playwright walkthrough passes on `factory-setup-check.yml` (or record N/A for non-UI repos), then run `bsf setup complete sandbox_boot_stage2`.",
     humanGate: false,
   },
   {
@@ -754,7 +754,7 @@ export function runSetupConfirmEnv(root: string, note = "user confirmed grouped 
 }
 
 /**
- * Record the outcome of a `factory-setup-boot.yml` run and enforce the 2-strike identical-error circuit breaker.
+ * Record the outcome of a `factory-setup-check.yml` run and enforce the 2-strike identical-error circuit breaker.
  *
  * @param root - Repository root directory.
  * @param opts - Boot outcome (`pass`/`fail`), stage (`1` or `2`), optional error text, run ID, and timestamp.
@@ -849,7 +849,7 @@ export function runSetupRecordBoot(
     code: 0,
     lines: [
       `Recorded Stage ${stage} boot FAIL (attempt #${attemptNum}, fingerprint ${hash}).`,
-      "Inspect the failure output, fix the root cause on `factory/setup`, push, and re-run `factory-setup-boot.yml`.",
+      "Inspect the failure output, fix the root cause on `factory/setup`, push, and re-run `factory-setup-check.yml`.",
       "SETUP NOT COMPLETE — DO NOT END TURN.",
     ],
   };

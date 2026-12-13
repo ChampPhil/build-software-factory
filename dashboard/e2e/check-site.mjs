@@ -309,34 +309,12 @@ try {
       check(untried !== null && untried !== stop, "and \"Not tried\" is amber-marked, never red");
     }
     {
-      // The acceptance judge on the pull request page: a no, with the picture beside each problem and the next step; a run in progress; and the reason a change is parked.
       const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
       await page.goto(`${base}/request/?id=wi-0150&tab=pr`);
-      await page.locator('[data-judge="no"]').waitFor({ timeout: 30000 });
-      const no = await page.locator('[data-judge="no"]').innerText();
-      check(/The acceptance judge said no\./.test(no) && /3 problems/.test(no), "when the judge says no, the page says the judge did, and how many problems");
-      check(!/verifier rejected/i.test(no), "and does not put it down to the verifier");
-      check(/15 pixels short of the right edge/.test(no) && /half built/.test(no) && /labels do not line up/.test(no), "each problem is written out in plain words");
-      await page.locator('[data-judge="no"] .judge-shot').first().waitFor({ timeout: 30000 });
-      const problems = await page.evaluate(() => [...document.querySelectorAll('[data-judge="no"] .judge-problem')].map((p) => p.querySelector("img") !== null));
-      check(problems.length === 3 && problems.every(Boolean), "every problem has the picture it was seen in beside it");
-      check(/What happens next\. The builder is fixing what was found\. This is attempt 2 of 3\./.test(no), "and it says what happens next, from what the factory recorded");
-      const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-judge="no"]')).backgroundColor);
-      check(bg !== (await colour("--stop-wash")), "a no from the judge is amber, not the red of something broken");
-      check((await page.locator('.waiting-note.acting').count()) === 1 && /The factory is working on this/.test(await page.locator('.waiting-note.acting').innerText()), "the factory's own work is shown above, with what it is doing and what ends it");
-      check(/handing|fixing/.test(await page.locator(".mergebar .what").innerText()), "and the draft bar says why the factory has not finished");
-
-      await page.goto(`${base}/request/?id=wi-0151&tab=pr`);
-      await page.locator('[data-judge="working"]').waitFor({ timeout: 30000 });
-      const working = await page.locator('[data-judge="working"]').innerText();
-      check(/The acceptance judge is working\. It has run for \d+/.test(working), "while the judge runs, the page says so, with how long it has run");
-      check(/looking at 2 things/.test(working) && /The settings page/.test(working) && /The sign-out message/.test(working), "and lists what it will look at");
-      check((await page.locator('[data-judge="working"] li[data-state="waiting"]').count()) === 2 && !/accept it/.test(working), "with no answer made up before it arrives");
-      const first = /run for (\d+)/.exec(working)?.[1];
-      await page.waitForTimeout(2500);
-      const later = /run for (\d+)/.exec(await page.locator('[data-judge="working"]').innerText())?.[1];
-      check(first !== undefined && later !== undefined && Number(later) >= Number(first), "and the time it has run keeps counting");
-
+      await page.locator(".waiting-note.acting").waitFor({ timeout: 30000 });
+      const retrying = await page.locator(".waiting-note.acting").innerText();
+      check(/The builder is fixing what was found/.test(retrying) && /attempt 2 of 3/.test(retrying), "the draft shows what the builder is fixing and which attempt is in progress");
+      check(/fixing/.test(await page.locator(".mergebar .what").innerText()), "the draft bar says why work is still in progress");
       await page.goto(`${base}/request/?id=wi-0152&tab=pr`);
       await page.locator('.waiting-note[data-waiting="wait_sandbox"]').waitFor({ timeout: 30000 });
       const parked = await page.locator('.waiting-note[data-waiting="wait_sandbox"]').innerText();
@@ -344,7 +322,6 @@ try {
       check(/sandbox/.test(parked) && !/Draft: the factory hasn.t finished with this\.$/.test(await page.locator(".mergebar .what").innerText()), "and the draft bar no longer says only that the factory has not finished");
       const edge = await page.evaluate(() => getComputedStyle(document.querySelector(".waiting-note")).boxShadow);
       check(edge.includes(await colour("--care")) && !edge.includes(await colour("--stop")), "and waiting is amber, never the red of something broken");
-      check((await page.locator('[data-judge]').count()) === 0, "a change the judge never looked at shows no judge card");
     }
     await page.goto(`${base}/?demo`).catch(() => {});
     check(![...seen.hosts.keys()].some((h) => h.includes("api.github.com")), "the demo makes no request to GitHub");
@@ -617,7 +594,6 @@ try {
       "ledger.json": { schema: "ledger/1", updated_at: iso(60_000), open: [{ work_item: "wi-80", pipeline: "product_work", request_kind: "feature", status: "in_review", pr: 80, source_ref: "#79", created_at: iso(3 * H) }], recent: [], merge_queue: [] },
       "index.json": { schema: "index/1", updated_at: iso(60_000), factory: { runner: "0.4.0", harness: "claude-code" }, metrics: { window_days: 30, runs: 0, merged: 0, automation_rate: 0, spend_usd: 0 }, recent_runs: [] },
       "work-items/wi-80.json": { id: "wi-80", created_at: iso(3 * H), pipeline: "product_work", request_kind: "feature", title: "Show the invoice count", body: null, status: "in_review", pr: 80, parent: null, source: { kind: "issue", ref: "#79", actor: "maya" } },
-      "reports/wi-80/acceptance.json": { role: "acceptance", attempt: 1, media_prefix: "reports/wi-80/media", inline: {}, report: { schema: "pr-report/2", summary: [], blocks: [] }, acceptance: { status: "judged", second_reader: { status: "read", asked: [], opinions: [], flags: ["The verifier said this change cannot affect 'Loading screens match the loaded page'. A second reader disagreed: the heading moved. The nightly audit runs this check."] } } },
       "reports/wi-80/briefer.json": {
         role: "briefer", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
         report: { schema: "pr-report/2", summary: ["s"], blocks: [
@@ -682,13 +658,13 @@ try {
     await signIn(page, base);
     await page.getByText("The sandbox").first().waitFor({ timeout: 15000 });
     await page.getByText(/adds 1 secret: STRIPE_KEY/).first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Approve and merge" }).first().waitFor({ timeout: 15000 });
     const home = await page.locator("main").innerText();
     check(/Waits for you/.test(home) && /Approve and merge/.test(home), "the Briefing shows an amendment waiting on the owner, with its actions");
 
     await page.goto(`${base}/request/?id=wi-80&tab=pr`);
     await page.locator(".film-preview").first().waitFor({ timeout: 15000 });
     await page.locator(".proof-briefed svg").first().waitFor({ timeout: 15000 });
-    check(/A second look/.test(await page.locator("main").innerText()) && /the heading moved/.test(await page.locator(".pr-second").innerText()), "a doubt from the second reader is shown, as on the pull request");
     check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
     // Diagrams with labels Mermaid cannot read as written are tidied and drawn, and leave nothing behind on the page.
     await page.waitForFunction(() => document.querySelectorAll(".proof-briefed figure.diagram svg").length >= 3, null, { timeout: 20000 });

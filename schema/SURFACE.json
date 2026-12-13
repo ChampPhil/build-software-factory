@@ -1,6 +1,6 @@
 {
-  "frozen_at": "2026-12-11",
-  "schema_major": 2,
+  "frozen_at": "2026-12-13",
+  "schema_major": 3,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
     "_common.json": {
@@ -165,165 +165,6 @@
           "\"scheduled\"",
           "\"self\"",
           "\"signal\""
-        ]
-      }
-    },
-    "acceptance.json": {
-      "/": {
-        "type": "object",
-        "properties": [
-          "attempt",
-          "commit",
-          "earlier",
-          "schema",
-          "surfaces"
-        ],
-        "required": [
-          "attempt",
-          "commit",
-          "earlier",
-          "schema",
-          "surfaces"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/schema": {
-        "const": "\"acceptance/1\""
-      },
-      "/properties/commit": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/attempt": {
-        "type": "integer",
-        "minimum": 1
-      },
-      "/properties/surfaces": {
-        "type": "array"
-      },
-      "/properties/surfaces/items": {
-        "type": "object",
-        "properties": [
-          "accept",
-          "kind",
-          "problems",
-          "surface"
-        ],
-        "required": [
-          "accept",
-          "kind",
-          "problems",
-          "surface"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/surfaces/items/properties/surface": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/surfaces/items/properties/kind": {
-        "enum": [
-          "\"api_only\"",
-          "\"desktop_window\"",
-          "\"generated_document\"",
-          "\"mobile_screen\"",
-          "\"none\"",
-          "\"other\"",
-          "\"terminal_session\"",
-          "\"web_page\""
-        ]
-      },
-      "/properties/surfaces/items/properties/accept": {
-        "type": "boolean"
-      },
-      "/properties/surfaces/items/properties/problems": {
-        "type": "array"
-      },
-      "/properties/surfaces/items/properties/problems/items": {
-        "type": "object",
-        "properties": [
-          "file",
-          "what",
-          "where"
-        ],
-        "required": [
-          "what"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/what": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/where": {
-        "type": "string"
-      },
-      "/properties/surfaces/items/properties/problems/items/properties/file": {
-        "type": "string"
-      },
-      "/properties/surfaces/items/allOf/0/if": {
-        "properties": [
-          "accept"
-        ],
-        "required": [
-          "accept"
-        ]
-      },
-      "/properties/surfaces/items/allOf/0/if/properties/accept": {
-        "const": "false"
-      },
-      "/properties/surfaces/items/allOf/0/then": {
-        "properties": [
-          "problems"
-        ]
-      },
-      "/properties/surfaces/items/allOf/0/then/properties/problems": {
-        "type": "array",
-        "minItems": 1
-      },
-      "/properties/surfaces/items/allOf/1/if": {
-        "properties": [
-          "accept"
-        ],
-        "required": [
-          "accept"
-        ]
-      },
-      "/properties/surfaces/items/allOf/1/if/properties/accept": {
-        "const": "true"
-      },
-      "/properties/surfaces/items/allOf/1/then": {
-        "properties": [
-          "problems"
-        ]
-      },
-      "/properties/surfaces/items/allOf/1/then/properties/problems": {
-        "type": "array",
-        "maxItems": 0
-      },
-      "/properties/earlier": {
-        "type": "array"
-      },
-      "/properties/earlier/items": {
-        "type": "object",
-        "properties": [
-          "status",
-          "what"
-        ],
-        "required": [
-          "status",
-          "what"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/earlier/items/properties/what": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/earlier/items/properties/status": {
-        "enum": [
-          "\"fixed\"",
-          "\"still_there\""
         ]
       }
     },
@@ -926,7 +767,6 @@
         "type": "object",
         "properties": [
           "artifacts",
-          "looks",
           "media_prefix",
           "schema"
         ],
@@ -942,38 +782,6 @@
       "/properties/media_prefix": {
         "type": "string"
       },
-      "/properties/looks": {
-        "type": "array"
-      },
-      "/properties/looks/items": {
-        "type": "object",
-        "properties": [
-          "code_hash",
-          "looked_at",
-          "sha256",
-          "sheet"
-        ],
-        "required": [
-          "code_hash",
-          "looked_at",
-          "sha256"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/looks/items/properties/sha256": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/looks/items/properties/code_hash": {
-        "type": "string",
-        "minLength": 1
-      },
-      "/properties/looks/items/properties/looked_at": {
-        "type": "string"
-      },
-      "/properties/looks/items/properties/sheet": {
-        "type": "string"
-      },
       "/properties/artifacts": {
         "type": "array"
       },
@@ -987,13 +795,10 @@
           "id",
           "kind",
           "line",
-          "looked",
-          "looked_at",
           "observed",
           "poster",
           "role",
           "route",
-          "sheet",
           "surface",
           "viewport"
         ],
@@ -1066,16 +871,6 @@
         "type": "string",
         "minLength": 1
       },
-      "/properties/artifacts/items/properties/looked": {
-        "type": "boolean"
-      },
-      "/properties/artifacts/items/properties/looked_at": {
-        "type": "string"
-      },
-      "/properties/artifacts/items/properties/sheet": {
-        "type": "string",
-        "minLength": 1
-      },
       "/properties/artifacts/items/properties/compare": {
         "type": "string",
         "minLength": 1
@@ -1115,7 +910,7 @@
         "additionalProperties": false
       },
       "/properties/schema": {
-        "const": "\"factory/1\""
+        "const": "\"factory/2\""
       },
       "/properties/harness": {
         "ref": "_common.json#/$defs/harness"
@@ -1123,14 +918,12 @@
       "/properties/models": {
         "type": "object",
         "properties": [
-          "acceptance",
           "brainstorm",
           "briefer",
           "builder",
           "chief_of_staff",
           "garden_confirm",
           "garden_flag",
-          "guardrail_finder",
           "hardener",
           "judge",
           "picture",
@@ -1143,8 +936,6 @@
           "builder",
           "hardener",
           "scorer",
-          "spec",
-          "triage",
           "verifier"
         ],
         "additionalProperties": false
@@ -1171,12 +962,6 @@
         "type": "string"
       },
       "/properties/models/properties/picture": {
-        "type": "string"
-      },
-      "/properties/models/properties/guardrail_finder": {
-        "type": "string"
-      },
-      "/properties/models/properties/acceptance": {
         "type": "string"
       },
       "/properties/models/properties/garden_flag": {
@@ -1305,6 +1090,7 @@
           "concurrency",
           "conflict_retry_minutes",
           "files_per_tidy_pr",
+          "hardening_review_hours",
           "least_step_allowance_usd",
           "max_step_usd",
           "min_step_allowance_usd",
@@ -1415,49 +1201,33 @@
         "type": "number",
         "minimum": 0
       },
+      "/properties/limits/properties/hardening_review_hours": {
+        "type": "number",
+        "minimum": 1
+      },
       "/properties/budget": {
         "type": "object",
         "properties": [
           "monthly_actions_minutes",
           "monthly_usd",
-          "product_work_hard_stop_pct",
-          "shares"
+          "per_item_usd",
+          "product_work_hard_stop_pct"
         ],
         "required": [
-          "monthly_usd",
-          "shares"
+          "monthly_usd"
         ],
         "additionalProperties": false
       },
       "/properties/budget/properties/monthly_usd": {
         "ref": "_common.json#/$defs/usd"
       },
+      "/properties/budget/properties/per_item_usd": {
+        "type": "number",
+        "minimum": 1
+      },
       "/properties/budget/properties/monthly_actions_minutes": {
         "type": "null|number",
         "minimum": 0
-      },
-      "/properties/budget/properties/shares": {
-        "type": "object",
-        "properties": [
-          "gardening",
-          "product_work",
-          "review_and_benchmarks"
-        ],
-        "required": [
-          "gardening",
-          "product_work",
-          "review_and_benchmarks"
-        ],
-        "additionalProperties": false
-      },
-      "/properties/budget/properties/shares/properties/product_work": {
-        "ref": "_common.json#/$defs/pct"
-      },
-      "/properties/budget/properties/shares/properties/gardening": {
-        "ref": "_common.json#/$defs/pct"
-      },
-      "/properties/budget/properties/shares/properties/review_and_benchmarks": {
-        "ref": "_common.json#/$defs/pct"
       },
       "/properties/budget/properties/product_work_hard_stop_pct": {
         "type": "number",
@@ -3307,6 +3077,7 @@
           "answers",
           "blocks",
           "conceptual",
+          "decisions",
           "documents",
           "focus",
           "problems",
@@ -3330,6 +3101,14 @@
         "maxItems": 3
       },
       "/properties/summary/items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "/properties/decisions": {
+        "type": "array"
+      },
+      "/properties/decisions/items": {
         "type": "string",
         "minLength": 1,
         "maxLength": 200

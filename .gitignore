@@ -15,3 +15,6 @@ __pycache__/
 
 # Local working notes. Kept on this machine, never published.
 HANDOFF.md
+
+# Isolated working copies for parallel background agents. Never published.
+.claude/

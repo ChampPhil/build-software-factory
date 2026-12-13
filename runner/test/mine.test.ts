@@ -144,6 +144,25 @@ describe("redact", () => {
     expect(redact(text)).toBe(text);
   });
 
+  it("masks swearing and slurs, keeping the anger legible", () => {
+    const out = redact("stop fucking mocking the database, you keep doing this");
+    expect(out).not.toContain("fucking");
+    expect(out).toMatch(/\[f\*+\]/);
+    expect(out).toContain("stop");
+    expect(out).toContain("you keep doing this");
+  });
+
+  it("only masks a whole word, not a word that merely contains one", () => {
+    // "class" and "assassin" both contain "ass"; neither is the word "ass".
+    expect(redact("the class has an assassin subclass")).toBe("the class has an assassin subclass");
+  });
+
+  it("masks a slur the same way it masks ordinary profanity", () => {
+    const out = redact("don't call it a nigger comment in the code");
+    expect(out).not.toContain("nigger");
+    expect(out).toMatch(/\[n\*+\]/);
+  });
+
   it("is applied to what is kept, not only to what is printed", async () => {
     // A mined correction is written into the repo's guardrail candidates,
     // committed and pushed. If redaction happened on the way out, the secret

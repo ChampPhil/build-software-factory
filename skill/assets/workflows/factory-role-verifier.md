@@ -25,9 +25,8 @@ on:
         required: true
         type: string
       budget_key:
-        description: Where this step's budget hold is kept; the caller settles it with the same key
-        required: false
-        default: ''
+        description: Unique key for the measured spend
+        required: true
         type: string
       work_item:
         required: true
@@ -59,6 +58,10 @@ on:
       FACTORY_SANDBOX_ENV:
         required: false
 
+concurrency:
+  group: factory-paid-role
+  queue: max
+
 github-app:
   client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
   private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
@@ -67,7 +70,7 @@ github-app:
 # run of the day, about 80 requests of the App's hour per role, could not
 # account a caller with two roles, and so assumed the limit was passed
 # (gh-aw v1.3.1 check_daily_aic_workflow_guardrail.cjs; reference/cost-management
-# documents -1). `bsf budget reserve` holds the same 24-hour limit, per role,
+# documents -1). `bsf budget admit` holds the same 24-hour limit, per role,
 # from the factory's own record, set by GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS.
 max-daily-ai-credits: -1
 
@@ -126,6 +129,8 @@ tools:
   bash: [":*"]
   playwright:
 
+imports:
+  - .github/bsf/budget-accounting.md
 safe-outputs:
   # gh-aw opens no repository issue about a run: the factory reports a failed or
   # unfinished step on the request itself, from the agent's own outputs. Each
@@ -227,17 +232,19 @@ pre-agent-steps:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
       private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       permission-contents: write
+      permission-actions: read
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
-  - name: Hold this step's budget
+  - name: Read the balance before starting the model
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-verifier-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       PIPELINE: ${{ inputs.pipeline }}
+      WORK_ITEM: ${{ inputs.work_item }}
       MODEL: ${{ inputs.model }}
       BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role verifier --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget admit --work-item "$WORK_ITEM" --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role verifier --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
   # the runner beside the agent; the App key reaches it on stdin and never
@@ -345,7 +352,7 @@ post-steps:
     if: always()
     shell: bash
     env:
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-verifier-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ inputs.pipeline }}
@@ -355,7 +362,7 @@ post-steps:
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:
-      name: budget-${{ inputs.budget_key || format('{0}-{1}-x', github.run_id, github.run_attempt) }}
+      name: budget-${{ inputs.budget_key }}
       path: /tmp/gh-aw/bsf-budget/measure.json
       if-no-files-found: ignore
   # Write access, only after the agent has exited, for the steps that store

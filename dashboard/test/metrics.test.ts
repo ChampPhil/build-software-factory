@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  headline, projectToMonthEnd, shareUse, board, groupByStation, STATIONS,
+  headline, projectToMonthEnd, budgetUse, board, groupByStation, STATIONS,
   ratchetBars, coverageGauge, timeline, costBreakdown, costMismatch, recordedModel, recordedTokens, series,
   formatDuration, formatUsd, formatPct, elapsedSince,
 } from "../lib/metrics.js";
@@ -76,46 +76,44 @@ describe("the month-end projection", () => {
   });
 });
 
-describe("budget shares", () => {
-  const shares = { product_work: 60, gardening: 25, review_and_benchmarks: 15 } as const;
-
-  it("counts hardening against the gardening share", () => {
-    const use = shareUse(
-      index({ budget_usd: 200, by_pipeline: { gardening: { spend_usd: 20 }, hardening: { spend_usd: 10 } } }),
-      shares,
+describe("budget use", () => {
+  it("adds every pipeline's spend into one total", () => {
+    const use = budgetUse(
+      index({ by_pipeline: { gardening: { spend_usd: 20 }, hardening: { spend_usd: 10 } } }),
+      200,
+      110,
     );
-    const g = use.find((u) => u.share === "gardening");
-    expect(g?.spentUsd).toBe(30);
-    expect(g?.allowanceUsd).toBe(50);
-    expect(g?.fraction).toBeCloseTo(0.6, 2);
+    const everything = use.find((u) => u.label === "everything");
+    expect(everything?.spentUsd).toBe(30);
+    expect(everything?.allowanceUsd).toBe(200);
+    expect(everything?.fraction).toBeCloseTo(0.15, 2);
   });
 
-  it("counts conflict resolution against product work", () => {
-    const use = shareUse(
-      index({ budget_usd: 100, by_pipeline: { conflict: { spend_usd: 6 } } }),
-      shares,
-    );
-    expect(use.find((u) => u.share === "product_work")?.spentUsd).toBe(6);
+  it("gives urgent work's grace bar the higher, hard-stop cap", () => {
+    const use = budgetUse(index({ by_pipeline: { conflict: { spend_usd: 6 } } }), 100, 110);
+    const urgent = use.find((u) => u.label === "urgent work's grace");
+    expect(urgent?.spentUsd).toBe(6);
+    expect(urgent?.allowanceUsd).toBe(110);
   });
 
-  it("marks a share paused when any of its pipelines is", () => {
-    const use = shareUse(
-      index({ budget_usd: 100, by_pipeline: { gardening: { spend_usd: 25, paused: true } } }),
-      shares,
-    );
-    expect(use.find((u) => u.share === "gardening")?.paused).toBe(true);
+  it("marks the total paused when a non-urgent pipeline is", () => {
+    const use = budgetUse(index({ by_pipeline: { gardening: { spend_usd: 25, paused: true } } }), 100, 110);
+    expect(use.find((u) => u.label === "everything")?.paused).toBe(true);
+  });
+
+  it("marks urgent work's grace paused only when an urgent pipeline is", () => {
+    const use = budgetUse(index({ by_pipeline: { product_work: { spend_usd: 25, paused: true } } }), 100, 110);
+    expect(use.find((u) => u.label === "urgent work's grace")?.paused).toBe(true);
+    expect(use.find((u) => u.label === "everything")?.paused).toBe(false);
   });
 
   it("caps the bar at twice the allowance rather than running off the page", () => {
-    const use = shareUse(
-      index({ budget_usd: 100, by_pipeline: { gardening: { spend_usd: 9999 } } }),
-      shares,
-    );
-    expect(use.find((u) => u.share === "gardening")?.fraction).toBe(2);
+    const use = budgetUse(index({ by_pipeline: { gardening: { spend_usd: 9999 } } }), 100, 110);
+    expect(use.find((u) => u.label === "everything")?.fraction).toBe(2);
   });
 
   it("does not divide by zero with no budget set", () => {
-    const use = shareUse(index({ by_pipeline: { gardening: { spend_usd: 5 } } }), shares);
+    const use = budgetUse(index({ by_pipeline: { gardening: { spend_usd: 5 } } }), 0, 110);
     expect(use.every((u) => Number.isFinite(u.fraction))).toBe(true);
   });
 });

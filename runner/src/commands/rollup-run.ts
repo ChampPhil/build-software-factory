@@ -1,7 +1,6 @@
 import { dispatchRun } from "./dispatch-run.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, BUDGET, INDEX, LEDGER, json } from "../lib/store.js";
-import { sweepReports } from "./sandbox-reports.js";
 import type { Change } from "../lib/dataref.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import {
@@ -47,8 +46,8 @@ export interface RollupOptions {
   readonly runWorkflow?: string;
   readonly ref?: string;
   readonly plan?: boolean;
-  /** Whether the budget has room for a sandbox amendment. */
-  readonly amendmentFits?: () => Promise<{ readonly ok: boolean; readonly reason: string }>;
+  readonly forceHardening?: boolean;
+  readonly includeHardeningComments?: boolean;
   /** Squash the media ref when the month changed since the last squash. */
   readonly mediaRetentionMonths?: number;
 }
@@ -60,7 +59,6 @@ export interface RollupReport {
   readonly paused: readonly Pipeline[];
   readonly commit: string | null;
   /** What the sandbox-report sweep did. */
-  readonly amendment?: string;
 }
 
 /** Read every run file and work item on the data ref. */
@@ -195,6 +193,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
       const { scheduleHardening } = await import("./schedule-hardening.js");
       const filed = await scheduleHardening({
         gh: opts.gh, now: opts.now, runs: runs,
+        force: opts.forceHardening === true,
+        includeRepositoryComments: opts.includeHardeningComments === true,
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status)),
       });
       if (filed.filed !== null) {
@@ -206,23 +206,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
     }
   }
 
-  // A sandbox report that waited — for its change to merge, or for the open
-  // amendment to finish — goes to the next amendment from here.
-  let amendment: string | undefined;
-  try {
-    const sweep = await sweepReports({
-      gh: opts.gh, store, ledger: nextLedger, now: opts.now,
-      ...(opts.plan === true ? { plan: true } : {}),
-      ...(opts.amendmentFits === undefined ? {} : { fits: opts.amendmentFits }),
-    });
-    amendment = sweep.why;
-  } catch (e) {
-    amendment = `sandbox reports not swept: ${(e as Error).message}`;
-  }
-
   return {
     metrics: result.metrics,
-    amendment,
     dispatched,
     dispatchReason: result.dispatchReason,
     paused,

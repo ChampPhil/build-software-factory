@@ -46,8 +46,7 @@ export function table() {
     `|---|${CAPS.map(() => "---").join("|")}|`,
     ...rows,
     "",
-    "Triage decides with no app or browser (`factory-role-triage-light`). The",
-    "full triage role runs only as the `reproduce` job, for bug requests.",
+    "The builder triages the agreed work, writes the spec and builds in one session.",
     "",
   ].join("\n");
 }

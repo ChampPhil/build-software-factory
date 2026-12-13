@@ -103,16 +103,16 @@
       ]
     },
     "from_research": {
-      "description": "One line for each finding in the research file's sections 2 to 5: whether the builder followed it or differs, and why.",
+      "description": "Kept in the schema only so a manifest written before setup became one session still validates; nothing writes or reads it any more, and a new manifest should not set it.",
       "type": "array",
       "items": {
         "type": "object",
         "required": ["finding", "status", "why"],
         "additionalProperties": false,
         "properties": {
-          "finding": { "type": "string", "minLength": 1 },
+          "finding": { "type": "string" },
           "status": { "enum": ["followed", "differs"] },
-          "why": { "type": "string", "minLength": 1 }
+          "why": { "type": "string" }
         }
       }
     },
@@ -741,33 +741,6 @@
                 "description": "What to save as proof, and the command that saves it."
               }
             }
-          }
-        }
-      }
-    },
-    "from_research": {
-      "type": "array",
-      "description": "One line per finding in the research file: followed, or differs and why.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "finding",
-          "status",
-          "why"
-        ],
-        "properties": {
-          "finding": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "followed",
-              "differs"
-            ]
-          },
-          "why": {
-            "type": "string"
           }
         }
       }

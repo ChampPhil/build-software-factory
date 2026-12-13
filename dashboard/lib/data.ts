@@ -301,24 +301,6 @@ export function useProofReports(client: GitHubClient | null, workItem: string | 
 }
 
 /**
- * What a second reader doubted about the verifier's "not affected" answers (`reports/<id>/acceptance.json`), one plain line each.
- * Empty when nobody doubted anything or the step did not run. The pull request on GitHub shows the same lines.
- *
- * client: the signed-in GitHub client, or null before sign-in.
- * workItem: the request's id, or null when it has none.
- */
-export function useSecondLook(client: GitHubClient | null, workItem: string | null): Loaded<readonly string[]> {
-  const load =
-    client === null || workItem === null
-      ? null
-      : async () => {
-          const r = await client.fileFromRef<{ acceptance?: { second_reader?: { flags?: readonly string[] } } }>(`reports/${workItem}/acceptance.json`).catch(() => null);
-          return r?.acceptance?.second_reader?.flags ?? [];
-        };
-  return usePolled(load, 60_000, [client?.repo, workItem]);
-}
-
-/**
  * The evidence manifest the verifier and builder wrote for a request (`reports/<id>/manifest.json`), or null when none was written.
  *
  * client: the signed-in GitHub client, or null before sign-in.
@@ -692,4 +674,14 @@ export function useActions(client: GitHubClient | null, version = 0): Loaded<{
           }
         };
   return usePolled(load, 30_000, [client?.repo, version]);
+}
+
+interface RequestWaiting {
+  readonly status?: string;
+  readonly waiting?: { readonly for: string; readonly ends_when: string; readonly since: string; readonly state: string; readonly acting?: boolean };
+}
+
+export function useRequestWaiting(client: GitHubClient | null, workItem: string | null): Loaded<RequestWaiting | null> {
+  const load = client === null || workItem === null ? null : () => client.fileFromRef<RequestWaiting>(`work-items/${workItem}.json`).catch(() => null);
+  return usePolled(load, 30_000, [client?.repo, workItem]);
 }

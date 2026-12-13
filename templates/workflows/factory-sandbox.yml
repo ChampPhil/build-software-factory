@@ -1,0 +1,172 @@
+name: factory-sandbox
+on:
+  workflow_dispatch:
+    inputs:
+      edits:
+        description: Successful sandbox edits carrying names and reasons
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: factory-sandbox
+  queue: max
+  cancel-in-progress: false
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      recipe: ${{ steps.recipe.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Pin the default branch
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Apply the shared edit
+        id: recipe
+        env:
+          BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
+        run: |
+          .factory/bin/bsf sandbox apply-repair
+          echo "sha256=$(sha256sum .factory/sandbox/manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Put the runner on PATH
+        run: echo "$GITHUB_WORKSPACE/.factory/bin" >> "$GITHUB_PATH"
+      - name: Boot a fresh sandbox
+        env:
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/sandbox-trial.json" --require-met
+      - name: Find the runtime checks this recipe must pass
+        id: runtime
+        env:
+          BSF_SETUP_PROOF: ${{ runner.temp }}/sandbox-walkthrough
+        run: |
+          set -euo pipefail
+          bsf sandbox walkthrough-check --template --file "$BSF_SETUP_PROOF/report.json"
+          required=$(jq '(.runtime_checks // []) | length > 0' "$BSF_SETUP_PROOF/report.json")
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          if [ "$required" = true ] && [ ! -f .factory/sandbox/verify.sh ]; then
+            echo "The sandbox has runtime rules. Add a sandbox verification script before it can repair its shared recipe."
+            exit 1
+          fi
+      - name: Start the changed recipe for the runtime checks
+        if: steps.runtime.outputs.required == 'true'
+        env:
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+          BSF_SETUP_APP: ${{ runner.temp }}/sandbox-app/app.json
+        run: |
+          printf '127.0.0.1 host.docker.internal\n' | sudo tee -a /etc/hosts >/dev/null
+          bsf sandbox start --serve --always-host --info-file "$BSF_SETUP_APP"
+      - name: Run and validate the existing runtime checks
+        if: steps.runtime.outputs.required == 'true'
+        env:
+          BSF_SETUP_APP: ${{ runner.temp }}/sandbox-app/app.json
+          BSF_SETUP_PROOF: ${{ runner.temp }}/sandbox-walkthrough
+        run: |
+          bash .factory/sandbox/verify.sh
+          bsf sandbox walkthrough-check --file "$BSF_SETUP_PROOF/report.json"
+      - name: Attach the fresh sandbox trial
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sandbox-repair-trial
+          path: ${{ runner.temp }}/sandbox-trial.json
+          if-no-files-found: ignore
+  publish:
+    needs: trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.trial.outputs.base }}
+          persist-credentials: false
+      - name: Check the credentials needed to publish the tested edit
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: .factory/bin/bsf credentials check --need app
+      - name: Mint a repository token to publish the tested edit
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-checks: write
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Publish the same recipe that passed its trial
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
+          TESTED_RECIPE: ${{ needs.trial.outputs.recipe }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          .factory/bin/bsf sandbox apply-repair
+          file=.factory/sandbox/manifest.json
+          if [ "$(sha256sum "$file" | cut -d' ' -f1)" != "$TESTED_RECIPE" ]; then
+            echo "The recipe to publish differs from the one that was tested."
+            exit 1
+          fi
+          if git diff --quiet -- "$file"; then exit 0; fi
+          gh auth setup-git
+          if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$(git rev-parse HEAD)" ]; then
+            echo "The default branch changed during the trial. A fresh trial is needed."
+            exit 1
+          fi
+          branch="factory/sandbox-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git add -- "$file"
+          git -c user.name=factory -c user.email=factory@users.noreply.github.com commit -m 'Repair the shared sandbox settings'
+          git push origin "$branch"
+          head=$(git rev-parse HEAD)
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name='factory/sandbox-trial' -f head_sha="$head" -f details_url="$run_url" \
+            -f status=completed -f conclusion=success \
+            -f 'output[title]=The changed sandbox booted from scratch' \
+            -f 'output[summary]=The recipe matches the trial, and its applicable runtime checks passed.' >/dev/null
+          jq --arg run "$run_url" -r '
+            "### Key things to focus on\n",
+            ("- **What this amendment changes** - " + ([.[].why | gsub("[\r\n]+"; " ")] | join(". ")) + ". [Trial and evidence](" + $run + ")")
+          ' <<< "$BSF_SANDBOX_REPAIR" > "$RUNNER_TEMP/sandbox-pr.md"
+          pr=$(gh pr create --base "$BASE" --head "$branch" --title 'Repair the shared sandbox settings' \
+            --body-file "$RUNNER_TEMP/sandbox-pr.md" --label 'factory:sandbox')
+          echo "number=${pr##*/}" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Merge the tested recipe after factory checks pass
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          TRIAL_BASE: ${{ needs.trial.outputs.base }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
+            if jq -e '[.check_runs[] | select(.conclusion == "success") | .name] | contains(["factory/gates", "factory/policy", "factory/sandbox-trial"])' <<< "$checks" >/dev/null; then
+              if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$TRIAL_BASE" ]; then
+                echo "The default branch has changed since the trial. A fresh trial is needed."
+                exit 1
+              fi
+              gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+              exit 0
+            fi
+            if jq -e 'any(.check_runs[]; (.name == "factory/gates" or .name == "factory/policy") and (.conclusion == "failure" or .conclusion == "cancelled"))' <<< "$checks" >/dev/null; then
+              echo "A required factory check did not pass. The sandbox was not changed."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "The factory checks did not report in 30 minutes. The sandbox was not changed."
+          exit 1

@@ -304,9 +304,10 @@ function isOwnedTarget(into, target) {
 
 // What the release installed here shipped, read before it is replaced.
 const oldManifestFile = join(into, RUNNER_DEST, MANIFEST);
+const oldManifest = existsSync(oldManifestFile) ? readFileSync(oldManifestFile, "utf8").replace(/\r\n/g, "\n") : null;
 const shippedBefore = new Set(
-  existsSync(oldManifestFile)
-    ? readFileSync(oldManifestFile, "utf8").split(/\r?\n/).map((l) => /^[0-9a-f]{64}  (.+)$/.exec(l)?.[1]).filter(Boolean)
+  oldManifest !== null
+    ? oldManifest.split("\n").map((l) => /^[0-9a-f]{64}  (.+)$/.exec(l)?.[1]).filter(Boolean)
     : [],
 );
 
@@ -593,7 +594,9 @@ let settingsReport = [];
 // setting has an older default to follow: whatever the owner wrote stays, even
 // when it equals a value an earlier release once shipped.
 const newVersion = readFileSync(join(runnerSrc, "VERSION"), "utf8").trim().split(/\s+/)[0];
-if (isUpdate && !dryRun && had !== newVersion) {
+const assetManifest = join(assets, MANIFEST);
+const newManifest = existsSync(assetManifest) ? readFileSync(assetManifest, "utf8").replace(/\r\n/g, "\n") : null;
+if (isUpdate && !dryRun && (had !== newVersion || oldManifest !== newManifest)) {
   try {
     const said = execFileSync(process.execPath, [join(runnerSrc, "bsf.mjs"), "upgrade", "merge", "--assets", assets, "--root", into], {
       encoding: "utf8",
@@ -650,7 +653,7 @@ if (!dryRun) {
     "",
     "Nothing starts automatically on merge (so no surprise cloud spend). Your coding",
     "agent continues setup locally on a `factory/setup` branch — designing the sandbox,",
-    "verifying it via `factory-setup-boot.yml` on GitHub Actions, proving guardrails,",
+    "verifying it via `factory-setup-check.yml` on GitHub Actions, proving guardrails,",
     "and opening the final setup PR that switches the factory on.",
     "",
   ];

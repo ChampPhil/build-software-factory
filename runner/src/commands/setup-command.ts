@@ -1,43 +1,5 @@
-/**
- * setup-command.ts — the `bsf setup` entry point: one subcommand per setup workflow step.
- *
- * WHY THIS EXISTS
- *
- * Each setup workflow step is a single `bsf setup ...` command. This file
- * reads the command line, builds the connection to GitHub, and hands over to
- * the function that does the work. The work itself is in `setup-steps.ts`
- * (ready, start, plan, finish, boot, status), `setup-pr.ts` (the pull
- * request) and `setup-round.ts` (the writer's own check).
- *
- * THE SUBCOMMANDS
- *
- *   bsf setup ready    can setup start at all? (credentials, a whole install)
- *   bsf setup start    check the settings and start the first steps
- *   bsf setup plan     before a writer: hold on settings, write its brief
- *   bsf setup submit   inside the writer's run: check what it wrote
- *   bsf setup finish   after a writer: check, save, start the next step
- *   bsf setup boot     boot the saved recipe and click the journeys
- *   bsf setup pr       open the pull request
- *   bsf setup status   where setup is, what it waits on, the last failure
- *
- * KEY TERMS
- *
- *   - Writer: the model run that produces a step's files.
- *   - Round: the folder the writer leaves its files in.
- *   - Brief: `amend.json`, what the writer is told before it starts.
- *   - Record: `env/setup.json` on the factory's data ref, where setup notes
- *     which step it is on and every failure with its full reason.
- *
- * EXPORTS
- *
- *   - setupCommand: the `bsf setup` entry point.
- */
-
-import { DataRefStore } from "../lib/dataref.js";
+/** Local setup commands and the status of their GitHub checks. */
 import { GitHub } from "../lib/github.js";
-import { prStep } from "./setup-pr.js";
-import type { SetupStep } from "./setup-record.js";
-import { submitRound } from "./setup-round.js";
 import {
   removeLocalSetupState,
   runSetupComplete,
@@ -46,8 +8,6 @@ import {
   runSetupNext,
   runSetupRecordBoot,
 } from "./setup-state.js";
-import { bootStep, failStep, finishStep, planStep, readyStep, startStep, statusStep } from "./setup-steps.js";
-import { githubWorld, type SetupWorld } from "./setup-world.js";
 
 const USAGE = [
   "usage:",
@@ -57,15 +17,7 @@ const USAGE = [
   "  bsf setup record-boot --status pass|fail [--stage 1|2] [--error TEXT] [--run-id ID] [--root DIR]",
   "  bsf setup local-status [--root DIR]",
   "  bsf setup reset [--root DIR]",
-  "  bsf setup ready --trusted DIR",
-  "  bsf setup start [--amend TEXT]",
-  "  bsf setup plan --step journeys|recipe [--amend TEXT]",
-  "  bsf setup submit --dir DIR",
-  "  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]",
   "  bsf setup boot [--until STAGE] [--stage auto|boot|walkthrough]   (from your machine: dispatch, wait, download, record)",
-  "  bsf setup boot                                                    (inside the boot workflow, cloud setup)",
-  "  bsf setup research-check [--research FILE] [--manifest FILE]   (fails while the research is missing, empty or unanswered)",
-  "  bsf setup pr",
   "  bsf setup status [--repo OWNER/NAME] [--json] [--local]",
 ].join("\n");
 
@@ -132,24 +84,8 @@ export async function setupCommand(
     return 0;
   }
 
-  if (second === "submit") {
-    if (text("dir") === "") return usage();
-    const result = submitRound(text("dir"), root);
-    for (const line of result.lines) process.stdout.write(`${line}\n`);
-    return result.code;
-  }
-  if (second === "research-check") {
-    const { runResearchCheck } = await import("./research-check.js");
-    return runResearchCheck(root, {
-      ...(text("research") === "" ? {} : { research: text("research") }),
-      ...(text("manifest") === "" ? {} : { manifest: text("manifest") }),
-    });
-  }
   if (second === "status") return statusCommand(text("repo"), args["json"] === true);
-
-  // On the person's machine `bsf setup boot` drives one boot on GitHub and
-  // records it; inside the boot workflow it is the cloud-setup step below.
-  if (second === "boot" && (process.env["GITHUB_ACTIONS"] !== "true" || text("until") !== "" || text("stage") !== "")) {
+  if (second === "boot") {
     const stage = text("stage") === "" ? "auto" : text("stage");
     if (stage !== "auto" && stage !== "boot" && stage !== "walkthrough") return usage();
     const until = text("until");
@@ -163,40 +99,6 @@ export async function setupCommand(
     return runLocalBoot(root, { stage, ...(until === "" ? {} : { until }) }, realBootWorld(root));
   }
 
-  const known = ["ready", "start", "plan", "finish", "boot", "pr"];
-  if (second === undefined || !known.includes(second)) return usage();
-  const world = githubWorld(root);
-  if (world === null) {
-    process.stderr.write(`bsf setup ${second} runs inside a GitHub workflow. GITHUB_REPOSITORY is not set.\n`);
-    return 2;
-  }
-  // The request arrives in the environment as well as on the command line,
-  // because text a person typed must not be pasted into a shell command.
-  const amend = text("amend") !== "" ? text("amend") : process.env["AMEND"] ?? "";
-  const step = text("step");
-  const writerStep = step === "journeys" || step === "recipe" ? step : null;
-
-  if (second === "ready") {
-    if (text("trusted") === "") return usage();
-    return readyStep(world, {
-      trusted: text("trusted"),
-      event: process.env["GITHUB_EVENT_NAME"] ?? "",
-      env: process.env,
-      repo: process.env["GITHUB_REPOSITORY"] ?? "",
-      branch: process.env["GITHUB_REF_NAME"] ?? world.defaultBranch,
-    });
-  }
-  if (second === "start") return guarded(world, "start", () => startStep(world, amend));
-  if (second === "plan") {
-    if (writerStep === null) return usage();
-    return guarded(world, writerStep, () => planStep(world, writerStep, amend));
-  }
-  if (second === "finish") {
-    if (writerStep === null || text("from") === "") return usage();
-    return guarded(world, writerStep, () => finishStep(world, writerStep, text("from"), amend, text("writer")));
-  }
-  if (second === "boot") return guarded(world, "boot", () => bootStep(world));
-  if (second === "pr") return prStep(world);
   return usage();
 }
 
@@ -208,33 +110,6 @@ export async function setupCommand(
 function usage(): number {
   process.stderr.write(`${USAGE}\n`);
   return 2;
-}
-
-/**
- * Run a step, and record anything it throws as that step's failure.
- *
- * world: the outside world.
- * name: the step, for the record.
- * step: the step to run.
- * Returns the step's exit code. A step that throws has hit something it has
- * no rule for (a refused request, a full disk). Running a writer again
- * cannot fix that, so setup stops and the issue carries the whole message.
- * When even the record cannot be written, both messages are printed and
- * the job fails.
- */
-async function guarded(world: SetupWorld, name: SetupStep, step: () => Promise<number>): Promise<number> {
-  try {
-    return await step();
-  } catch (err) {
-    const message = world.git.redact((err as Error).stack ?? (err as Error).message);
-    try {
-      return await failStep(world, { step: name, code: "unexpected", detail: message }, name === "start" ? null : name);
-    } catch (second) {
-      process.stderr.write(`${message}\n`);
-      process.stderr.write(`The failure could not be recorded: ${world.git.redact((second as Error).message)}\n`);
-      return 1;
-    }
-  }
 }
 
 /**
@@ -251,7 +126,6 @@ async function statusCommand(repo: string, json: boolean): Promise<number> {
     return 2;
   }
   const gh = new GitHub({ repo: name });
-  const store = new DataRefStore(gh);
   /**
    * The names in one list GitHub keeps for the repository.
    *
@@ -278,19 +152,18 @@ async function statusCommand(repo: string, json: boolean): Promise<number> {
     try {
       const got = await gh.get<{ workflow_runs?: { name: string; html_url: string }[] }>(`repos/${name}/actions/runs?status=${status}&per_page=50`);
       for (const run of got.workflow_runs ?? []) {
-        if (run.name.startsWith("factory-setup")) running.push({ name: `${run.name} (${status === "queued" ? "queued" : "running"})`, url: run.html_url });
+        if (run.name === "factory-setup-check") running.push({ name: `${run.name} (${status === "queued" ? "queued" : "running"})`, url: run.html_url });
       }
     } catch { /* this login may not list runs */ }
   }
-  return statusStep(
-    {
-      readJson: async <T>(path: string) => {
-        const found = await store.read(path);
-        return found === null ? null : (JSON.parse(found) as T);
-      },
-      say: (line) => process.stdout.write(`${line}\n`),
-    },
-    { missing, running },
-    json,
-  );
+  const installed = await gh.setupFinished();
+  const state = { installed, missing, running };
+  if (json) {
+    process.stdout.write(`${JSON.stringify(state, null, 2)}\n`);
+  } else {
+    process.stdout.write(installed ? "Setup is installed on the default branch.\n" : "Setup has not merged into the default branch.\n");
+    for (const name of missing) process.stdout.write(`Still needed: ${name}\n`);
+    for (const run of running) process.stdout.write(`${run.name}: ${run.url}\n`);
+  }
+  return 0;
 }

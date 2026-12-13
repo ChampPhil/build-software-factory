@@ -148,6 +148,33 @@ export function summarizeSettings(
 }
 
 /**
+ * Drop a saved choice once the row's real decision has caught up with it.
+ *
+ * A save dispatches a GitHub Actions run that writes the real decision; that run takes real
+ * time. Until it finishes, the screen keeps showing the choice as saved and applying instead of
+ * reverting to asking the same question again, which is what simply clearing the choice on save
+ * would do.
+ *
+ * rows: the settings as currently stored in `env/wait.json`.
+ * sent: choices already saved, keyed by name, not yet confirmed by that file.
+ */
+export function settleSentChoices(
+  rows: readonly WaitingSetting[],
+  sent: Readonly<Record<string, EnvChoice>>,
+): Readonly<Record<string, EnvChoice>> {
+  let changed = false;
+  const next: Record<string, EnvChoice> = { ...sent };
+  for (const row of rows) {
+    const picked = next[row.name];
+    if (picked !== undefined && effectiveDecision(row, picked) === row.decision) {
+      delete next[row.name];
+      changed = true;
+    }
+  }
+  return changed ? next : sent;
+}
+
+/**
  * Count how many variable assignments appear in a local `.env` file without
  * returning or exposing any values.
  *

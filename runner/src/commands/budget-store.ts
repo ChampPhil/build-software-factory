@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import {
@@ -22,17 +23,34 @@ import { advanceLiveForActionsRun, advanceLiveFromSteps, parseBudgetKey, type St
 
 const budgetOf = (raw: BudgetDoc | null): BudgetDoc | null => (raw !== null && raw.schema === "budget/2" ? raw : null);
 
-export async function holdStep(gh: GitHub, req: ReserveRequest, limits: BudgetLimits, now: string): Promise<ReserveOutcome> {
-  return new FactoryStore(gh).data.updateJson<BudgetDoc, ReserveOutcome>(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      const r = reserve(base, req, limits, now);
-      // A refusal is written too: it records the key under `refused`.
-      return { next: r.doc !== base ? r.doc : null, result: r };
-    },
-    `budget: reserve ${req.key}`,
-  );
+export async function acquireStep(
+  gh: GitHub,
+  req: ReserveRequest,
+  limits: BudgetLimits,
+  started: string,
+  onWait?: (message: string) => Promise<void>,
+): Promise<ReserveOutcome> {
+  const deadline = Date.now() + 30 * 60_000;
+  let nextNotice = 0;
+  let now = started;
+  for (;;) {
+    const result = await new FactoryStore(gh).data.updateJson<BudgetDoc, ReserveOutcome>(
+      BUDGET_PATH,
+      (current) => {
+        const base = budgetOf(current);
+        const outcome = reserve(base, req, limits, now);
+        return { next: outcome.doc !== base ? outcome.doc : null, result: outcome };
+      },
+      `budget: start ${req.key}`,
+    );
+    if (result.ok || result.busy !== true || Date.now() >= deadline) return result;
+    if (Date.now() >= nextNotice && onWait !== undefined) {
+      nextNotice = Date.now() + 60_000;
+      await onWait(result.reason);
+    }
+    await wait(15_000);
+    now = new Date().toISOString();
+  }
 }
 
 export interface ChargeInput extends SettleInput {

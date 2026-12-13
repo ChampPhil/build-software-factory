@@ -519,15 +519,6 @@ describe("what setup and gh-aw leave outside the factory's own folders", () => {
     expect(stripFactoryPlaywrightConfig(elsewhere).removed).toBe(false);
   });
 
-  it("knows every feature the walkthrough disables", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const md = readFileSync(join(here, "../../templates/workflows/factory-setup-walkthrough.md"), "utf8");
-    const step = md.slice(md.indexOf("const playwrights"), md.indexOf("const flag"));
-    const names = [...step.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
-    expect(names.length).toBeGreaterThan(10);
-    for (const n of [...names, "AutofillServerCommunication"]) expect(FACTORY_DISABLED_FEATURES).toContain(n);
-  });
-
   const repoWith = (files: Record<string, string>): string => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-uninstall-extra-"));
     for (const [rel, text] of Object.entries(files)) {

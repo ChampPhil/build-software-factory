@@ -147,7 +147,7 @@ describe("the run list", () => {
 
 describe("workflow names", () => {
   it("names a workflow from its file, path or run name", () => {
-    expect(workflowName("factory-budget-settle.yml")).toBe("Settle spend");
+    expect(workflowName("factory-gates.yml")).toBe("Gates");
     expect(workflowName(".github/workflows/factory-merge.yml")).toBe("Merge");
     expect(workflowName("factory-something-new")).toBe("Something new");
   });

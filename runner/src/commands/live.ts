@@ -73,7 +73,14 @@ export interface LiveLine extends Activity {
   readonly at: string;
 }
 
+export interface BuilderPhase {
+  readonly name: "triage" | "spec" | "build";
+  readonly at: string;
+  readonly spendAtStart: number | null;
+}
+
 export interface LiveState {
+  readonly builderPhases?: readonly BuilderPhase[];
   readonly role: string;
   readonly workItem: string | null;
   readonly startedAt: string;
@@ -100,6 +107,7 @@ export interface LiveState {
  * of a finished run had nothing of what a person had been watching.
  */
 export interface ActivityDoc {
+  readonly builder_phases?: readonly BuilderPhase[];
   readonly schema: "activity/1";
   readonly actions_run: number;
   readonly role: string;
@@ -127,6 +135,7 @@ export function activityDoc(s: LiveState, o: { readonly actionsRun: number; read
     ended_at: o.now.toISOString(),
     finished: s.finished,
     spent_usd: s.spentUsd,
+    ...(s.builderPhases === undefined ? {} : { builder_phases: s.builderPhases }),
     lines: s.lines.slice(-KEPT_LINES),
   };
 }
@@ -144,6 +153,7 @@ export function activityPath(actionsRun: number, role: string, attempt: number, 
 
 /** The machine-readable block the dashboard parses out of the check's summary. */
 export interface LivePayload {
+  readonly builder_phases?: readonly BuilderPhase[];
   readonly schema: "live-progress/1";
   readonly role: string;
   readonly work_item: string | null;
@@ -195,6 +205,7 @@ export function payloadOf(s: LiveState): LivePayload {
     started_at: s.startedAt,
     heartbeat_at: s.heartbeatAt,
     spent_usd: s.spentUsd,
+    ...(s.builderPhases === undefined ? {} : { builder_phases: s.builderPhases }),
     cap_usd: s.capUsd,
     attempt: s.attempt,
     finished: s.finished,
@@ -304,6 +315,7 @@ export interface LiveIO {
   /** Tell the agent where it stands: what the step has spent and what it may spend, in dollars. Called when the spending changes. */
   readonly writeLimits?: (spentUsd: number, capUsd: number) => void;
   /** Lines of the phases file after `offset` (`bsf sandbox start` and the like write it). */
+  readonly readBuilderPhases?: () => readonly Pick<BuilderPhase, "name" | "at">[];
   readonly readPhases?: (offset: number) => { readonly text: string; readonly offset: number };
   readonly createCheck: (title: string, summary: string) => Promise<number>;
   readonly updateCheck: (id: number, title: string, summary: string, conclusion?: "success" | "neutral") => Promise<void>;
@@ -367,6 +379,14 @@ export class LiveReporter {
         }
       }
     }
+    const builderPhases = [...(this.state.builderPhases ?? [])];
+    for (const entry of this.io.readBuilderPhases?.() ?? []) {
+      const index = ["triage", "spec", "build"].indexOf(entry.name);
+      const last = builderPhases.at(-1);
+      if (last !== undefined && index <= ["triage", "spec", "build"].indexOf(last.name)) continue;
+      builderPhases.push({ ...entry, spendAtStart: this.state.spentUsd });
+      phases.push({ kind: "phase", text: entry.name[0]!.toUpperCase() + entry.name.slice(1), at: entry.at });
+    }
     const fresh = [...phases, ...activityFrom(text).map((a) => ({ ...a, text: this.clean(a.text), at }))];
     const spent = awfCost(this.io.readUsage())?.usd ?? null;
     let changed = fresh.length > 0;
@@ -389,6 +409,7 @@ export class LiveReporter {
         spentUsd: spent ?? this.state.spentUsd,
         finished,
         agentDone,
+        ...(builderPhases.length === 0 ? {} : { builderPhases }),
       };
       this.dirty = true;
     }

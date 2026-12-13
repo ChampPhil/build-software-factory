@@ -4,6 +4,7 @@ import { invocation } from "./portable-spawn.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import type { RuleCounts } from "../commands/gates.js";
+import { redactValues } from "./redact.js";
 
 const execFileP = promisify(execFile);
 
@@ -737,6 +738,8 @@ export async function runSarifCheck(
   root: string,
   check: { readonly name: string; readonly command: string; readonly sarif: string; readonly reader?: string },
   env?: Record<string, string>,
+  /** Secret values to replace in the command's own error output, when it ran with a sandbox's environment. */
+  secrets: readonly string[] = [],
 ): Promise<ToolRunResult> {
   const out = isAbsolute(check.sarif) ? check.sarif : join(root, check.sarif);
   const reader = check.reader ?? "sarif";
@@ -752,7 +755,8 @@ export async function runSarifCheck(
     });
   } catch (err) {
     const e = err as { stderr?: string; code?: unknown };
-    detail = `exit ${String(e.code)}: ${String(e.stderr ?? "").slice(-400)}`;
+    const stderr = secrets.length === 0 ? String(e.stderr ?? "") : redactValues(String(e.stderr ?? ""), secrets);
+    detail = `exit ${String(e.code)}: ${stderr.slice(-400)}`;
   }
   if (!existsSync(out)) {
     return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `wrote no ${reader === "sarif" ? "SARIF" : `${reader} report`} at ${check.sarif}${detail === "" ? "" : ` (${detail})`}` };

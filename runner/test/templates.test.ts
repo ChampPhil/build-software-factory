@@ -10,7 +10,6 @@ import { execBitProblems } from "../src/commands/doctor.js";
 import { assertValid, validate } from "../src/lib/schema.js";
 import type { Policy } from "../src/lib/types.js";
 import { promptOf } from "./helpers/role-text.js";
-import { RESEARCH_SECTIONS } from "../src/commands/research-check.js";
 
 /**
  * The shipped defaults are validated here, so templates and schemas cannot
@@ -42,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
+const ROLES = ["builder", "verifier", "briefer", "hardener", "scorer", "picture"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -98,9 +97,9 @@ describe("default factory.yaml", () => {
     expect(p["conflict_fix"]?.auto_merge).toBe(false);
   });
 
-  it("budget shares add up to 100", () => {
-    const s = (doc as { budget: { shares: Record<string, number> } }).budget.shares;
-    expect(s["product_work"]! + s["gardening"]! + s["review_and_benchmarks"]!).toBe(100);
+  it("product work's hard-stop grace is over 100%, not a cut", () => {
+    const pct = (doc as { budget: { product_work_hard_stop_pct: number } }).budget.product_work_hard_stop_pct;
+    expect(pct).toBeGreaterThanOrEqual(100);
   });
 
   it("defaults to the stronger sandbox profile", () => {
@@ -132,9 +131,9 @@ describe("default policy.yaml", () => {
     expect(doc.paths.protected).toContain(".github/bsf/**");
   });
 
-  it("lets only hardening tighten guardrails, and only definition change the definition", () => {
+  it("lets gardening and hardening tighten guardrails and protects the factory definition", () => {
     expect(doc.pipelines["product_work"]?.may_change).not.toContain("guardrails:tighten");
-    expect(doc.pipelines["gardening"]?.may_change).not.toContain("guardrails:tighten");
+    expect(doc.pipelines["gardening"]?.may_change).toContain("guardrails:tighten");
     expect(doc.pipelines["hardening"]?.may_change).toContain("guardrails:tighten");
     expect(doc.pipelines["definition"]?.may_change).toContain("definition");
     expect(doc.pipelines["definition"]?.requires).toBe("trusted_human_approval");
@@ -364,7 +363,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   // The hardener's is higher: it now chooses among four kinds of guardrail and
   // proves each one, which is instructions the old prompt did not carry.
   const CEILING: Record<string, number> = {
-    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 9_500, briefer: 7_500, triage: 6_000, scorer: 4_000,
+    builder: 11_000, verifier: 10_500, hardener: 9_500, briefer: 7_500, scorer: 4_000,
   };
   for (const [role, max] of Object.entries(CEILING)) {
     it(`${role} stays under ${max} bytes`, () => {
@@ -373,7 +372,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   }
 
   it("every role that judges or plans from the repo reads the picture of it", () => {
-    for (const role of ["spec", "builder", "verifier", "scorer", "hardener", "triage"]) {
+    for (const role of ["builder", "verifier", "scorer", "hardener"]) {
       // Roles that run bsf in their container ask it; the others are handed it as a file.
       expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
     }
@@ -381,13 +380,14 @@ describe("role prompts are short statements of the job (fix 8)", () => {
 
   it("does not restate what code now decides: no verdict word, no grading its own work", () => {
     expect(promptBody("verifier")).toContain("The factory decides pass or fail from your answers");
-    expect(promptBody("builder")).toContain("does not certify anything");
+    expect(promptBody("builder")).toContain("A separate verifier checks the promises");
   });
 
   it("puts the strong judges in the default models: Opus plans, Sonnet or better verifies", () => {
     const cfg = parseYaml(readFileSync(join(TEMPLATES, "definition/factory.yaml"), "utf8")) as { models: Record<string, string> };
     expect(cfg.models["brainstorm"]).toMatch(/opus/);
-    expect(cfg.models["spec"]).toMatch(/opus/);
+    expect(cfg.models["builder"]).toBeTruthy();
+    expect(cfg.models).not.toHaveProperty("spec");
     expect(cfg.models["verifier"]).not.toMatch(/haiku/);
   });
 });
@@ -419,7 +419,45 @@ describe("trigger workflows", () => {
   it("factory-run sequences the roles with needs, so nothing polls", () => {
     const doc = load("factory-run.yml") as { jobs: Record<string, { needs?: unknown }> };
     expect(doc.jobs["build"]?.needs).toBeDefined();
-    expect(doc.jobs["spec"]?.needs).toBeDefined();
+    expect(doc.jobs["spec"]).toBeUndefined();
+  });
+
+  it("gives prose-reading credentials only to a job that reads the change as data", () => {
+    const workflow = load("factory-gates.yml") as {
+      jobs: Record<string, { needs?: string[]; steps: { run?: string; env?: Record<string, string>; with?: Record<string, string> }[] }>;
+    };
+    const jobs = workflow.jobs;
+    expect(jobs["static"]?.steps.some((step) => step.env?.["ANTHROPIC_API_KEY"] !== undefined)).toBe(false);
+    const prose = jobs["prose"]!.steps;
+    expect(prose.some((step) => step.run?.includes("sandbox start"))).toBe(false);
+    expect(prose.some((step) => step.with?.["path"] === ".factory-change")).toBe(true);
+    const reading = prose.find((step) => step.env?.["ANTHROPIC_API_KEY"] !== undefined);
+    expect(reading?.run).toContain("BSF_TRUSTED_ROOT");
+    expect(reading?.run).toContain("gates prose");
+    expect(jobs["record"]?.needs).toContain("prose");
+  });
+
+  it("requires existing runtime checks before publishing a shared sandbox repair", () => {
+    const workflow = load("factory-sandbox.yml") as {
+      jobs: Record<string, { needs?: string; steps: { id?: string; if?: string; run?: string; env?: Record<string, string> }[] }>;
+    };
+    const trial = workflow.jobs["trial"]!.steps;
+    const runtime = trial.findIndex((step) => step.id === "runtime");
+    const verify = trial.findIndex((step) => step.run?.includes("bash .factory/sandbox/verify.sh"));
+    expect(runtime).toBeGreaterThan(-1);
+    expect(verify).toBeGreaterThan(runtime);
+    expect(trial[runtime]?.run).toContain(".runtime_checks");
+    expect(trial[runtime]?.run).toContain("exit 1");
+    expect(trial[verify]?.if).toContain("steps.runtime.outputs.required");
+    expect(trial[verify]?.run).toContain("bsf sandbox walkthrough-check");
+    expect(trial[verify]?.env).not.toHaveProperty("FACTORY_SANDBOX_ENV");
+    expect(workflow.jobs["publish"]?.needs).toBe("trial");
+    const publication = workflow.jobs["publish"]!.steps.find((step) => step.id === "pr");
+    expect(publication?.env?.["TESTED_RECIPE"]).toContain("needs.trial.outputs.recipe");
+    expect(publication?.run).toContain("factory/sandbox-trial");
+    expect(publication?.run).toContain("head_sha");
+    expect(publication?.run).toContain("Trial and evidence");
+
   });
 
   it("factory-gates runs on merge_group, for repos with the native merge queue", () => {
@@ -445,11 +483,10 @@ describe("trigger workflows", () => {
 
   it("there is one trigger workflow per row of doc 07's table", () => {
     const expected = [
-      "factory-audit.yml", "factory-budget-settle.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
+      "factory-audit.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
-      "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
-      "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
+      "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml", "factory-sandbox.yml",
+      "factory-setup-check.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });
@@ -640,7 +677,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
   });
 
   it("also stands down when the upgrade carries the agents' prompts, the request forms or the action pins, which it writes", () => {
-    for (const file of [".github/bsf/factory-role-spec.md", ".github/ISSUE_TEMPLATE/new.yml", ".github/aw/actions-lock.json"]) {
+    for (const file of [".github/bsf/factory-role-builder.md", ".github/ISSUE_TEMPLATE/new.yml", ".github/aw/actions-lock.json"]) {
       const out = runPlanStep((d) => {
         writeFileSync(join(d, ".factory/bin/VERSION"), "0.2.0 bbb\n");
         mkdirSync(join(d, file, ".."), { recursive: true });
@@ -696,15 +733,12 @@ describe("host-access role variants", () => {
     expect(r.status).toBe(0);
   });
 
-  // The decision-only triage is what every request's triage job runs; it
-  // must not install a browser or start the app (#128 on the owner's repo:
-  // ten minutes of setup for a README typo).
-  it("the triage job runs the decision-only triage, and its lock installs no browser and starts no app", () => {
-    const run = readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8");
-    expect(run).toMatch(/\n {2}triage:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage-light\.lock\.yml/);
-    expect(run).toMatch(/\n {2}reproduce:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage\.lock\.yml/);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-role-triage-light.lock.yml"), "utf8");
-    expect(lock).not.toMatch(/playwright install|Install Playwright|bsf sandbox start|github-mcp-server/i);
+  it("keeps triage and spec inside the builder session", () => {
+    const { jobs } = parseYaml(readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8")) as { jobs: Record<string, unknown> };
+    expect(jobs).not.toHaveProperty("triage");
+    expect(jobs).not.toHaveProperty("reproduce");
+    expect(jobs).not.toHaveProperty("spec");
+    expect(promptOf("factory-role-builder.md")).toMatch(/phase triage[\s\S]*phase spec[\s\S]*phase build/);
   });
 });
 
@@ -727,14 +761,14 @@ describe("installer and the harness", () => {
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 
-  it("keeps an owner's setting and the repository's own rule pack on a second install of the same release", () => {
+  it("keeps an owner's setting and rule pack on a same-version rebuild", () => {
     const root = repoRoot();
     const dir = mkdtempSync(join(tmpdir(), "bsf-same-release-"));
     execFileSync("git", ["init", "-q", dir]);
     const script = join(root, "skill/scripts/install-factory.mjs");
     execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
     const file = join(dir, ".factory/definition/factory.yaml");
-    writeFileSync(file, readFileSync(file, "utf8").replace(/^  monthly_usd: \d+/m, "  monthly_usd: 200"));
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^  monthly_usd: \d+/m, "  monthly_usd: 197"));
     // Seen live: a second install deleted the rule pack the repository wrote for
     // its own lint rules. Only a pack an earlier release shipped is the factory's to remove.
     // (Checked here, on the same two installs, so the suite does not pay for two more.)
@@ -743,7 +777,7 @@ describe("installer and the harness", () => {
     const manifest = join(dir, ".factory/bin/MANIFEST");
     writeFileSync(manifest, `${readFileSync(manifest, "utf8")}${"a".repeat(64)}  .factory/rules/dropped.yaml\n`);
     execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
-    expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 200$/m);
+    expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 197$/m);
     expect(existsSync(join(dir, ".factory/rules/mine.yaml"))).toBe(true);
     expect(existsSync(join(dir, ".factory/rules/dropped.yaml"))).toBe(false);
   }, 60_000);
@@ -789,7 +823,7 @@ describe("installer and the harness", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-doctor-"));
     execFileSync("git", ["init", "-q", dir]);
     execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
-    execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+    execFileSync("git", ["-C", dir, "add", "-A"], { encoding: "utf8" });
     expect(execBitProblems(dir)).toEqual([]);
   });
 
@@ -850,7 +884,7 @@ describe("setup workflows that push with the App's token", () => {
 });
 
 describe("the budget in the workflows", () => {
-  const AGENT_FILES = readdirSync(WORKFLOWS).filter((f) => /^factory-(role-.*|setup-agent|setup-researcher)\.md$/.test(f));
+  const AGENT_FILES = readdirSync(WORKFLOWS).filter((f) => /^factory-(role-.*|setup-agent)\.md$/.test(f));
   const fm = (f: string): Record<string, unknown> => {
     const text = readFileSync(join(WORKFLOWS, f), "utf8");
     return parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as Record<string, unknown>;
@@ -869,60 +903,31 @@ describe("the budget in the workflows", () => {
     for (const f of AGENT_FILES) {
       const doc = fm(f);
       const pre = (doc["pre-agent-steps"] as { run?: string }[]).map((s) => s.run ?? "").join("\n");
-      const m = /bsf budget reserve .*--detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
+      const m = /bsf budget admit .*--detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
       expect(m, `${f} holds no budget`).not.toBeNull();
       const det = (doc["safe-outputs"] as { "threat-detection": { engine: { model: string }; "max-ai-credits": number } })["threat-detection"];
       expect(m![1], f).toBe(det.engine.model);
       expect(Number(m![2]), `${f}: --detection-cap differs`).toBe(det["max-ai-credits"]);
       // The hold comes before the sandbox starts or anything is fetched.
       const steps = doc["pre-agent-steps"] as { name: string }[];
-      const hold = steps.findIndex((s) => s.name === "Hold this step's budget");
+      const hold = steps.findIndex((s) => s.name === "Read the balance before starting the model");
       const sandbox = steps.findIndex((s) => s.name === "Start the sandbox");
       if (sandbox >= 0) expect(hold, f).toBeLessThan(sandbox);
     }
-  });
-
-  it("the setup agent's daily credit cap is above the default that skipped computers on a zero spend", () => {
-    const doc = fm("factory-setup-agent.md");
-    expect(doc["max-daily-ai-credits"]).toBe(50000);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
-    expect(lock).toContain('GH_AW_MAX_DAILY_AI_CREDITS: "50000"');
-    expect(lock).not.toContain("|| '5000'");
-    // Each computer in one setup run calls this workflow. A group that is only
-    // the parent run id makes them wait on each other.
-    expect(lock).toContain("gh-aw-factory-setup-agent-${{ github.run_id }}-${{ inputs.budget_key }}");
-    expect(lock).toContain("gh-aw-claude-factory-setup-agent-${{ inputs.budget_key }}");
-    expect(lock).toContain("gh-aw-conclusion-factory-setup-agent-${{ inputs.budget_key }}");
-    expect(lock).not.toContain('group: "gh-aw-factory-setup-agent-${{ github.run_id }}"');
-  });
-
-  it("the setup agent ends every run with a noop, so gh-aw does not report a saved round as a failure", () => {
-    // Live: a writer that saved its files and ended with no safe output made
-    // gh-aw's conclusion job fail with `missing_terminal_safe_output`, so
-    // the run was red and an [aw] issue opened, though setup had saved the step.
-    const prompt = promptOf("factory-setup-agent");
-    expect(prompt).toMatch(/call the `noop` safe output once/);
-    const safe = fm("factory-setup-agent.md")["safe-outputs"] as { noop?: { "report-as-issue"?: boolean } };
-    expect(safe.noop, "the noop output must stay allowed").toBeDefined();
-    // gh-aw would otherwise post every noop on one shared issue forever.
-    expect(safe.noop?.["report-as-issue"]).toBe(false);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
-    expect(lock).toContain('GH_AW_NOOP_REPORT_AS_ISSUE: "false"');
   });
 
   it("every agent step is capped at the allowance reserved for it, in the source and in the lock", async () => {
     const { DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
       // gh-aw has no per-run cap the walkthrough could reserve against: it is setup's own bounded step.
-      if (f === "factory-setup-walkthrough.md") continue;
       const doc = fm(f);
       const env = (doc["engine"] as { env: Record<string, string> }).env;
       expect(env["GH_AW_MAX_AI_CREDITS"], f).toBe("${{ env.BSF_ALLOWANCE_CREDITS || '1' }}");
       // The compiler silently drops an expression here, so neither form may be used.
       expect(doc["max-ai-credits"], f).toBeUndefined();
       const text = readFileSync(join(WORKFLOWS, f), "utf8");
-      expect(text, f).toContain("bsf budget reserve");
-      expect(text.indexOf("bsf budget reserve"), f).toBeLessThan(text.indexOf("bsf live start"));
+      expect(text, f).toContain("bsf budget admit");
+      expect(text.indexOf("bsf budget admit"), f).toBeLessThan(text.indexOf("bsf live start"));
       expect(text, f).toContain('--cap-credits "$BSF_ALLOWANCE_CREDITS"');
       const lock = readFileSync(join(ROOT, "templates/compiled", f.replace(/\.md$/, ".lock.yml")), "utf8");
       const agent = lock.slice(lock.indexOf("\n  agent:\n"), lock.indexOf("\n  conclusion:\n"));
@@ -964,53 +969,29 @@ describe("the budget in the workflows", () => {
     }
   });
 
-  it("every role call is settled with the same key, before the next agent step", () => {
+  it("records spend inside each reusable role with the caller's key", () => {
+    const checked = new Set<string>();
     for (const f of readdirSync(WORKFLOWS).filter((x) => x.endsWith(".yml"))) {
       const wf = parseYaml(readFileSync(join(WORKFLOWS, f), "utf8")) as {
-        jobs: Record<string, { uses?: string; needs?: string | string[]; with?: Record<string, string> }>;
+        jobs: Record<string, { uses?: string; with?: Record<string, string> }>;
       };
       for (const [id, job] of Object.entries(wf.jobs ?? {})) {
-        if (!/factory-(role-|setup-agent|setup-researcher)/.test(job.uses ?? "")) continue;
-        const key = job.with?.["budget_key"];
-        expect(key, `${f}:${id} passes no budget_key`).toBe(`\${{ github.run_id }}-\${{ github.run_attempt }}-${id}`);
-        const settle = wf.jobs[`${id}-budget`];
-        expect(settle?.uses, `${f}:${id} is never settled`).toBe("./.github/workflows/factory-budget-settle.yml");
-        expect(settle!.with!["key"], f).toBe(key);
-        for (const [other, j] of Object.entries(wf.jobs)) {
-          const needs = ([] as string[]).concat(j.needs ?? []);
-          // Finish saves the round; it is not the next agent. If it also needed
-          // settle, a nested settle job that never got a runner made GitHub
-          // fail finish without running it, and a valid round was thrown away.
-          if (other !== `${id}-budget` && other !== "finish" && needs.includes(id)) {
-            expect(needs, `${f}:${other} starts before ${id}'s hold is settled`).toContain(`${id}-budget`);
-          }
-        }
+        const role = job.uses?.split("/").pop();
+        if (role === undefined || !/^factory-(role-|setup-agent)/.test(role)) continue;
+        expect(job.with?.["budget_key"], `${f}:${id}`).toBe(`\${{ github.run_id }}-\${{ github.run_attempt }}-${id}`);
+        if (checked.has(role)) continue;
+        checked.add(role);
+        const lock = readFileSync(join(ROOT, "templates/compiled", role), "utf8");
+        const publish = lock.slice(lock.indexOf("\n  safe_outputs:\n"));
+        expect(publish, role).toContain('bsf budget settle --key "$KEY"');
+        expect(publish, role).toContain("KEY: ${{ inputs.budget_key }}");
+        expect(publish, role).toContain("DETECTION_AIC: ${{ needs.detection.outputs.aic }}");
+        expect(lock, role).toContain("group: factory-paid-role");
       }
     }
   });
-  it("a trial replaces the stubs folder instead of copying into it (an amendment's new stubs must land at the path the manifest names)", () => {
-    const trial = readFileSync(join(TEMPLATES, "workflows", "factory-setup-trial.yml"), "utf8");
-    const copy = trial.split("\n").find((l) => l.includes("cp -R") && l.toLowerCase().includes("design") && l.includes("/stubs"));
-    expect(copy, "factory-setup-trial.yml copies no stubs").toBeDefined();
-    expect(copy, "factory-setup-trial.yml copies stubs without clearing the old folder first").toMatch(/rm -rf \.factory\/sandbox\/stubs/);
-    const pr = readFileSync(join(ROOT, "runner/src/commands/setup-pr.ts"), "utf8");
-    expect(pr).toMatch(/rmSync\(join\(root, "\.factory\/sandbox\/stubs"/);
-  });
-  it("a factory upgrade does not design setup again once a sandbox is frozen, but a manual run still can", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8");
-    expect(wf).toContain("bsf setup ready --trusted .factory-trusted");
-    expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
-  });
-  it("the pull request step is given the model key its report needs, and checks for it first", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup-pr.yml"), "utf8");
-    expect(wf).toContain("bsf credentials check --need app,model");
-    expect(wf).toMatch(/ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
-  });
-  it("the ready check sees the agents' prompt files, which the doctor looks for beside the workflows", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8").replace(/\r\n/g, "\n");
-    const ready = wf.slice(wf.indexOf("  ready:"), wf.indexOf("    needs: ready"));
-    expect(ready).toMatch(/sparse-checkout: \|[\s\S]*\.github\/workflows\n\s+\.github\/bsf\n/);
-  });
+
+
 });
 
 describe("every role reports live while its agent runs", () => {
@@ -1042,7 +1023,7 @@ describe("every role reports live while its agent runs", () => {
 describe("the rollup that catches what a run leaves queued", () => {
   it("runs after every factory run, successful or not", () => {
     const y = readFileSync(new URL("../../templates/workflows/factory-rollup.yml", import.meta.url), "utf8");
-    expect(y).toContain("workflows: [factory-run]");
+    expect(y).toContain("workflows: [factory-run, factory-gates]");
     expect(y).not.toMatch(/if:.*workflow_run\.conclusion/);
   });
 });
@@ -1053,7 +1034,7 @@ describe("gh-aw files no repository issue about a factory run", () => {
   // Verifier run 47591362161 opened "[aw] Verifier (host access): reported
   // incomplete result" for a result the request already showed.
   it("turns every issue gh-aw would open off, in every role, and keeps the signal", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(13);
+    expect(roles).toContain("factory-role-verifier-host.md");
     for (const f of roles) {
       const text = readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n");
       const front = parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as { "safe-outputs": Record<string, unknown> };
@@ -1111,7 +1092,6 @@ describe("every role that builds, plans, briefs or verifies is told what the cod
     ["factory-role-builder.md", "builder"],
     ["factory-role-builder-host.md", "builder"],
     ["factory-role-hardener.md", "hardener"],
-    ["factory-role-spec.md", "spec"],
     ["factory-role-briefer.md", "briefer"],
     ["factory-role-verifier.md", "verifier"],
     ["factory-role-verifier-host.md", "verifier"],
@@ -1167,29 +1147,30 @@ describe("the write token", () => {
   });
 });
 
-describe("the setup researcher", () => {
-  const role = readFileSync(join(TEMPLATES, "bsf/factory-setup-researcher.md"), "utf8");
-  const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup-researcher.md"), "utf8");
-
-  it("is a small role file with the seven headings code checks, in order", () => {
-    expect(Buffer.byteLength(role)).toBeLessThan(6000);
-    const headings = [...role.matchAll(/^## (\d)\. (.*)$/gm)].map((m) => `${m[1]}. ${m[2]}`);
-    expect(headings).toEqual(RESEARCH_SECTIONS.map((t, i) => `${i + 1}. ${t}`));
-    expect(role).toMatch(/verdict: adopt/);
-    expect(role).toMatch(/NAMES of settings/);
+describe("setup is one agent session, not a researcher handed off to a writer", () => {
+  // Issue #157: a separate researcher wrote research.md in its own words, and
+  // the writer's from_research lines had to text-match that wording. Research
+  // reworded between rounds, the match broke, and setup looped failing boot
+  // for no real reason. The fix is one session that reads the repo and writes
+  // the recipe itself, so there is no separate wording to match.
+  it("has no separate researcher role, workflow, or compiled lock", () => {
+    for (const f of [
+      "templates/bsf/factory-setup-researcher.md",
+      "templates/workflows/factory-setup-researcher.md",
+      "templates/compiled/factory-setup-researcher.lock.yml",
+    ]) {
+      expect(existsSync(join(ROOT, f)), f).toBe(false);
+    }
   });
 
-  it("is wired like the setup agent: its own workflow imports it at run time", () => {
-    expect(wf).toContain("{{#runtime-import .github/bsf/factory-setup-researcher.md}}");
-    expect(wf).toContain("gh-aw-factory-setup-researcher-${{ github.run_id }}-${{ inputs.budget_key }}");
-    expect(wf).toContain("bsf budget reserve");
-  });
-
-  it("runs in the recipe workflow before the writer, which waits for it and its settlement", () => {
-    const recipe = parseYaml(readFileSync(join(TEMPLATES, "workflows/factory-setup-recipe.yml"), "utf8")) as {
-      jobs: Record<string, { uses?: string; needs?: string | string[] }>;
-    };
-    expect(recipe.jobs["research"]?.uses).toBe("./.github/workflows/factory-setup-researcher.lock.yml");
-    expect(recipe.jobs["writer"]?.needs).toEqual(expect.arrayContaining(["research", "research-budget"]));
+  it("uses one setup session with a deterministic boot workflow", () => {
+    for (const workflow of ["factory-setup.yml", "factory-setup-journeys.yml", "factory-setup-recipe.yml", "factory-setup-pr.yml", "factory-setup-agent.md"]) {
+      expect(existsSync(join(WORKFLOWS, workflow)), workflow).toBe(false);
+    }
+    const boot = readFileSync(join(WORKFLOWS, "factory-setup-check.yml"), "utf8");
+    expect(boot).toContain("sandbox trial");
+    expect(boot).toContain("bash .factory/sandbox/verify.sh");
+    expect(boot).not.toMatch(/ANTHROPIC_API_KEY|FACTORY_APP_PRIVATE_KEY/);
+    expect(readFileSync(join(WORKFLOWS, "factory-journeys.yml"), "utf8")).toContain("bsf journeys queue");
   });
 });

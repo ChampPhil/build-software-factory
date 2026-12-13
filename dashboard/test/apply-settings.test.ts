@@ -112,8 +112,8 @@ describe("changing a setting from the dashboard", () => {
 
   it("opens nothing when a value is refused, or nothing would change", async () => {
     const a = fakeGitHub();
-    const refused = await applySettingsChange(a.client, { share_gardening: 40 }, fast);
-    expect(refused).toMatchObject({ status: "refused", problems: [{ message: expect.stringMatching(/add up to 115/) }] });
+    const refused = await applySettingsChange(a.client, { product_work_hard_stop_pct: 50 }, fast);
+    expect(refused).toMatchObject({ status: "refused", problems: [{ message: expect.stringMatching(/at least 100/) }] });
     expect(a.calls.every((c) => c.method === "GET")).toBe(true);
 
     const b = fakeGitHub();

@@ -38,10 +38,10 @@ function usage(): number {
   return 2;
 }
 
-export async function upgradeCommand(sub: string | undefined, args: Args, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function upgradeCommand(second: string | undefined, args: Args, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const root = typeof args["root"] === "string" ? resolve(args["root"]) : resolve(env["GITHUB_WORKSPACE"] ?? process.cwd());
   const repo = env["GITHUB_REPOSITORY"] ?? "";
-  if (sub === "plan") {
+  if (second === "plan") {
     if (repo === "") {
       process.stderr.write("bsf upgrade plan needs GITHUB_REPOSITORY, the repository this factory is installed in.\n");
       return 2;
@@ -58,7 +58,7 @@ export async function upgradeCommand(sub: string | undefined, args: Args, env: N
     output("stale_pull", plan.openPull !== null && plan.state !== "newer" && plan.state !== "no-release" && plan.state !== "no-source" && plan.state !== "major" ? "true" : "false");
     return 0;
   }
-  if (sub === "apply") {
+  if (second === "apply") {
     const release = args["release"];
     const bodyFile = args["body-file"];
     const sha = args["sha"];
@@ -79,16 +79,19 @@ export async function upgradeCommand(sub: string | undefined, args: Args, env: N
     writeFileSync(resolve(bodyFile), result.body);
     return 0;
   }
-  if (sub === "merge") {
+  if (second === "merge") {
     // The setup skill's installer calls this on an update: settings follow the new defaults, the owner's choices stay.
     const assets = args["assets"];
     if (typeof assets !== "string") return usage();
     const merged = mergeDefinitionInto(root, resolve(assets), args["dry-run"] === true);
     for (const line of settingsSection(merged)) say(line);
-    for (const p of merged.policyAdded) say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    for (const p of merged.policyAdded) {
+      if (p.list === "pipelines.gardening.may_change") say("- Gardening can now add or tighten guardrails. The usual checks still apply.");
+      else say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
+    }
     return 0;
   }
-  if (sub === "pr") {
+  if (second === "pr") {
     if (repo === "") {
       process.stderr.write("bsf upgrade pr needs GITHUB_REPOSITORY, the repository this factory is installed in.\n");
       return 2;

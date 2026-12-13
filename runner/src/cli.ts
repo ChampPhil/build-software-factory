@@ -2,7 +2,6 @@
 import { execFileSync } from "node:child_process";
 import { branchPoint } from "./lib/branch-point.js";
 import { runSettings } from "./commands/settings-run.js";
-import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub, rateLimited } from "./lib/github.js";
 import { GUARDRAILS_PATH, listFromText, loadGuardrails } from "./lib/guardrails.js";
@@ -95,6 +94,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Decide which gates to run for a commit, and say why.
 
   bsf gates static [--base REF] [--report-check NAME]
+  bsf gates prose [--base REF] [--report-check NAME]
       Gate 1. Runs the repo's own linters, compares every rule's count per
       file against the baselines on the base ref, checks for weakening, and
       checks that the guardrail list and the checkers' own rules agree.
@@ -117,7 +117,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
 
-  bsf gates reverify --pr N --sha SHA
       Run the failed jobs of a commit's gates again, once the run that asked for
       it has ended: for a failure that was not the change's fault (a crashed
       agent, a lost runner).
@@ -152,7 +151,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Which pipelines are over their share of either monthly limit. With
       --pipeline, paused=true|false for that one (and true before setup).
 
-  bsf budget reserve --key K --pipeline P --role R --model M --cap CREDITS
+  bsf budget admit --key K --pipeline P --role R --model M [--work-item ID] [--detection-cap CREDITS]
       [--detection-model M --detection-cap CREDITS]
       Before an agent step: hold the most it can cost (its credit cap plus one
       request past it, for the agent and its threat detection), or refuse and
@@ -316,12 +315,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       not in the prompt.
 
   bsf write-spec ID --from PATH [--pipeline P]
-  bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]
-      With --files-dir, the capture files the acceptance judge looked at are copied there too.
-  bsf acceptance --work-item W --commit C [--attempt N] [--pr N]
-      The acceptance judge, run by code: would the person who asked accept what
-      the change made? Looks at the captures of each surface the change touched
-      and stores its answer with the work item's reports.
+  bsf fetch-gate-failures WORK_ITEM --out PATH
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails check
       The guardrail list and the tools' own configs agree, every entry is sound, and GUARDRAILS.md is current.
@@ -396,15 +390,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Refuse a fundamentals.md that copies the README or AGENTS.md.
 
   bsf recompile-prepare
-      Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
+      Apply the frozen sandbox's research hosts to the builder network, ready for gh aw compile.
   bsf surfaces discover [--guidance]   (hints from library names and manifests, for the picture agent; not the picture)
   bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
-  bsf guardrail-finder collect --out DIR
-      What the guardrail finder reads beside the picture: the guardrail list and the last changes.
-  bsf guardrail-finder file --from PATH [--plan]
-      File the finder's proposals as ONE hardening request. Files nothing while an earlier one is open.
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
@@ -446,23 +436,17 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
       a setting you chose stays. The setup skill's installer calls it on an update.
   bsf journeys look
+  bsf journeys queue
+      Queue a definition change when a new page has no recorded journey.
   bsf guardrails require-zero [--file PATH]
-  bsf setup ready --trusted DIR
-  bsf setup start [--amend TEXT]
-  bsf setup plan --step journeys|recipe [--amend TEXT]
-  bsf setup submit --dir DIR
-  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]
-  bsf setup research-check [--research FILE] [--manifest FILE]
-      Fails while the research is missing, has an empty part, or a finding has no line in the sandbox record.
   bsf setup boot
-  bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH]
+  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH] [--keep-secrets-off-workspace]
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
-  bsf sandbox run test|build|coverage|check NAME
+  bsf sandbox run test|build|coverage|check NAME|command TEXT
       Run one of the sandbox's own commands on the runner, where the network is open, and print what it printed with secrets replaced. It never runs a command you type.
   bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
       Judge the Stage 2 walkthrough from what was recorded: the app's responses
@@ -476,6 +460,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
       Sign in with a real browser and print the cookies in the sign-in format.
+  bsf sandbox apply-repair
   bsf sandbox report --trial PATH
       A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]
@@ -484,10 +469,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Run a candidate manifest: the tier it actually reaches, its sign-in, and each dependency's probe.
   bsf sandbox freeze --rounds CANDIDATE:TRIAL[,...] --out PATH
       Write the manifest from the best measured round, at the tier it reached, with what it proved.
-  bsf sandbox land --pr N --main PATH --candidate PATH   (AMEND in the environment)
-      Merge a sandbox amendment when it is safe to, and verify again the changes it was for.
-  bsf sandbox release   (AMEND in the environment)
-      An amendment that never reached a trial: its reports wait again, the attempt not counted.
   bsf dashboard-link --repo owner/name
       Print the link that opens the shared dashboard on that repository, with
       the repository already filled in at sign-in. Exits non-zero, saying why,
@@ -680,7 +661,7 @@ async function main(argv: readonly string[]): Promise<number> {
       return rollupCommand(args);
 
     case "budget":
-      if (second === "reserve") return budgetReserveCommand(args);
+      if (second === "admit") return budgetAdmitCommand(args);
       if (second === "settle") return budgetSettleCommand(args);
       if (second === "measure") return budgetMeasureCommand(args);
       if (second === "status") return budgetStatusCommand();
@@ -853,18 +834,6 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
-    case "guardrail-finder": {
-      const g = await import("./commands/guardrail-finder.js");
-      if (second === "collect") {
-        const r = g.collect({ root: process.cwd(), out: requireOut(args, "usage: bsf guardrail-finder collect --out DIR") });
-        process.stdout.write(`${r.guardrails} guardrail(s) and ${r.changes} recent change(s) written for the finder\n`);
-        return 0;
-      }
-      if (second !== "file" || typeof args["from"] !== "string") die("usage: bsf guardrail-finder collect --out DIR | bsf guardrail-finder file --from PATH [--plan]");
-      const r = await g.fileFinderItem({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), from: args["from"], ...(args["plan"] === true ? { plan: true } : {}) });
-      process.stdout.write(`${r.why}\n`);
-      return 0;
-    }
     case "picture": {
       const cfg = await factoryConfig();
       return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
@@ -876,10 +845,13 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
-    case "look":
-      return (await import("./commands/look-command.js")).lookCommand(command.slice(1), args);
-    case "sheet":
-      return (await import("./commands/sheet-command.js")).sheetCommand(command.slice(1), args);
+    case "phase": {
+      const phase = command[1];
+      if (phase !== "triage" && phase !== "spec" && phase !== "build") die("usage: bsf phase triage|spec|build");
+      const { appendFileSync } = await import("node:fs");
+      appendFileSync("/tmp/gh-aw/agent/bsf/builder-phases.jsonl", JSON.stringify({ name: phase, at: nowIso() }) + "\n");
+      return 0;
+    }
     case "check":
       return (await import("./commands/check-command.js")).checkCommand(args);
     case "practice":
@@ -993,9 +965,6 @@ async function main(argv: readonly string[]): Promise<number> {
     case "fetch-gate-failures":
       return fetchGateFailuresCommand(command[1], args);
 
-    case "acceptance":
-      return acceptanceCliCommand(args);
-
     case "fetch-artifact":
       return fetchArtifactCommand(command[1], args);
 
@@ -1055,21 +1024,12 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "gates": {
       if (second === "static") return await gatesStatic(args);
+      if (second === "prose") return await gatesProse(args);
       if (second === "formal") return await gatesFormal(args);
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
-      if (second === "reverify") {
-        // `bsf gates reverify --pr N --sha SHA`: run the failed jobs of the
-        // commit's gates again, after the run that asked for it has ended.
-        const sha = typeof args["sha"] === "string" ? args["sha"] : "";
-        if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
-        const { rerunFailedGates } = await import("./commands/verdict.js");
-        const said = await rerunFailedGates({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 60_000, pollMs: 15_000 });
-        process.stdout.write(`${said}\n`);
-        return 0;
-      }
-      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record|reverify");
+      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       // A label is a reason to judge only when it is the one that asks for
@@ -1148,7 +1108,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // The verifier checks a factory change against its work item's spec.
       // The run links its PR to the item as soon as the build opens it; wait
       // a little for that link rather than verify against nothing.
-      let workItem = "";
+      let linked: { readonly work_item: string; readonly pipeline: string } | undefined;
       // A factory PR that touches only .factory/ and has no request linked to
       // it (setup, a sandbox amendment) has nothing for the verifier to check
       // against, and policy already requires a person to approve it. A
@@ -1163,8 +1123,8 @@ async function main(argv: readonly string[]): Promise<number> {
           const { FactoryStore } = await import("./lib/store.js");
           // No catch: a list that cannot be read must not look like "no request is linked", which skips the verifier.
           const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso());
-          workItem = ledger.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          definitionOnly = workItem === "";
+          linked = ledger.open.find((o) => o.pr === ev.pr);
+          definitionOnly = linked === undefined;
           if (definitionOnly) {
             process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
           }
@@ -1173,19 +1133,20 @@ async function main(argv: readonly string[]): Promise<number> {
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {
         const { FactoryStore } = await import("./lib/store.js");
         const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
-        for (let i = 0; i < 20 && workItem === ""; i++) {
+        for (let i = 0; i < 20 && linked === undefined; i++) {
           const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
-          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          if (workItem === "") await new Promise((r) => setTimeout(r, 15_000));
+          linked = ledger?.open.find((o) => o.pr === ev.pr);
+          if (linked === undefined) await new Promise((r) => setTimeout(r, 15_000));
         }
-        if (workItem === "") process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against\n`);
+        if (linked === undefined) process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against\n`);
       }
-      setOutput("work_item", workItem);
+      setOutput("work_item", linked?.work_item ?? "");
+      setOutput("pipeline", linked?.pipeline ?? "review");
       // A factory change with no item to verify against does not pass by
       // skipping verification: the verifier runs and fails for want of a
       // spec. A human PR asking for it with the label gets it when it is
       // linked to an item, and is told otherwise.
-      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || workItem !== "")));
+      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || linked !== undefined)));
       for (const r of plan.reasons) process.stdout.write(`  ${r}\n`);
       return 0;
     }
@@ -1301,6 +1262,66 @@ async function maybeReportCheck(
   await gh.reportCheck({ name: name === "" ? fallbackName : name, headSha: headSha(), conclusion, title, summary });
 }
 
+/** The models that read a change against the written rules, when a key is here to pay for them. */
+async function proseGateAI(): Promise<import("./commands/gates-prose.js").ProseAI | undefined> {
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  if (key === "") return undefined;
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const { PRICES } = await import("./lib/prices.js");
+  const { GATE_PROSE_ALLOWANCE_USD } = await import("./commands/gates-prose.js");
+  const cfg = await loadFactory(new DiskLoader(trustedRoot() ?? process.cwd())) ?? {};
+  const flagModel = modelFor(cfg, "garden_flag");
+  const confirmModel = modelFor(cfg, "garden_confirm");
+  for (const m of [flagModel, confirmModel]) {
+    if (PRICES[m] === undefined) die(`there is no list price for ${m}, so its spend cannot be capped. Set models.garden_flag and models.garden_confirm to priced models.`);
+  }
+  return {
+    flag: anthropicComplete(key, flagModel),
+    confirm: anthropicComplete(key, confirmModel),
+    flagModel,
+    confirmModel,
+    allowanceUsd: GATE_PROSE_ALLOWANCE_USD,
+  };
+}
+
+/** Read committed files as data. The model credential is never used in a job that runs the change's code. */
+async function gatesProse(args: Args): Promise<number> {
+  const root = process.cwd();
+  const base = baseRef(args);
+  const files = execFileSync("git", ["diff", "--no-ext-diff", "--name-only", "--diff-filter=ACMRT", "-z", `${base}...HEAD`], {
+    cwd: root, encoding: "utf8", maxBuffer: 4 * 1024 * 1024,
+  }).split("\0").filter(Boolean);
+  const { runProseGate, selectProse } = await import("./commands/gates-prose.js");
+  const { activeOf, parseGuardrails } = await import("./lib/guardrails.js");
+  const before = parseGuardrails(await new RefLoader(base).read(GUARDRAILS_PATH) ?? "");
+  const after = parseGuardrails(await new RefLoader("HEAD").read(GUARDRAILS_PATH) ?? "");
+  const known = new Map(activeOf(after).map((rule) => [rule.id, rule]));
+  for (const rule of activeOf(before)) known.set(rule.id, rule);
+  const list = { ...after, guardrails: [...known.values()] };
+  const owed = selectProse(list, files);
+  if (owed.length === 0) {
+    process.stdout.write("No written rules cover the files this change touches.\n");
+    return 0;
+  }
+  const ai = await proseGateAI();
+  if (ai === undefined) die("The written rules apply, but the verifier was not given a model key.");
+  const result = await runProseGate({
+    root, list, changedFiles: files,
+    ai: { ...ai, read: (path) => {
+      try {
+        return execFileSync("git", ["show", "--no-ext-diff", "--no-textconv", `HEAD:${path}`], {
+          cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 4 * 1024 * 1024,
+        });
+      } catch {
+        return null;
+      }
+    } },
+  });
+  process.stdout.write(`${result.summary}\n`);
+  await maybeReportCheck(args, result.conclusion, "Written rules", result.summary, "factory/gate-prose");
+  return result.conclusion === "failure" ? 1 : 0;
+}
+
 async function gatesStatic(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
@@ -1308,6 +1329,8 @@ async function gatesStatic(args: Args): Promise<number> {
   const beforeLoader = new RefLoader(base);
 
   const policy = await loadPolicy(disk);
+  const proseInVerifier = args["prose-in-verifier"] === true;
+  const prose = proseInVerifier ? undefined : await proseGateAI();
   const result = await runStaticGate({
     root,
     policy,
@@ -1318,8 +1341,10 @@ async function gatesStatic(args: Args): Promise<number> {
     changedFiles: changedFilesSince(base),
     declared: await declaredChecks(),
     proseBase: base,
+    proseInVerifier,
     guardrailsBefore: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
     guardrailsAfter: listFromText(await disk.read(GUARDRAILS_PATH)),
+    ...(prose === undefined ? {} : { prose }),
   });
 
   process.stdout.write(`${result.summary}\n`);
@@ -1517,13 +1542,6 @@ async function gatesRecord(args: Args): Promise<number> {
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})\n`);
     }
-    // The acceptance job looks at what the change made. It stores its own answer; a job that
-    // failed with none stored is the factory's fault, and never a pass.
-    const acceptanceJob = result("acceptance");
-    if (planned("plan-agent") && (acceptanceJob === "failure" || acceptanceJob === "cancelled") && outcome.acceptanceFault === undefined) {
-      const { faultSentence } = await import("./lib/acceptance.js");
-      outcome = { ...outcome, acceptanceFault: faultSentence("its job ended without storing an answer. The factory-gates run on this commit has its log") };
-    }
     const g = agentGate(agent, outcome);
     agent = g.result;
     agentNote = g.note;
@@ -1619,6 +1637,7 @@ interface FactoryConfig {
   models?: Record<string, string>;
   budget?: {
     monthly_usd?: number;
+    per_item_usd?: number;
     monthly_actions_minutes?: number | null;
     shares?: Record<string, number>;
     product_work_hard_stop_pct?: number;
@@ -1788,24 +1807,16 @@ async function runningRuns(gh: GitHub): Promise<number> {
 }
 
 function budgetLimits(cfg: FactoryConfig): BudgetLimits {
-  const shares = cfg.budget?.shares ?? {};
   return {
     monthlyUsd: cfg.budget?.monthly_usd ?? 0,
-    shares: {
-      product_work: shares["product_work"] ?? 60,
-      gardening: shares["gardening"] ?? 25,
-      review_and_benchmarks: shares["review_and_benchmarks"] ?? 15,
-    },
+    perItemUsd: cfg.budget?.per_item_usd ?? 20,
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
-    maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     ...(cfg.limits?.max_step_usd === undefined ? {} : { maxStepUsd: cfg.limits.max_step_usd }),
   };
 }
 
 /**
- * What dispatch and the rollup see of the budget: per share, what is spent
- * plus what running steps hold, from the one budget record the reserve and
- * settle steps keep (budget.json, schema budget/2).
+ * What dispatch and rollup see of the budget: measured spend per pipeline.
  */
 async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState> {
   const { FactoryStore } = await import("./lib/store.js");
@@ -1815,8 +1826,7 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
   const limits = budgetLimits(cfg);
   const spentUsd: Record<string, number> = {};
   if (doc !== null) {
-    for (const share of ["product_work", "gardening", "review_and_benchmarks"] as const) spentUsd[share] = used(doc, share).share;
-    spentUsd["setup"] = used(doc, null).total - Object.values(spentUsd).reduce((a, b) => a + b, 0);
+    for (const [pipeline, usd] of Object.entries(doc.spent_usd)) spentUsd[pipeline] = (spentUsd[pipeline] ?? 0) + usd;
   }
   // A pipeline is paused when nothing is left to give a step: its queued
   // work then waits rather than starting runs the budget would refuse.
@@ -1826,7 +1836,6 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
   return {
     limitUsd: limits.monthlyUsd,
     limitMinutes: cfg.budget?.monthly_actions_minutes ?? null,
-    shares: limits.shares,
     spentUsd,
     spentMinutes: {},
     productHardStopPct: limits.productHardStopPct,
@@ -1974,41 +1983,12 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // factory-run's first step would have died on a usage error.
     const workItemId = third;
     let pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : undefined;
-    let hasSpec = true;
-    // Fix 7 + Spec Change 1: what the item already knows — and whether a kind
-    // was already chosen — decides which steps run and in what order.
-    let skipTriage = false;
-    let requestKind: string | undefined;
-    let hasTriageReason = false;
-    // Talked through and agreed: the agreed summary is the decision triage
-    // would have made.
-    let talked = false;
-    if (typeof workItemId === "string") {
+    if (typeof workItemId === "string" && pipeline === undefined) {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
-      const item = await store.get<{
-        pipeline: string;
-        request_kind?: string;
-        spec?: unknown;
-        triage_reason?: unknown;
-      }>(workItemPath(workItemId), "work-item");
-      if (item === null && pipeline === undefined) die(`${workItemId} is not on the data ref`);
-      if (item !== null) {
-        if (pipeline === undefined) {
-          pipeline = item.pipeline;
-          hasSpec = item.spec !== null && item.spec !== undefined;
-        }
-        requestKind = item.request_kind;
-        hasTriageReason = typeof item.triage_reason === "string";
-        // Triage already ran and a spec exists: a reply or an approval does
-        // not need the item read again (about 3 billable minutes each time).
-        const spec = item.spec;
-        skipTriage =
-          hasTriageReason &&
-          spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
-        const { readBrainstorm, conversationSettled } = await import("./commands/brainstorm.js");
-        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(ifBroken("the conversation about the request", null, "The request is not treated as already talked through.")));
-      }
+      const item = await store.get<{ pipeline: string }>(workItemPath(workItemId), "work-item");
+      if (item === null) die(`${workItemId} is not on the data ref`);
+      pipeline = item.pipeline;
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
     // builder and verified. The intent and spec are the item's already.
@@ -2023,15 +2003,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       ...(args["revision"] === true ? { revision: true } : {}),
     });
 
-    // A retry repeats only the build, because the spec is already on the
-    // item. When it is not — the spec step itself is what failed — the retry
-    // has to start where the last attempt stopped, or the builder runs with
-    // no plan at all, which is what happened on attempts 2 and 3 on ts-webapp.
-    let roles = plan.roles;
-    if (!hasSpec && plan.attempt > 1 && !plan.escalate) {
-      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap") });
-      if (first.roles.includes("spec")) roles = first.roles;
-    }
+    const roles = plan.roles;
 
     // gh-aw's protected-file policy for this pipeline's safe outputs.
     let protectedFilesPolicy = "request-review";
@@ -2126,17 +2098,7 @@ ${words.reason}. ${words.action}.
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
 
-    // A request that was talked through goes to the spec (a bug is reproduced
-    // first). Work nobody was asked about, such as a failed build on main,
-    // still starts at triage.
-    const runsTriage = roles.includes("triage") && !skipTriage && !talked;
-    const needsReproduce = requestKind === "bug" && roles.includes("triage") && !skipTriage && !hasTriageReason;
-
-    setOutput("needs_triage", String(runsTriage));
-    setOutput("skip_triage", String(skipTriage || talked));
-    setOutput("needs_reproduce", String(needsReproduce));
     setOutput("needs_hardener", String(roles.includes("hardener")));
-    setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
     setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed && !closed));
     setOutput("escalate", String(plan.escalate));
@@ -2145,25 +2107,13 @@ ${words.reason}. ${words.action}.
       const loadedM = loadManifest(process.cwd());
       setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
     }
-    const firstStep =
-      needsReproduce && !runsTriage
-        ? "triage"
-        : talked && !runsTriage && roles.includes("spec")
-          ? "spec"
-          : roles[0] === "verifier"
-            ? "verifier"
-            : (roles[0] ?? "builder");
-    setOutput("first_step", firstStep);
+    setOutput("first_step", roles[0] ?? "builder");
     // The plan, on the run's own page: which roles run, which are skipped
     // and why, so a person reading the Actions run knows what to expect.
     const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
     if (summaryPath !== undefined) {
       const { appendFileSync } = await import("node:fs");
-      const steps = [
-        runsTriage ? (needsReproduce ? "triage (decision only), then reproduce the bug" : "triage (decision only)") : null,
-        needsReproduce && !runsTriage ? "reproduce the bug" : null,
-        ...roles.filter((r) => r !== "triage"),
-      ].filter((s): s is string => s !== null);
+      const steps = roles;
       appendFileSync(
         summaryPath,
         [
@@ -2236,11 +2186,6 @@ ${words.reason}. ${words.action}.
         : `PR #${pr} ${merged ? "merged" : "closed"}: ${r.workItem} is ${r.status}` +
             (r.runsUpdated.length > 0 ? `; run(s) ${r.runsUpdated.join(", ")} updated` : "") + "\n",
     );
-    const { FactoryStore } = await import("./lib/store.js");
-    const { sweepReports } = await import("./commands/sandbox-reports.js");
-    const store = new FactoryStore(gh);
-    const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}\n`);
     // The dashboard reads the index the rollup rebuilds. Without this it was rebuilt only when a run ended and on
     // a timer, so a merge showed as "0 merged" until the next one. The rollup workflow serialises itself.
     if (r.workItem !== null) {
@@ -2588,8 +2533,15 @@ async function preloadRecords(gh: GitHub, prefixes: readonly string[]): Promise<
 }
 
 async function rollupCommand(args: Args): Promise<number> {
-  const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
+  const { retryFinishedGates } = await import("./commands/verdict.js");
+  if (typeof args["gate-retry-head"] === "string") {
+    if (!/^[a-f\d]{40}$/.test(args["gate-retry-head"])) die("expected a gate run commit SHA");
+    await retryFinishedGates(gh, args["gate-retry-head"]);
+    return 0;
+  }
+  const cfg = await factoryConfig();
+  if (args["plan"] !== true) await retryFinishedGates(gh);
   const now = nowIso();
   await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
   if (args["plan"] !== true) {
@@ -2642,15 +2594,15 @@ async function rollupCommand(args: Args): Promise<number> {
       proposals_pending: loadGuardrails(process.cwd()).guardrails.filter((g) => g.status === "proposed").length,
     },
     health: await measuredHealth(gh, cfg),
-    amendmentFits: () => amendmentFits(gh, cfg),
+    forceHardening: args["force-hardening"] === true,
+    includeHardeningComments: true,
     ...(args["plan"] === true ? { plan: true } : {}),
   });
 
   process.stdout.write(
     `${report.metrics.runs} run(s) in the last ${report.metrics.window_days} days; ` +
       `${report.metrics.merged} merged; $${report.metrics.spend_usd.toFixed(2)} spent\n` +
-      `${report.dispatchReason}\n` +
-      (report.amendment === undefined ? "" : `${report.amendment}\n`),
+      `${report.dispatchReason}\n`,
   );
   if (report.paused.length > 0) {
     process.stdout.write(`paused: ${report.paused.join(", ")}\n`);
@@ -2692,24 +2644,25 @@ function summary(markdown: string): void {
 const STALE_HOLD_SEC = 4 * 3600;
 
 /**
- * `bsf budget reserve --key K --pipeline P --role R --model M
+ * `bsf budget admit --key K --pipeline P --role R --model M
  * [--detection-model M --detection-cap N] [--max-usd N]`: hand this step its
  * allowance out of what is left and hold it, or refuse. Run before the agent
  * starts; a refusal exits 1, so the agent does not run, and says why on the
  * job's summary. The allowance goes to $GITHUB_ENV as BSF_ALLOWANCE_CREDITS,
  * which the role workflow gives gh-aw as the agent's AI-credit cap.
  */
-async function budgetReserveCommand(args: Args): Promise<number> {
+async function budgetAdmitCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
   const key = str("key");
+  const workItem = str("work-item");
   const pipeline = str("pipeline") ?? "product_work";
   const role = str("role");
   const model = str("model");
   const maxUsd = str("max-usd") === undefined ? undefined : Number(str("max-usd"));
   if (key === undefined || role === undefined || model === undefined || (maxUsd !== undefined && !Number.isFinite(maxUsd))) {
-    die("usage: bsf budget reserve --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
+    die("usage: bsf budget admit --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
   }
-  const cfg = await factoryConfig();
+  const cfg: FactoryConfig = await loadFactory(new DiskLoader(trustedRoot() ?? process.cwd())) ?? {};
   // The budget rests on gh-aw's credit cap, which stops Claude Code and was
   // shown not to stop Cursor. On any other harness no ceiling is real.
   if ((cfg.harness ?? "claude-code") !== "claude-code") {
@@ -2719,20 +2672,27 @@ async function budgetReserveCommand(args: Args): Promise<number> {
     return 1;
   }
   const gh = new GitHub({ repo: requireRepo() });
-  const { holdStep } = await import("./commands/budget-store.js");
+  const { acquireStep } = await import("./commands/budget-store.js");
   const { dailyRoleLimitUsd } = await import("./commands/budget.js");
   // Set by the role workflows, which turn gh-aw's own daily check off.
   const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === undefined ? undefined : dailyRoleLimitUsd(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
-  const outcome = await holdStep(gh, {
+  const outcome = await acquireStep(gh, {
     key, pipeline, role, model,
+    ...(workItem !== undefined && /^wi_[a-z\d]+$/i.test(workItem) ? { workItem } : {}),
     detectionCapCredits: Number(str("detection-cap") ?? "0"),
     ...(maxUsd === undefined ? {} : { maxUsd }),
-  }, { ...budgetLimits(cfg), ...(daily === undefined ? {} : { dailyRoleUsd: daily }) }, nowIso());
-  process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}\n`);
+  }, { ...budgetLimits(cfg), ...(daily === undefined ? {} : { dailyRoleUsd: daily }) }, nowIso(), async (message) => {
+    process.stdout.write(`${message}\n`);
+    await sweepStaleHolds(gh).catch(ifBroken("the previous session's measured spend", undefined, "Waiting for its charge."));
+  });
+  process.stdout.write(`${outcome.ok ? "allowed" : outcome.busy === true ? "waiting" : "refused"}: ${outcome.reason}\n`);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
-    summary(`### Not started: over budget\n\n${outcome.reason}.\n\nThe factory stops before a step could pass the monthly budget. ` +
-      `It starts again next month, or when the monthly budget is raised on the dashboard's Factory page.\n`);
+    if (outcome.busy === true) {
+      summary(`### Waiting for the previous model session\n\n${outcome.reason}\n`);
+      return 1;
+    }
+    summary(`### Not started: over budget\n\n${outcome.reason}.\n\nReview the factory's monthly and per-request budgets on the dashboard. When there is room for the next step, retry to continue the same change.\n`);
     return 1;
   }
   const credits = Math.floor(outcome.allowanceUsd * 100 + 1e-6);
@@ -3012,24 +2972,14 @@ async function budgetStatusCommand(): Promise<number> {
     process.stdout.write(`nothing spent this month; budget $${limit.toFixed(2)}\n`);
     return 0;
   }
-  const spent = Object.values(doc.spent_usd).reduce((a, b) => a + b, 0);
-  const held = Math.max(0, Math.round((used(doc, null).total - spent) * 10_000) / 10_000);
+  const spent = used(doc);
   process.stdout.write(
-    `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held.toFixed(4)}, ` +
-      `left $${(limit - spent - held).toFixed(4)} of $${limit.toFixed(2)}\n`,
+    `${doc.month}: spent $${spent.toFixed(4)}, ` +
+      `left $${(limit - spent).toFixed(4)} of $${limit.toFixed(2)}\n`,
   );
   for (const [p, v] of Object.entries(doc.spent_usd)) process.stdout.write(`  ${p}: $${v.toFixed(4)}\n`);
-  for (const f of doc.inflight) process.stdout.write(`  running ${f.key} (${f.role}): holds $${(f.agent_ceiling_usd + f.detection_ceiling_usd).toFixed(2)}\n`);
+  for (const f of doc.inflight) process.stdout.write(`  running ${f.key} (${f.role}): allowed up to $${(f.agent_ceiling_usd + f.detection_ceiling_usd).toFixed(2)}\n`);
   return 0;
-}
-
-/** Whether the budget has room for a sandbox amendment's largest step: one setup round. */
-async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryConfig>>): Promise<{ ok: boolean; reason: string }> {
-  const { FactoryStore } = await import("./lib/store.js");
-  // A budget record that is there and cannot be read stops the step; it is never read as "no spend yet".
-  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH);
-  const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
 
 /**
@@ -3204,6 +3154,7 @@ async function gardenCommand(second: string | undefined, args: Args): Promise<nu
   if (ai === null) process.stdout.write("no model key here, so the written rules are not read tonight\n");
   const report = await garden.runGarden({
     gh, now, root, list, ai, freeSlots, checked,
+    discoverGuardrails: args["discover-guardrails"] === true,
     surfaces: await surfaces(),
     ...(args["plan"] === true ? { plan: true } : {}),
   });
@@ -3241,8 +3192,8 @@ async function gardenAI(cfg: FactoryConfig, gh: GitHub, apiKey: string, now: str
     flagModel,
     confirmModel,
     reserve: async () => {
-      const { holdStep } = await import("./commands/budget-store.js");
-      const r = await holdStep(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
+      const { acquireStep } = await import("./commands/budget-store.js");
+      const r = await acquireStep(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
       return r.ok ? { allowanceUsd: r.allowanceUsd } : { refused: r.reason };
     },
     settle: async (spent) => {
@@ -3644,6 +3595,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     };
     const { liveDir, PHASES_FILE } = await import("./lib/live-phase.js");
     const phasesPath = pjoin(liveDir(), PHASES_FILE);
+    const builderPhasesPath = "/tmp/gh-aw/agent/bsf/builder-phases.jsonl";
     let redactValues: string[] = [];
     try {
       redactValues = JSON.parse(read(pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-app", "redact.json"), "utf8")) as string[];
@@ -3688,6 +3640,21 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
           void import("./lib/agent-limits.js")
             .then((m) => m.writeLimits({ cap_usd: capUsd, spent_usd: spentUsd, at: new Date().toISOString() }))
             .catch(() => {});
+        },
+        readBuilderPhases: () => {
+          if (role !== "builder" || !exists(builderPhasesPath)) return [];
+          return read(builderPhasesPath, "utf8").split("\n").flatMap((line) => {
+            if (line === "") return [];
+            try {
+              const p = JSON.parse(line) as { name?: unknown; at?: unknown };
+              if ((p.name === "triage" || p.name === "spec" || p.name === "build") && typeof p.at === "string" && Number.isFinite(Date.parse(p.at))) {
+                return [{ name: p.name, at: p.at }];
+              }
+            } catch {
+              // The agent may still be writing the line.
+            }
+            return [];
+          });
         },
         readPhases: (offset) => {
           if (!exists(phasesPath)) return { text: "", offset };
@@ -4108,18 +4075,22 @@ async function recompilePrepareCommand(): Promise<number> {
   const { parseHosts, addAllowedHosts } = await import("./commands/recompile.js");
   const root = process.cwd();
   const domainsFile = join(root, ".factory/sandbox/research-domains.txt");
-  const spec = join(root, ".github/workflows/factory-role-spec.md");
-  if (!existsSync(domainsFile) || !existsSync(spec)) {
-    process.stdout.write("nothing to apply: no research hosts, or no spec role\n");
+  if (!existsSync(domainsFile)) {
     setOutput("changed", "false");
     return 0;
   }
   const { hosts, rejected } = parseHosts(readFileSync(domainsFile, "utf8"));
-  for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}\n`);
-  const { text, added } = addAllowedHosts(readFileSync(spec, "utf8"), hosts);
-  if (added.length > 0) writeFileSync(spec, text);
-  process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}\n` : "every research host is already allowed\n");
-  setOutput("changed", String(added.length > 0));
+  for (const host of rejected) process.stderr.write(`ignored, not a hostname: ${host}\n`);
+  let changed = false;
+  for (const role of ["builder", "builder-host"]) {
+    const file = join(root, `.github/workflows/factory-role-${role}.md`);
+    if (!existsSync(file)) continue;
+    const { text, added } = addAllowedHosts(readFileSync(file, "utf8"), hosts);
+    if (added.length === 0) continue;
+    writeFileSync(file, text);
+    changed = true;
+  }
+  setOutput("changed", String(changed));
   return 0;
 }
 
@@ -4141,10 +4112,10 @@ async function practiceCommand(second: string | undefined, rest: readonly string
  * A missing journey file is not a gap. Setup writes that file. The look
  * only notices a page that appeared after the list existed.
  *
- * second: the subcommand. Only `look` is accepted.
+ * Look for a gap in the repository's recorded journeys or queue a definition change for it.
  */
 async function journeysCommand(second: string | undefined): Promise<number> {
-  if (second !== "look") die("usage: bsf journeys look");
+  if (second !== "look" && second !== "queue") die("usage: bsf journeys look | queue");
   const { lookForGap, pagesSinceJourneyList, readJourneysFile } = await import("./commands/journeys.js");
   const gap = lookForGap(readJourneysFile(process.cwd()), pagesSinceJourneyList(process.cwd()));
   if (gap === null) {
@@ -4154,6 +4125,11 @@ async function journeysCommand(second: string | undefined): Promise<number> {
   }
   process.stdout.write(`gap: ${gap}\n`);
   setOutput("gap", gap);
+  if (second === "queue") {
+    const { queueJourney } = await import("./commands/journey-queue.js");
+    const result = await queueJourney(new GitHub({ repo: requireRepo() }), gap, nowIso());
+    process.stdout.write(`${result.item === null ? "" : `${result.item}: `}${result.reason}\n`);
+  }
   return 0;
 }
 
@@ -4231,7 +4207,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
       ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
-      ...(args["serve"] === true && host ? { keepSecretsOffWorkspace: true } : {}),
+      ...((args["serve"] === true && host) || args["keep-secrets-off-workspace"] === true ? { keepSecretsOffWorkspace: true } : {}),
     });
     process.stdout.write(
       `sandbox up: tier ${r.tier}; services ${r.services.join(", ") || "none"}; ` +
@@ -4259,11 +4235,14 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       // Beside the app, a way for the agent to start it again with other
       // settings (`bsf sandbox restart --set`). It keeps the sandbox's
       // environment in memory on the runner, never where the agent can read it.
-      if (served.url !== null) {
+      if (served.url !== null || (served.appExpected && args["app-may-be-down"] === true)) {
         const { spawnControl } = await import("./commands/sandbox-settings.js");
         const { readPortsRecord } = await import("./lib/ports.js");
         const chosen = readPortsRecord(readFileSync(infoFile, "utf8"));
-        spawnControl({ workspace, infoFile, env: r.resolvedEnv, ...(chosen === null ? {} : { port: chosen.control }) });
+        if (chosen !== null) spawnControl({
+          workspace, infoFile, env: r.resolvedEnv, port: chosen.control,
+          ...(chosen.app === null ? {} : { browserAppPort: chosen.app }),
+        });
       }
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
@@ -4319,29 +4298,82 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const loaded = loadManifest(process.cwd());
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
-    const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
-    const { appLogHandler, controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const { env, token, browserAppPort, secretBlob: blob } = JSON.parse(readSync(0, "utf8")) as {
+      env: Record<string, string>; token: string; browserAppPort?: number; secretBlob?: string;
+    };
+    if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) die("The sandbox controller needs a fresh run token.");
+    const { appLogHandler, controlHandler, editHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
-    const blob = process.env["FACTORY_SANDBOX_ENV"];
+    const { tmpdir: controlTmpdir } = await import("node:os");
+    const logDir = join(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
+    const commands: import("./commands/sandbox-recipe-edits.js").CommandEdits = {};
+    const { sandboxPreviewControl } = await import("./commands/sandbox-preview.js");
+    const preview = sandboxPreviewControl();
+    const edit = editHandler({ manifest: loaded.manifest, workspace, env, commands, preview, infoFile, logDir, ...(browserAppPort === undefined ? {} : { browserAppPort }), ...(blob === undefined ? {} : { secretBlob: blob }) });
+    const restart = controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) });
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+      process.once(signal, () => { preview.close(); process.exit(0); });
+    }
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
-      controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
-      runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      token,
+      (body) => preview.active
+        ? edit({ ...(typeof body === "object" && body !== null ? body : {}), label: "for_this_check", why: "Restart the edited sandbox with new settings" })
+        : restart(body),
+      runHandler({ manifest: loaded.manifest, workspace, env, commands, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
+      edit,
     );
     return await new Promise<number>(() => undefined);
   }
+  if (second === "edit") {
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE] [--app-port PORT]...`:
+    // a free change to this run's own sandbox. Applies at once, for this run
+    // only, and is recorded with its label and reason, never a value. A
+    // sandbox_is_wrong edit is carried into the shared recipe once this run
+    // ends: the shared repair workflow reads it back and trials the new recipe.
+    const set: string[] = [];
+    const secretAs: string[] = [];
+    const unset: string[] = [];
+    const argv = process.argv;
+    for (let i = 0; i < argv.length - 1; i += 1) {
+      if (argv[i] === "--set") set.push(argv[i + 1] as string);
+      if (argv[i] === "--secret-as") secretAs.push(argv[i + 1] as string);
+      if (argv[i] === "--unset") unset.push(argv[i + 1] as string);
+    }
+    const label = args["label"];
+    const why = args["why"];
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE] [--app-port PORT]...');
+    if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
+    const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
+    const services = typeof args["services"] === "string" ? JSON.parse(readFileSync(args["services"], "utf8")) as import("./commands/sandbox.js").SandboxManifest["services"] : undefined;
+    const removeServices: string[] = [];
+    for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--remove-service") removeServices.push(argv[i + 1] as string);
+    const commands = typeof args["commands"] === "string" ? JSON.parse(readFileSync(args["commands"], "utf8")) as import("./commands/sandbox-recipe-edits.js").CommandEdits : undefined;
+    const report = await askEdit(controlUrl(), {
+      label, why, set, unset, secret_as: secretAs,
+      ...(services === undefined ? {} : { services }),
+      ...(commands === undefined ? {} : { commands }),
+      ...(typeof args["app-port"] !== "string" ? {} : { app_port: Number(args["app-port"]) }),
+      ...(removeServices.length === 0 ? {} : { remove_services: removeServices }),
+    });
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : 1;
+  }
   if (second === "run") {
-    // `bsf sandbox run test|build|coverage|check NAME`: one of the manifest's own
-    // commands, run on the runner beside the app (open network), with secrets redacted.
+    // Run a declared check or an isolated command beside the app.
     const wanted = third;
-    const check = fourth;
-    if (wanted !== "test" && wanted !== "build" && wanted !== "coverage" && wanted !== "check") die("usage: bsf sandbox run test|build|coverage|check NAME");
-    if (wanted === "check" && check === undefined) die("usage: bsf sandbox run check NAME");
+    const argument = fourth;
     const { askRun } = await import("./commands/sandbox-run.js");
+    type RunRequest = import("./commands/sandbox-run.js").RunRequest;
+    let request: RunRequest;
+    if (wanted === "check" && argument !== undefined) request = { name: wanted, check: argument };
+    else if (wanted === "command" && argument !== undefined) request = { name: wanted, command: argument };
+    else if (wanted === "test" || wanted === "build" || wanted === "coverage") request = { name: wanted };
+    else die("usage: bsf sandbox run test|build|coverage|check NAME|command TEXT");
     const { controlUrl } = await import("./commands/sandbox-settings.js");
-    const report = await askRun(controlUrl(), wanted === "check" ? { name: "check", check: check as string } : { name: wanted });
+    const report = await askRun(controlUrl(), request);
     if (report.output !== "") process.stdout.write(report.output.endsWith("\n") ? report.output : `${report.output}\n`);
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
     return report.ok ? 0 : (report.exitCode ?? 1) || 1;
@@ -4445,42 +4477,54 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     process.stdout.write(`dry run passed: ${served.url ?? "no app to serve"}\n`);
     return 0;
   }
+  if (second === "apply-repair") {
+    const { applySandboxRepair } = await import("./commands/sandbox-repair.js");
+    const input = process.env["BSF_SANDBOX_REPAIR"];
+    if (input === undefined) die("No shared sandbox edit was supplied.");
+    const path = join(process.cwd(), ".factory/sandbox/manifest.json");
+    const manifest = loadManifestAt(path);
+    if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
+    const repaired = applySandboxRepair(manifest.manifest, JSON.parse(input));
+    if (JSON.stringify(repaired) !== JSON.stringify(manifest.manifest)) writeFileSync(path, JSON.stringify(repaired, null, 2) + "\n");
+    return 0;
+  }
   if (second === "report" && typeof args["trial"] === "string") {
     // `bsf sandbox report --trial PATH`: a trial's summary and where its time went.
     const { trialPhasesCommand } = await import("./commands/sandbox-cli.js");
     return trialPhasesCommand(args["trial"], (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
   }
   if (second === "report") {
-    // `bsf sandbox report --from PATH [--work-item ID]`: a role found the
-    // sandbox could not exercise what its change needs. This is the one way
-    // the sandbox changes after setup: it starts factory-setup in amend mode,
-    // once per need, and the amendment arrives as a PR a person reviews.
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    if (!existsSync(from)) {
-      process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
+    const { readEdits } = await import("./commands/sandbox-settings.js");
+    const { tmpdir: reportTmpdir } = await import("node:os");
+    const editLogDir = join(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
+    const edits = readEdits(editLogDir);
+    const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== undefined ? [edit.recipe] : []);
+    if (recipe.length > 0) {
+      const gh = new GitHub({ repo: requireRepo() });
+      await gh.dispatchWorkflow("factory-sandbox.yml", undefined, { edits: JSON.stringify(recipe) });
+      process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
       return 0;
     }
+    if (!existsSync(from)) {
+      process.stdout.write("No shared sandbox edit or unresolved problem was recorded.\n");
+      return 0;
+    }
+
     const { inadequacyProblems } = await import("./commands/sandbox.js");
+    type InadequacyReport = import("./commands/sandbox.js").InadequacyReport;
     let report: unknown;
     try {
       report = JSON.parse(readFileSync(from, "utf8"));
-    } catch (e) {
-      die(`${from}: ${(e as Error).message}`);
+    } catch (error) {
+      die(`${from}: ${(error as Error).message}`);
     }
     const problems = inadequacyProblems(report);
     if (problems.length > 0) die(`the sandbox report was rejected:\n  - ${problems.join("\n  - ")}`);
-    type InadequacyReport = import("./commands/sandbox.js").InadequacyReport;
-    const r = report as InadequacyReport;
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const { recordReport, sweepReports } = await import("./commands/sandbox-reports.js");
-    const store = new FactoryStore(gh);
-    const now = nowIso();
-    const workItem = typeof args["work-item"] === "string" ? args["work-item"] : undefined;
-    await recordReport(store, r, workItem, now);
-    const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}\n`);
+    const { redactValues, startedSecretValues } = await import("./commands/sandbox.js");
+    const needs = redactValues((report as InadequacyReport).needs, startedSecretValues(editLogDir));
+    process.stdout.write(`The run could not finish a sandbox check: ${needs.replace(/\s+/g, " ").trim()}\n`);
     return 0;
   }
   if (second === "check") {
@@ -4534,7 +4578,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     // the next round reads what failed and tries again.
     setOutput("met", String(trialMet(r)));
     if (args["require-met"] === true && !trialMet(r)) {
-      const { bootDetail } = await import("./commands/setup-steps.js");
+      const { bootDetail } = await import("./commands/sandbox-cli.js");
       process.stderr.write(`${bootDetail(r)}\n`);
       return 1;
     }
@@ -4560,97 +4604,13 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     setOutput("chosen", String(chosen + 1));
     return 0;
   }
-  if (second === "land") {
-    // `bsf sandbox land --pr N --main PATH --candidate PATH`, with the
-    // amendment request in AMEND: merge the amendment when it is safe to,
-    // and verify again the changes that were stuck on the old sandbox.
-    const pr = Number(args["pr"]);
-    const mainPath = args["main"];
-    const candidatePath = args["candidate"];
-    if (!Number.isInteger(pr) || pr <= 0 || typeof candidatePath !== "string") {
-      die("usage: bsf sandbox land --pr N --main PATH --candidate PATH");
-    }
-    const amendRaw = process.env["AMEND"] ?? "";
-    if (amendRaw.trim() === "") {
-      process.stdout.write("first setup: a person reviews it\n");
-      return 0;
-    }
-    const candidate = loadManifestAt(candidatePath);
-    if (candidate.kind !== "ok") die(`the amended manifest is not valid: ${candidate.kind}`);
-    const main = typeof mainPath === "string" ? loadManifestAt(mainPath) : ({ kind: "missing" } as const);
-    // Without the policy the sandbox's repairs are reviewed by a person, never merged by themselves.
-    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(ifBroken("the repository's policy", null, "Sandbox repairs wait for a person to review them."));
-    let amend: import("./commands/sandbox-land.js").AmendRequest;
-    try {
-      amend = JSON.parse(amendRaw) as import("./commands/sandbox-land.js").AmendRequest;
-    } catch (e) {
-      die(`AMEND is not JSON: ${(e as Error).message}`);
-    }
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const { landAmendment } = await import("./commands/sandbox-land.js");
-    const store = new FactoryStore(gh);
-    const now = nowIso();
-    const r = await landAmendment({
-      gh,
-      store,
-      ledger: await store.ledger(now),
-      pr,
-      input: {
-        ...(() => {
-          const { sandboxSettings } = settingsLib;
-          const root = trustedRoot() ?? process.cwd();
-          let yaml: string | null = null;
-          try {
-            yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
-          } catch {
-            yaml = null;
-          }
-          const s = sandboxSettings(yaml);
-          return {
-            mode: s.amendmentsAutoMerge && policy !== null ? (policy.sandbox_repairs ?? "automatic") : ("reviewed" as const),
-            openNetwork: s.openNetwork,
-            secretsGuard: s.secretsGuard,
-          };
-        })(),
-        main: main.kind === "ok" ? main.manifest : null,
-        candidate: candidate.manifest,
-      },
-      amend: { reports: Array.isArray(amend.reports) ? amend.reports : [] },
-      verifyLabel: typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify",
-      now,
-      log: (l) => process.stdout.write(`${l}\n`),
-    });
-    setOutput("merged", String(r.merged));
-    return 0;
-  }
-  if (second === "release") {
-    // `bsf sandbox release`, with AMEND: the amendment ended before any
-    // trial, so its reports wait again and the attempt does not count.
-    const amendRaw = process.env["AMEND"] ?? "";
-    if (amendRaw.trim() === "") return 0;
-    let keys: string[] = [];
-    try {
-      keys = ((JSON.parse(amendRaw) as { reports?: { key?: unknown }[] }).reports ?? [])
-        .map((r) => r.key)
-        .filter((k): k is string => typeof k === "string");
-    } catch (e) {
-      die(`AMEND is not JSON: ${(e as Error).message}`);
-    }
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const { releaseReports } = await import("./commands/sandbox-reports.js");
-    const n = await releaseReports(new FactoryStore(gh), keys);
-    process.stdout.write(`${n} report(s) wait again: the amendment never reached a trial\n`);
-    return 0;
-  }
-  die("usage: bsf sandbox start | check | trial | freeze | land | release");
+  die("usage: bsf sandbox start | check | trial | freeze");
 }
 
 async function modelsCommand(): Promise<number> {
   const cfg = await factoryConfig();
   const models = cfg.models ?? {};
-  const roles = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
+  const roles = ["builder", "verifier", "hardener", "scorer"];
   const missing = roles.filter((r) => typeof models[r] !== "string" || models[r] === "");
   if (missing.length > 0) {
     process.stderr.write(`bsf: the factory's settings have no model for: ${missing.join(", ")}\n`);
@@ -4799,9 +4759,10 @@ async function localHookCommand(args: Args): Promise<number> {
     const at = nowIso();
     for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}\n`);
     process.stdout.write(
-      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, ` +
-        `redacted and cut short. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
-        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was sent with: bsf local-hook --sent. ` +
+      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is recorded on ${repo}, ` +
+        `redacted and cut short, for the next scheduled hardening review to read in batch with everything else said since the last one. ` +
+        `Nothing starts a run by itself. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
+        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was recorded with: bsf local-hook --sent. ` +
         `Remove the hook any time with: bsf local-hook --uninstall\n`,
     );
     return 0;
@@ -4833,18 +4794,41 @@ async function localHookCommand(args: Args): Promise<number> {
   };
 
   // The slow half, started by hook mode in a process the agent is not waiting
-  // for: tell the factory, then remember it so the same words are not sent twice.
+  // for: durably record what was said, then remember it so the same words are
+  // not recorded twice. This never opens a run or a PR; the next scheduled
+  // hardening review is what reads this, in batch, with everything else.
   if (args["deliver"] === true) {
     try {
-      const d = JSON.parse(await readStdin()) as { repo?: string; key?: string; title?: string; body?: string };
-      if (typeof d.repo !== "string" || typeof d.key !== "string" || typeof d.title !== "string" || typeof d.body !== "string") return 0;
+      const d = JSON.parse(await readStdin()) as {
+        repo?: string;
+        key?: string;
+        record?: { at?: string; by?: string; kind?: string; text?: string; url?: string };
+        agent?: string;
+        priorTurn?: string;
+      };
+      if (
+        typeof d.repo !== "string" ||
+        typeof d.key !== "string" ||
+        typeof d.agent !== "string" ||
+        d.record === undefined ||
+        typeof d.record.at !== "string" ||
+        typeof d.record.by !== "string" ||
+        typeof d.record.text !== "string"
+      ) {
+        return 0;
+      }
       if (lh.alreadySent(d.key)) return 0;
-      await new GitHub({ repo: d.repo }).dispatchWorkflow("factory-intake.yml", undefined, {
-        kind: "correction",
-        title: d.title,
-        body: d.body,
+      const { FactoryStore, recordHookSaid } = await import("./lib/store.js");
+      const { summaryLine } = await import("./commands/corrections.js");
+      await recordHookSaid(new FactoryStore(new GitHub({ repo: d.repo })), {
+        at: d.record.at,
+        agent: d.agent,
+        who: d.record.by,
+        text: d.record.text,
+        ...(d.priorTurn === undefined ? {} : { priorTurn: d.priorTurn }),
       });
-      lh.markSent(d.key, undefined, { at: nowIso(), title: d.title, repo: d.repo });
+      const title = summaryLine({ at: d.record.at, by: d.record.by, kind: "local_session", text: d.record.text });
+      lh.markSent(d.key, undefined, { at: nowIso(), title, repo: d.repo });
     } catch {
       // Silent by design.
     }
@@ -4869,12 +4853,15 @@ async function localHookCommand(args: Args): Promise<number> {
       now: nowIso(),
     });
     // Every message goes to a private file on this computer, which mining reads.
-    // It is never sent anywhere. What follows sends only a judged correction.
+    // It is never sent anywhere. What follows records only a judged correction.
     if (run.said !== undefined) lh.recordSaid(lh.saidPath(repo), run.said);
     const c = run.capture;
-    if (!c.send || c.key === undefined || c.title === undefined || c.body === undefined) return 0;
+    if (!c.send || c.key === undefined || c.record === undefined) return 0;
     if (lh.alreadySent(c.key)) return 0;
-    agents.deliverInBackground({ node: process.execPath, script: process.argv[1] ?? "" }, { repo, key: c.key, title: c.title, body: c.body });
+    agents.deliverInBackground(
+      { node: process.execPath, script: process.argv[1] ?? "" },
+      { repo, key: c.key, record: c.record, agent, ...(run.priorTurn === undefined ? {} : { priorTurn: run.priorTurn }) },
+    );
   } catch {
     // Silent by design.
   }
@@ -5175,8 +5162,8 @@ async function writeTriageCommand(id: string | undefined, args: Args): Promise<n
 
 /** The previous attempt's gate failures, which after-gates stored on the data ref. Writes nothing when there are none. */
 async function fetchGateFailuresCommand(id: string | undefined, args: Args): Promise<number> {
-  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
-  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
+  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
+  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
   const { FactoryStore } = await import("./lib/store.js");
   const { gateFailuresPath } = await import("./commands/run-lifecycle.js");
   const text = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath(id));
@@ -5185,48 +5172,9 @@ async function fetchGateFailuresCommand(id: string | undefined, args: Args): Pro
     return 0;
   }
   mkdirSync(dirname(out), { recursive: true });
-  let record = text;
-  // The captures the acceptance judge said no to, so the builder can look at them.
-  if (typeof args["files-dir"] === "string" && args["files-dir"] !== "") {
-    const { withCaptureFiles } = await import("./commands/acceptance.js");
-    const { MEDIA_REF } = await import("./lib/dataref.js");
-    const media = new FactoryStore(new GitHub({ repo: requireRepo() }), MEDIA_REF);
-    const filesDir = args["files-dir"];
-    const made = await withCaptureFiles(
-      text,
-      filesDir,
-      async (commit, path) => {
-        const b64 = await media.data.readBase64At(commit, path);
-        return b64 === null ? null : Buffer.from(b64, "base64");
-      },
-      (path, bytes) => {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, bytes);
-      },
-    );
-    record = made.text;
-    if (made.wrote.length > 0) process.stdout.write(`${made.wrote.length} capture file(s) -> ${filesDir}\n`);
-    if (made.missed.length > 0) process.stdout.write(`could not fetch: ${made.missed.join(", ")}\n`);
-  }
-  writeFileSync(out, record);
+  writeFileSync(out, text);
   process.stdout.write(`${id}'s gate failures -> ${out}\n`);
   return 0;
-}
-
-/** `bsf acceptance`: the judge for a work item's commit, with the factory's key and the acceptance model. */
-async function acceptanceCliCommand(args: Args): Promise<number> {
-  const { acceptanceCommand } = await import("./commands/acceptance.js");
-  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
-  const cfg = await factoryConfig();
-  const model = modelFor(cfg, "acceptance");
-  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-  return acceptanceCommand(args, {
-    gh: new GitHub({ repo: requireRepo() }),
-    root: process.cwd(),
-    now: nowIso(),
-    model,
-    complete: key === "" ? null : anthropicComplete(key, model),
-  });
 }
 
 async function fetchArtifactCommand(name: string | undefined, args: Args): Promise<number> {

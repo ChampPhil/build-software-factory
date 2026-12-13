@@ -270,7 +270,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: bsf garden --checked "$RUNNER_TEMP/garden-checked.json"
+        run: bsf garden --discover-guardrails --checked "$RUNNER_TEMP/garden-checked.json"
     outputs:
       audit_work_item: ${{ steps.garden.outputs.audit_work_item }}
       audit_commit: ${{ steps.garden.outputs.audit_commit }}
@@ -304,19 +304,6 @@ jobs:
       commit: ${{ needs.audit.outputs.audit_commit }}
     secrets: inherit
 
-  # Charge runtime-audit's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  runtime-audit-budget:
-    needs: runtime-audit
-    if: always() && needs.runtime-audit.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   # The verifier compiled with host access, for a sandbox that needs the runner.
   runtime-audit-host:
     needs: [plan, audit]
@@ -344,23 +331,10 @@ jobs:
       commit: ${{ needs.audit.outputs.audit_commit }}
     secrets: inherit
 
-  # Charge runtime-audit-host's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  runtime-audit-host-budget:
-    needs: runtime-audit-host
-    if: always() && needs.runtime-audit-host.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit-host
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   # Reads the verifier's answers: a broken check becomes cleanup work, and a
   # part whose checks all hold is recorded as audited at the commit.
   result:
-    needs: [audit, runtime-audit, runtime-audit-host, runtime-audit-budget, runtime-audit-host-budget]
+    needs: [audit, runtime-audit, runtime-audit-host]
     if: >-
       !cancelled() && needs.audit.result == 'success' && needs.audit.outputs.audit_work_item != ''
     runs-on: ubuntu-latest

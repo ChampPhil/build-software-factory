@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandFor, runManifestCommand } from "../src/commands/sandbox-run.js";
@@ -19,14 +19,15 @@ const manifest = (over: Partial<SandboxManifest["commands"]> = {}): SandboxManif
   }) as unknown as SandboxManifest;
 
 describe("running the manifest's commands on the runner", () => {
-  it("looks up only what the manifest names", () => {
+  it("looks up declared commands and isolates free commands", () => {
     const m = manifest();
     expect(commandFor(m, { name: "test" })).toMatchObject({ label: "test" });
     expect(commandFor(m, { name: "check", check: "lint" })).toMatchObject({ command: "echo linted" });
     expect(commandFor(m, { name: "coverage" })).toHaveProperty("problem");
     expect(commandFor(m, { name: "check", check: "nope" })).toHaveProperty("problem");
-    // A command text sent by the agent is not a request at all.
-    expect(commandFor(m, { name: "rm -rf /", command: "rm -rf /" })).toHaveProperty("problem");
+    expect(commandFor(m, { name: "unknown", command: "echo never" })).toHaveProperty("problem");
+    expect(commandFor(m, { name: "command", command: "" })).toHaveProperty("problem");
+    expect(commandFor(m, { name: "command", command: "echo ready" })).toMatchObject({ command: "echo ready", isolated: true });
     expect(commandFor(m, "test")).toHaveProperty("problem");
   });
 
@@ -106,3 +107,33 @@ describe("running the manifest's commands on the runner", () => {
     expect((await first).status).toBe(200);
   });
 });
+
+it.runIf(process.env["BSF_SANDBOX_CORPUS"] === "1")("isolates a free command on the real Docker runner", async () => {
+  const workspace = mkdtempSync(join(tmpdir(), "bsf-isolation-"));
+  mkdirSync(join(workspace, ".git"));
+  mkdirSync(join(workspace, ".factory", "sandbox"), { recursive: true });
+  writeFileSync(join(workspace, ".git", "private"), "Synthetic Git metadata");
+  writeFileSync(join(workspace, ".factory", "sandbox", ".runtime.env"), "Synthetic local setup credentials");
+  writeFileSync(join(workspace, "code.txt"), "Application code");
+  const report = await runManifestCommand({
+    manifest: manifest(), workspace,
+    env: { API_TOKEN: "synthetic-secret-value", PUBLIC_FLAG: "ready" },
+    request: {
+      name: "command",
+      command: [
+        'test "$PUBLIC_FLAG" = ready',
+        'test -z "${API_TOKEN-}"',
+        "test ! -e /var/run/docker.sock",
+        'test "$(wc -l < /proc/net/route)" -eq 1',
+        "test ! -e .git/private",
+        "test ! -s .factory/sandbox/.runtime.env",
+        'test "$(cat code.txt)" = "Application code"',
+        "echo sandbox-ready",
+      ].join(" && "),
+    },
+    timeoutMs: 120_000,
+  });
+  expect(report.output).toContain("sandbox-ready");
+  expect(report.exitCode).toBe(0);
+  expect(report.output).not.toContain("synthetic-secret-value");
+}, 130_000);

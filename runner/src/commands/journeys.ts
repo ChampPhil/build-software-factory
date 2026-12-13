@@ -4,7 +4,7 @@
  *
  * Purpose
  * -------
- * Computer 0 writes this list before anyone builds the private copy of the
+ * The setup session writes this list as it builds the private copy of the
  * app. Later, a cheap look compares the product to the list. A path a person
  * can now take that the list cannot reach is one gap. The sandbox changes
  * only for that one gap, as a pull request. A new field on a screen the list
@@ -30,7 +30,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-
 /** Where Computer 0 writes the list, and where every later look reads it. */
 export const JOURNEYS_PATH = ".factory/definition/context/journeys.md";
 

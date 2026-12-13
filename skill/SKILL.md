@@ -403,7 +403,7 @@ It refuses a `.factory/` with uncommitted changes or a branch origin does not
 have, runs `bsf sandbox check --file .factory/sandbox/manifest.json` and
 `bsf sandbox secrets --file .factory/sandbox/manifest.json` (under a second; run
 them yourself while editing),
-dispatches `factory-setup-boot.yml` with your branch as both the workflow ref
+dispatches `factory-setup-check.yml` with your branch as both the workflow ref
 and the `ref` input, finds the run, waits for it, and downloads everything it
 uploaded into `.factory/setup/boots/<run-id>/` (git-excluded). It then
 records the boot from those files and prints: where the time went, each
@@ -415,24 +415,24 @@ not dispatch, watch, download or record boots by hand.
 Stage 1 (`boot`) runs the fast, deterministic, zero-LLM `bsf sandbox trial`
 (services, install, build, seed, app health, sign-in, probes, tests). It
 keeps going past a failure where it can, so one boot names every problem.
-Only once Stage 1 passes at `renders` does Stage 2 (`walkthrough`) run a
-Claude + Playwright agent on the exact `serveOnHost` + `session.json`
-verifier path to click through every finish-line journey in Chromium; it is
-judged from the app's own request log and the firewall's log, not from the
-agent's wording. **Stage 2 also owes every runtime check.** For each part of
-the product, the agent does each runtime check in `guardrails.yaml` and answers
-`holds`, `broken` or `not_checked` in its report, and the gate judges those
-answers like the journeys: a missing answer, a broken check, and a check not
-done for a reason the recipe does not declare under `capabilities.not_exercised`
-all fail the walkthrough. `bsf setup boot` prints each one that is not
-`holds`. You fix what is broken and boot again. The first boots (before the
-guardrails exist) prove the journeys; the boot in compliance proves the runtime
-checks too (`references/phase-4-clean.md`). While fixing an early stage, `bsf setup boot --until
-sign_in` (or any stage) stops there and skips Stage 2. `--stage auto`, the
-default, reruns only the walkthrough when Stage 1 last passed and only the
-walkthrough workflow changed since.
+The same setup session writes .factory/sandbox/verify.sh. It drives the
+finish-line journeys and runtime checks through the app's real interfaces.
+Use the repository's existing test tools. For a web app, use its browser
+tests or Playwright and record the observed result of each journey.
 
-The private copy is not finished until `factory-setup-boot.yml` has passed
+The script reads the app URL and the signed-in test state from BSF_SETUP_APP.
+It fills in the report skeleton and saves proof under BSF_SETUP_PROOF. It may
+load the signed-in browser state, but must never copy the state file to the
+proof directory. Record browser errors and failed requests in the report.
+
+After the sandbox boots, the workflow runs the script without a model. The
+runner compares the report with the expected journeys, active runtime rules,
+and recorded app responses. Fix the failing check or the app in this same
+setup session, push, and boot again. To debug an early failure, use
+bsf setup boot --until sign_in. When only verify.sh changed after a passing
+boot, the command repeats the journey checks.
+
+The private copy is not finished until `factory-setup-check.yml` has passed
 both Stage 1 (`boot`) and — for any web app — Stage 2 (`walkthrough`) on
 the GitHub computer, every journey still on the finish line has been
 clicked in Chromium with screenshots, **every runtime check holds on every
@@ -495,7 +495,7 @@ setup is waiting on. Do not guess from a job name.
 | Post-setup amendment step | Workflow |
 | --- | --- |
 | The recipe (unattended post-setup amendment only) | `factory-setup-recipe.yml` |
-| The boot | `factory-setup-boot.yml` |
+| The boot | `factory-setup-check.yml` |
 | The pull request | `factory-setup-pr.yml` |
 
 Do not cancel a second factory-setup run that still has to commit the
@@ -525,10 +525,10 @@ exits 0 — do not end your turn while waiting.
   their own, you merge when the checks are green, and you still watch until
   the merge has happened so you can continue.
 - The boot / long run: watch directly with `gh run watch <run-id> --exit-status`
-  or run `node scripts/progress.mjs --workflow factory-setup-boot.yml` once
+  or run `node scripts/progress.mjs --workflow factory-setup-check.yml` once
   that run is the live one. Relay each line as one plain sentence, including
   when the sentence is the same as the last one. It prints a line a minute for
-  as long as the run is going and exits cleanly when `factory-setup-boot.yml`
+  as long as the run is going and exits cleanly when `factory-setup-check.yml`
   completes. If the run it was following has failed, repair that failure in
   the same turn and boot again with `bsf setup boot`, which records each boot.
 
@@ -771,18 +771,18 @@ not a rule until a label says so. `bsf assess fundamentals` refuses a
 
 `references/phase-2-sandbox.md`, "Research first"
 
-Before anything is written for the private copy, start a separate research
-agent in the person's checkout. It is a subagent of yours, it only reads, and it
-may run the product's own start and test commands. It reads the names of
-settings, never their values. It follows `templates/bsf/factory-setup-researcher.md`
-(the installer puts that file in `.github/bsf/`) and writes
-`.factory/sandbox/research.md` in seven fixed sections. Wait for the file. Do not
-write the journeys or the sandbox record from your own reading alone: write them
-from `research.md`, and answer each of its findings in the record's
-`from_research` list. `bsf setup research-check` fails until the file is
-complete and every finding is answered, and `bsf setup boot` runs it first. Tell
-the person, in plain words, that you are finding out how their product already
-runs before you build a private copy of it.
+Before anything is written for the private copy, find out how the product
+already runs: how it starts, how it is tested, what it needs from outside,
+and where each main journey really lives. Read the code, the scripts, the
+container files and the tests yourself, right here — never with a separate
+research subagent you then have to wait on and read back. A subagent can
+only hand you its own words for what it found; checking those words against
+what the sandbox record says is matching a paraphrase, not a fact, and that
+is why setup used to loop on a real answer it could not recognize. Reading
+it yourself and acting on what you read cannot lose that in translation. It
+reads the names of settings, never their values. Tell the person, in plain
+words, that you are finding out how their product already runs before you
+build a private copy of it.
 
 ## 2 — Private copy of the app
 

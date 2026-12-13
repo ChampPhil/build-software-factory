@@ -57,7 +57,9 @@ describe("workflows never put an outsider's value in a script", () => {
   const files = [...workflowFiles(WORKFLOWS), ...workflowFiles(OWN_WORKFLOWS)];
 
   it("looks at the workflows (guards against the walk finding nothing)", () => {
-    expect(files.length).toBeGreaterThan(30);
+    expect(files).toContain(join(WORKFLOWS, "factory-run.yml"));
+    expect(files).toContain(join(WORKFLOWS, "factory-setup-check.yml"));
+    expect(workflowFiles(OWN_WORKFLOWS).length).toBeGreaterThan(0);
     const total = files.reduce((n, f) => n + scripts(f).length, 0);
     expect(total).toBeGreaterThan(50);
   });

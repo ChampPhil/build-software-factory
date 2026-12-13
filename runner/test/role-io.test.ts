@@ -21,6 +21,9 @@ function fakeStore(files: Record<string, unknown>): {
 
   const gh = {
     repo: "owner/repo",
+    defaultBranch: async () => "main",
+    fileAtRef: async () => null,
+    pull: async (number: number) => ({ number, head: { sha: "head" }, base: { sha: "base" } }),
     get: async (path: string) => {
       if (path.includes("/git/ref/")) return { object: { sha: "c1" } };
       if (path.includes("/git/commits/")) return { sha: "c1", tree: { sha: "t1" } };

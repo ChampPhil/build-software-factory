@@ -3,17 +3,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useBudget, useRecentStepRecords, useRunFiles, useWorkItems } from "@/lib/data";
-import { budgetRunsOutDay, cycleStats, failedAttempts, hardeningOutcomes, headlineSpend, paceSentence,minutesFromSteps, oneTimeSetupUsd, sharesFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentByShare } from "@/lib/spend";
-import { projectToMonthEnd, shareUse } from "@/lib/metrics";
+import { budgetRunsOutDay, cycleStats, failedAttempts, hardeningOutcomes, headlineSpend, paceSentence,minutesFromSteps, oneTimeSetupUsd, totalFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentTotalFromSteps } from "@/lib/spend";
+import { projectToMonthEnd, budgetUse } from "@/lib/metrics";
 import { readSettings } from "@/lib/settings";
 import { day, dur, outcomeName, pct, pipeName, plural, titleOf, usd } from "@/lib/view";
-import type { DailyPoint, Pipeline } from "@/lib/types";
+import type { DailyPoint } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, BreakerNote, Loading, Problem } from "@/components/ui";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
-
-const SHARE_NAME: Readonly<Record<string, string>> = { product_work: "Product work", gardening: "Gardening and hardening", review_and_benchmarks: "Reviews and practices" };
 
 /** What the factory spends, against what it may, and what it got for it. */
 /** How many merges it takes before "merged with no edits" is a rate worth quoting rather than one example. */
@@ -79,11 +77,10 @@ export default function Spend() {
   const budget = indexBudget > 0 ? indexBudget : monthly;
   const overBudget = projected !== null && projected.known && budget > 0 && projected.value > budget;
   const runsOutDay = overBudget && choice !== null ? budgetRunsOutDay(paceBasis, spent, budget, dayOfMonth, daysInMonth) : null;
-  const pipelineOfRun: Record<string, Pipeline> = {};
-  if (runs.state === "ready") for (const r of runs.data) pipelineOfRun[r.id] = r.pipeline;
-  const budgetShares = budgetFile.state === "ready" ? sharesFromBudget(budgetDoc?.spent_usd) : undefined;
-  const stepShares = stepsReady ? spentByShare(steps.data, pipelineOfRun, month) : undefined;
-  const shares = read === null ? [] : shareUse({ ...data, metrics: { ...data.metrics, budget_usd: monthly } }, { product_work: num("share_product_work"), gardening: num("share_gardening"), review_and_benchmarks: num("share_review") }, budgetShares ?? stepShares);
+  const budgetTotal = budgetFile.state === "ready" ? totalFromBudget(budgetDoc?.spent_usd) : undefined;
+  const stepTotal = stepsReady ? spentTotalFromSteps(steps.data, month) : undefined;
+  const hardStopPct = num("product_work_hard_stop_pct") || 110;
+  const use = read === null ? [] : budgetUse({ ...data, metrics: { ...data.metrics, budget_usd: monthly } }, monthly, hardStopPct, budgetTotal ?? stepTotal);
   const merged = m.merged ?? 0;
   const kindTotal = Object.values(m.by_pipeline ?? {}).reduce((n, v) => n + (v.spend_usd ?? 0), 0);
   const clean = m.automation_rate === undefined ? null : Math.round(merged * m.automation_rate);
@@ -226,26 +223,26 @@ export default function Spend() {
               </div>
             ))}
           </section>
-          {shares.length > 0 && (
+          {use.length > 0 && (
             <section>
-              <h2 className="part">Against each share</h2>
-                            {shares.map((s) => (
-                <div className="lane-r" key={s.share}>
-                  <span>{SHARE_NAME[s.share] ?? s.share}</span>
+              <h2 className="part">Against the monthly budget</h2>
+              {use.map((u) => (
+                <div className="lane-r" key={u.label}>
+                  <span>{u.label === "everything" ? "Everything" : `Product work and conflict fixes (${hardStopPct}% grace)`}</span>
                   <b>
-                    {usd(s.spentUsd)} <span className="muted">of {usd(s.allowanceUsd)}</span>
+                    {usd(u.spentUsd)} <span className="muted">of {usd(u.allowanceUsd)}</span>
                   </b>
-                  <span className={s.fraction >= 1 ? "bar over" : "bar"}>
-                    <i style={{ width: `${Math.min(1, s.fraction) * 100}%` }} />
+                  <span className={u.fraction >= 1 ? "bar over" : "bar"}>
+                    <i style={{ width: `${Math.min(1, u.fraction) * 100}%` }} />
                   </span>
-                  {s.paused && <small className="warn">Paused until next month: its share is used.</small>}
+                  {u.paused && <small className="warn">Paused until next month: this is used up.</small>}
                 </div>
               ))}
               {setupUsd > 0 && (
                 <div className="lane-r">
                   <span>One-time setup</span>
                   <b>{usd(setupUsd)}</b>
-                  <small>Building the private copy. Not part of the three shares, and it will not repeat.</small>
+                  <small>Building the private copy. Outside the monthly budget, and it will not repeat.</small>
                 </div>
               )}
             </section>

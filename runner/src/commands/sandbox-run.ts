@@ -1,29 +1,18 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { CommandEdits } from "./sandbox-recipe-edits.js";
+import { sandboxExec } from "./sandbox-exec.js";
+import { sandboxControlHeaders } from "../lib/sandbox-control.js";
 import { request } from "node:http";
-import { redactValues, shellBase, startedSecretValues, parseDotenv, type SandboxManifest } from "./sandbox.js";
+import { redactValues, shellBase, startedSecretValues, parseDotenv, stripHostSecrets, type SandboxManifest } from "./sandbox.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * `bsf sandbox run <test|build|coverage|check NAME>`: run one of the
- * manifest's own commands on the runner, beside the app.
- *
- * Why it runs there. The agent's container is firewalled, and a repo's tests
- * often need hosts the container cannot reach. The app already runs on the
- * runner with the network open, so these commands run there too, and the
- * container needs no list of hosts at all. The agent asks for a command by
- * name; the runner looks up the text in the sandbox manifest, which it read
- * when the sandbox started, so a change to the manifest made later by the
- * agent changes nothing. It never runs a command the agent sends.
- *
- * What the agent reads back is redacted: every secret value the sandbox holds
- * is replaced before the output leaves the runner. That hides the exact
- * values. It does not stop a test from sending a secret over the network,
- * which is the same exposure the app on the runner has.
+ * Run a declared recipe command or an isolated shell command. The latter
+ * gets public configuration in a disposable container with its own loopback.
+ * Credentials stay with the existing app and recipe commands.
  */
-
-/** What can be asked for: the manifest's test, build and coverage commands, and each static check by its name. */
-export type RunRequest = { readonly name: "test" | "build" | "coverage" } | { readonly name: "check"; readonly check: string };
+export type RunRequest = { readonly name: "test" | "build" | "coverage" } | { readonly name: "check"; readonly check: string } | { readonly name: "command"; readonly command: string };
 
 export interface RunReport {
   readonly ok: boolean;
@@ -41,12 +30,20 @@ const MAX_OUTPUT = 200_000;
 const MAX_RUN_MS = 30 * 60 * 1000;
 
 /** The command text for a request, from the manifest. Null with the plain reason when there is none. */
-export function commandFor(m: SandboxManifest, req: unknown): { readonly command: string; readonly label: string } | { readonly problem: string } {
+export function commandFor(m: SandboxManifest, req: unknown, commands: CommandEdits = {}): { readonly command: string; readonly label: string; readonly isolated?: true } | { readonly problem: string } {
   const name = typeof req === "object" && req !== null ? (req as { name?: unknown }).name : undefined;
   if (name === "test" || name === "build" || name === "coverage") {
-    const text = m.commands[name];
+    const edited = Object.hasOwn(commands, name);
+    const text = edited ? commands[name] : m.commands[name];
     if (text === null || text === undefined || text.trim() === "") return { problem: `this sandbox has no ${name} command` };
-    return { command: text, label: name };
+    return { command: text, label: name, ...(edited ? { isolated: true as const } : {}) };
+  }
+  if (name === "command") {
+    const command = (req as { command?: unknown }).command;
+    if (typeof command !== "string" || !command.trim() || command.length > 16_384 || command.includes("\0")) {
+      return { problem: "give a shell command of at most 16,384 characters" };
+    }
+    return { command, label: "sandbox", isolated: true };
   }
   if (name === "check") {
     const wanted = (req as { check?: unknown }).check;
@@ -57,7 +54,7 @@ export function commandFor(m: SandboxManifest, req: unknown): { readonly command
     }
     return { command: found.command, label: `check ${found.name}` };
   }
-  return { problem: "ask for one of: test, build, coverage, or check NAME" };
+  return { problem: "ask for one of: test, build, coverage, check NAME, or command TEXT" };
 }
 
 /**
@@ -68,6 +65,7 @@ export function commandFor(m: SandboxManifest, req: unknown): { readonly command
  */
 export async function runManifestCommand(opts: {
   readonly manifest: SandboxManifest;
+  readonly commands?: CommandEdits;
   readonly workspace: string;
   readonly env: Readonly<Record<string, string>>;
   readonly request: unknown;
@@ -75,7 +73,7 @@ export async function runManifestCommand(opts: {
   /** For a test: how long a command may run. */
   readonly timeoutMs?: number;
 }): Promise<RunReport> {
-  const found = commandFor(opts.manifest, opts.request);
+  const found = commandFor(opts.manifest, opts.request, opts.commands);
   if ("problem" in found) return { ok: false, exitCode: null, message: `nothing was run: ${found.problem}`, output: "" };
   const secrets = [
     ...Object.values(opts.secretBlob === undefined ? {} : parseDotenv(opts.secretBlob)),
@@ -85,6 +83,14 @@ export async function runManifestCommand(opts: {
       .filter((v): v is string => v !== undefined),
     ...startedSecretValues(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app")),
   ];
+  if (found.isolated && process.platform !== "linux") {
+    return { ok: false, exitCode: null, message: "nothing was run: isolated commands need a Linux runner", output: "" };
+  }
+  const base = shellBase();
+  const publicEnv = stripHostSecrets(opts.manifest, opts.env);
+  const contained = found.isolated ? sandboxExec(opts.workspace, found.command, Object.fromEntries(
+    Object.entries(publicEnv).filter(([, value]) => !secrets.includes(value)),
+  )) : null;
   return await new Promise<RunReport>((resolve) => {
     const chunks: string[] = [];
     let size = 0;
@@ -94,9 +100,15 @@ export async function runManifestCommand(opts: {
       // Keep the end: drop the oldest text once past the limit.
       while (size > MAX_OUTPUT * 2 && chunks.length > 1) size -= Buffer.byteLength(chunks.shift() as string);
     };
-    const child = spawn("bash", ["-c", found.command], { cwd: opts.workspace, env: { ...shellBase(), ...opts.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
+    const child = contained === null
+      ? spawn("bash", ["-c", found.command], { cwd: opts.workspace, env: { ...base, ...opts.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] })
+      : spawn("docker", contained.args, { env: base, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    if (contained !== null) {
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(contained.stdin);
+    }
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
     const finish = (exitCode: number | null, message: string) => {
       clearTimeout(timer);
       const text = redactValues(chunks.join(""), secrets);
@@ -108,6 +120,7 @@ export async function runManifestCommand(opts: {
       } catch {
         child.kill("SIGKILL");
       }
+      if (contained !== null) spawnSync("docker", ["rm", "-f", contained.name], { env: base, stdio: "ignore", timeout: 3000 });
       finish(null, `the ${found.label} command did not finish in ${Math.round((opts.timeoutMs ?? MAX_RUN_MS) / 60000)} minutes and was stopped`);
     }, opts.timeoutMs ?? MAX_RUN_MS);
     child.on("error", () => finish(null, `the ${found.label} command could not be started on the runner`));
@@ -120,7 +133,9 @@ export function askRun(url: string, req: RunRequest, timeoutMs = MAX_RUN_MS + 60
   return new Promise((resolve) => {
     const failed = (why: string) => resolve({ ok: false, exitCode: null, message: why, output: "" });
     const payload = JSON.stringify(req);
-    const r = request(`${url}/run`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const r = request(`${url}/run`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {

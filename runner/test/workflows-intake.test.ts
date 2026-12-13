@@ -62,14 +62,8 @@ describe("bot noise (fix 5)", () => {
 
 describe("factory-run routes on state", () => {
   const run = wf("factory-run.yml")["jobs"];
-  it("exposes skip_triage and needs_reproduce from plan", () => {
-    expect(run["plan"]["outputs"]["skip_triage"]).toBeDefined();
-    expect(run["plan"]["outputs"]["needs_reproduce"]).toBeDefined();
-  });
-  it("holds no conversation inside a run, and reproduces a bug before its spec", () => {
-    expect(Object.keys(run).filter((j) => /brainstorm/.test(j))).toEqual([]);
-    expect(JSON.stringify(run)).not.toMatch(/brainstorm/);
-    expect(String(run["reproduce"]["if"])).toContain("needs_reproduce == 'true'");
-    expect(String(run["spec"]["if"])).toContain("needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true'");
+  it("keeps the conversation and retired jobs out of the run graph", () => {
+    for (const job of ["triage", "reproduce", "spec", "brainstorm"]) expect(run[job]).toBeUndefined();
+    expect(String(run["build"]["if"])).toContain("needs.plan.outputs.proceed");
   });
 });

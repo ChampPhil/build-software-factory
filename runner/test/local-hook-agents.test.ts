@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { encodeCursorProject } from "../src/commands/mine-stores.js";
 import {
   AGENT_LABEL,
   HOOK_AGENTS,
@@ -193,6 +194,18 @@ describe("what the real agents sent, recorded on Windows", () => {
   });
 });
 
+it("reads the exact consenting Cursor session for context", () => {
+  const home = mkdtempSync(join(tmpdir(), "bsf-cursor-hook-"));
+  const repoPath = join(home, "checkout");
+  const folder = join(home, ".cursor", "projects", encodeCursorProject(repoPath), "agent-transcripts");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "active.jsonl"), JSON.stringify({ role: "assistant", message: { content: "I mocked the database client." } }));
+  writeFileSync(join(folder, "other.jsonl"), JSON.stringify({ role: "assistant", message: { content: "This is an unrelated conversation." } }));
+  const run = runHook({ agent: "cursor", stdin: JSON.stringify({ prompt: CORRECTION, workspace_roots: [repoPath], conversation_id: "active" }),
+    repoPath, consents: [{ agent: "cursor", repoPath, repo: "o/r", at: NOW }], who: "p", now: NOW, historyRoots: { home } });
+  expect(run.priorTurn).toBe("I mocked the database client.");
+});
+
 describe("what the engine does with a message", () => {
   const send = (agent: HookAgent, over: Record<string, unknown>, repoPath: string, consents: readonly Consent[]) =>
     runHook({
@@ -219,7 +232,7 @@ describe("what the engine does with a message", () => {
     for (const agent of HOOK_AGENTS) {
       const run = send(agent, payloads[agent], repo, [yes(agent, repo)]);
       expect(run.capture.send, agent).toBe(true);
-      expect(run.capture.title, agent).toContain("Correction:");
+      expect(run.capture.record?.text, agent).toContain("don't mock the database");
     }
   });
 
@@ -253,7 +266,28 @@ describe("what the engine does with a message", () => {
   it("redacts a secret in the correction before anything leaves", () => {
     const run = send("cursor", { prompt: `${CORRECTION}. key sk-ant-api03-abcdefghijklmnopqrstuvwxyz`, workspace_roots: ["/work/r"] }, "/work/r", [yes("cursor", "/work/r")]);
     expect(run.capture.send).toBe(true);
-    expect(run.capture.body).not.toContain("sk-ant");
+    expect(run.capture.record?.text).not.toContain("sk-ant");
+  });
+
+  it("reads the agent's own last turn from Claude Code's transcript, redacted, when there is one to read", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-prior-turn-"));
+    const file = join(dir, "t.jsonl");
+    writeFileSync(
+      file,
+      [
+        JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "I'll mock the database client. key sk-ant-api03-abcdefghijklmnopqrstuvwxyz" }] } }),
+      ].join("\n"),
+    );
+    const run = send("claude-code", { prompt: CORRECTION, cwd: "/work/r", transcript_path: file }, "/work/r", []);
+    expect(run.capture.send).toBe(true);
+    expect(run.priorTurn).toContain("I'll mock the database client");
+    expect(run.priorTurn).not.toContain("sk-ant");
+  });
+
+  it("has no prior turn for an agent that gives the hook no transcript to read", () => {
+    const run = send("cursor", { prompt: CORRECTION, workspace_roots: ["/work/r"] }, "/work/r", [yes("cursor", "/work/r")]);
+    expect(run.capture.send).toBe(true);
+    expect(run.priorTurn).toBeUndefined();
   });
 });
 

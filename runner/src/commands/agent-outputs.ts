@@ -4,26 +4,20 @@ import { dirname, join } from "node:path";
 import { contradictions, isGuardrailCheck, isNewGuardrailCheck, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { plainErrors } from "../lib/plain-errors.js";
-import { checkManifest, parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
+import { parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
 import { REPORT_DIRS } from "../lib/agent-dirs.js";
 import { checkBreakdownDir, changedSince } from "./breakdown.js";
 import { checkBriefDir } from "./brief.js";
 import { filesOf, type PrReport } from "./pr-report.js";
-import { checkRound, type Focus } from "./setup-round.js";
-import { sandboxCheck } from "./sandbox-check.js";
 import { inadequacyProblems } from "./sandbox.js";
 import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
 import { scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
-import { checkSurfaces, diskRepo, isCatchAll, loadContext, snapshotReader, type DraftSurface } from "../lib/picture.js";
-import { ifBroken } from "../lib/factory-fault.js";
+import { checkSurfaces, isCatchAll, type DraftSurface } from "../lib/picture.js";
 import { GUARDRAILS_PATH, listFromText, unsyncedProofs, type GuardrailList } from "../lib/guardrails.js";
-import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
-import type { Journey } from "./setup-shapes.js";
-import { proposalProblems } from "./guardrail-finder.js";
 
 /**
  * Every JSON file an agent writes, in one table.
@@ -43,7 +37,7 @@ import { proposalProblems } from "./guardrail-finder.js";
 export const AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
 
 /** The roles that write files, as `bsf check --role` names them. */
-export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "scorer", "picture", "guardrail-finder", "setup", "walkthrough"] as const;
+export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "scorer", "picture", "setup", "walkthrough"] as const;
 export type OutputRole = (typeof OUTPUT_ROLES)[number];
 
 /** One thing wrong with a file, ready to print. */
@@ -56,8 +50,6 @@ export interface Fault {
 
 /** What a check is given. */
 interface Ctx {
-  /** The surfaces this change touches; read from the picture of the repo and the checkout unless a test says. */
-  readonly touched: () => Promise<readonly SurfaceRef[]>;
   /** The files this branch changed against the default branch, or null when that cannot be told. */
   readonly changed: () => string[] | null;
   /** The repository's guardrail list, as the checkout holds it. */
@@ -185,6 +177,12 @@ function answerKindProblems(answers: readonly PromiseAnswer[], ctx: Ctx): string
     return report;
   };
   for (const a of answers) {
+    if (a.promise.startsWith("Written rule: ")) {
+      if (a.answer !== "holds" && a.answer !== "broken") {
+        out.push("Read the changed file against the written rule and answer holds or broken: " + a.promise);
+      }
+      continue;
+    }
     const fresh = isNewGuardrailCheck(a.promise);
     const guard = isGuardrailCheck(a.promise) || fresh;
     if (a.answer === "not_checked" && guard) {
@@ -320,25 +318,6 @@ function pipelineOf(root: string): string {
   return "product_work";
 }
 
-/** The setup round's own check (what `bsf setup submit` runs), without counting an attempt. */
-function setupRules(_doc: unknown, ctx: Ctx): readonly string[] {
-  const dir = dirname(ctx.abs);
-  const briefPath = join(dir, "amend.json");
-  if (!existsSync(briefPath)) return [];
-  const read = readJson(briefPath);
-  if ("bad" in read) return [];
-  const brief = read.doc as { focus?: unknown; journeys?: unknown; skipped_sign_in?: unknown };
-  const focus = brief.focus as Focus | undefined;
-  if (focus === undefined) return [];
-  const result = checkRound(focus, dir, {
-    root: process.cwd(),
-    saved: Array.isArray(brief.journeys) ? (brief.journeys as Journey[]) : [],
-    skippedSignIn: Array.isArray(brief.skipped_sign_in) ? (brief.skipped_sign_in as string[]) : [],
-  });
-  // The report is checked on its own, with its exact shape; do not say it twice.
-  return result.ok ? [] : result.problems.filter((p) => !p.startsWith("report/report.json"));
-}
-
 /** The table. Order is the order problems are printed in. */
 export const REGISTRY: readonly OutputSpec[] = [
   {
@@ -366,7 +345,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     },
     schema: "evidence-manifest",
     shape: `{ "schema": "evidence-manifest/1", "artifacts": [{ "id", "kind", "file", "commit", "check", "observed": "holds" | "does_not_hold" | "informational" | "not_viewed", "route", "viewport", "line", "role", "surface", "compare" }] }. Write it with \`bsf evidence add\`, not by hand.`,
-    rules: looked,
   },
   {
     id: "sandbox-report",
@@ -395,13 +373,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     spots: { scorer: { path: "scores.json" } },
     shape: '{ "scores": [{ "run": "run_...", "role": "builder", "area": "src/x", "criterion": "...", "score": 2, "tag": "from the rubric", "detail": "one sentence" }] }',
     rules: (doc) => scoreProblems(doc),
-  },
-  {
-    id: "finder-proposals",
-    about: "the guardrails the finder proposes for parts of the product that have none",
-    spots: { "guardrail-finder": { path: "finder/proposals.json" } },
-    shape: '{ "proposals": [{ "kind": "static" | "formal" | "runtime" | "prose", "title": "a few plain words", "rule": "what the code must keep or never do", "why": "what could go wrong without it", "scope": ["src/x/**"] }] }',
-    rules: (doc) => proposalProblems(doc),
   },
   {
     id: "picture-draft",
@@ -436,21 +407,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     },
   },
   {
-    id: "sandbox-manifest",
-    about: "the sandbox, as a complete hypothesis",
-    spots: { setup: { path: "setup/manifest.json" } },
-    schema: "sandbox",
-    shape: "the sandbox manifest described in the setup agent's instructions",
-    rules: (_doc, ctx) => (existsSync(ctx.abs) ? sandboxCheck({ file: ctx.abs }).problems : []),
-  },
-  {
-    id: "setup-round",
-    about: "the setup round's other files: the journey list, one new journey, the recipe's journeys",
-    spots: { setup: { path: "setup/journeys.json", also: ["setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
-    shape: "the file the amend's focus asks for: journeys.json, new-journey.json or recipe-journeys.json",
-    rules: setupRules,
-  },
-  {
     id: "walkthrough",
     about: "the account of every journey clicked through, and every runtime check answered, in the running app",
     spots: { walkthrough: { path: "walkthrough/report.json" } },
@@ -464,54 +420,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     },
   },
 ];
-
-/**
- * The role that makes an output must have looked at it.
- *
- * For each surface of the repo the change touches (a kind of `none` is never
- * touched), there must be one capture of it, recorded with
- * `bsf evidence add --surface`, that was looked at. What a surface is, and what
- * its capture is, comes from the repo's picture, so this holds for any kind of repo.
- */
-async function looked(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
-  const parsed = doc === null ? null : checkManifest(doc);
-  const own = parsed?.ok === true ? parsed.manifest.artifacts.filter((a) => a.role === ctx.role) : [];
-  return missingCaptures(await ctx.touched(), own, ctx.role);
-}
-
-/**
- * The surfaces the change in this checkout touches: the files it changed
- * against the default branch, matched to the picture's surfaces. When that
- * cannot be told (no history, no picture, no access), nothing is asked of the
- * role here, and the acceptance judge still looks at the stored result.
- */
-export async function touchedHere(
-  deps: { readonly changed?: () => string[] | null; readonly snapshotDir?: string } = {},
-): Promise<readonly SurfaceRef[]> {
-  try {
-    const changed = (deps.changed ?? (() => changedSince(null)))();
-    if (changed === null || changed.length === 0) return [];
-    // Inside the agent's sandbox there is no token, by design: a trusted step left a read-only copy of the picture instead.
-    let data = snapshotReader(deps.snapshotDir);
-    if (data === null) {
-      const repo = process.env["GITHUB_REPOSITORY"] ?? "";
-      const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
-      if (repo === "" || token === "") return [];
-      const [{ GitHub }, { FactoryStore }] = await Promise.all([import("../lib/github.js"), import("../lib/store.js")]);
-      const store = new FactoryStore(new GitHub({ repo }));
-      data = (p) => store.data.read(p);
-    }
-    // A hook must never hold an agent for long: no answer in time is no answer.
-    const ctx = await Promise.race([
-      loadContext({ data, repo: diskRepo(process.cwd()) }, new Date().toISOString()),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000).unref()),
-    ]);
-    return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
-  } catch (err) {
-    ifBroken("the picture of the repo, to see which surfaces this change touches", [], "Nothing is asked of you here; the acceptance judge still looks at what was captured.")(err);
-    return [];
-  }
-}
 
 /** Which kinds of file a role writes. */
 export function outputsOf(role: OutputRole): readonly { readonly spec: OutputSpec; readonly spot: Spot }[] {
@@ -554,7 +462,6 @@ export async function checkRole(
   role: OutputRole,
   root: string = AGENT_ROOT,
   deps: {
-    readonly touched?: () => Promise<readonly SurfaceRef[]>;
     readonly changed?: () => string[] | null;
     readonly guardrails?: () => GuardrailList;
   } = {},
@@ -573,7 +480,7 @@ export async function checkRole(
       add(read.bad);
       continue;
     }
-    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, touched: deps.touched ?? touchedHere, changed: deps.changed ?? (() => changedSince(null)), guardrails: deps.guardrails ?? (() => listFromText(readIf(join(process.cwd(), GUARDRAILS_PATH)))) };
+    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, changed: deps.changed ?? (() => changedSince(null)), guardrails: deps.guardrails ?? (() => listFromText(readIf(join(process.cwd(), GUARDRAILS_PATH)))) };
     if (spec.schema !== undefined && present) {
       const checked = validate(spec.schema, read.doc);
       if (!checked.ok) {

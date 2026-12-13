@@ -18,8 +18,12 @@ import {
  *
  * Layer 1 checks the pieces. This checks the whole path: the command or plugin
  * that install writes, started the way the agent starts it, with the input the
- * agent gives it, through the real packed runner in `skill/runner`, ending in a
- * call to `gh` (a stand-in that writes down what it was asked to do).
+ * agent gives it, through the real packed runner in `skill/runner`, ending in
+ * the hook durably recording what it judged a correction on the data ref — a
+ * handful of calls to `gh` (a stand-in that answers each one the way GitHub's
+ * own API would for a ref that does not exist yet, and writes down what it was
+ * asked). The hook never opens a run or a PR itself; this only checks that it
+ * tried to record, and what it tried to record.
  *
  * What it can and cannot show, said plainly: Claude Code, Cursor and Hermes are
  * driven by their command line; Pi and Kilo Code are driven by loading the file
@@ -44,7 +48,13 @@ let ghLog = "";
 let env: HookEnv;
 const saved: Record<string, string | undefined> = {};
 
-/** The fake `gh`: a copy of node that, when named gh, records its arguments and stdin and exits. */
+/**
+ * The fake `gh`: a copy of node that, when named gh, logs its call and answers
+ * the small, fixed sequence a first write to an empty data ref makes — a ref
+ * read (404, nothing there yet), the repository's id, a blob, a tree, a
+ * commit, and the graphql move of the ref — with the shapes `DataRefStore`
+ * reads, so a real write genuinely lands rather than throwing partway.
+ */
 function fakeGh(dir: string): void {
   mkdirSync(dir, { recursive: true });
   copyFileSync(process.execPath, join(dir, win ? "gh.exe" : "gh"));
@@ -54,9 +64,41 @@ function fakeGh(dir: string): void {
 if (/^gh(\\.exe)?$/i.test(path.basename(process.execPath))) {
   let stdin = "";
   try { stdin = fs.readFileSync(0, "utf8"); } catch {}
+  const argv = process.argv.slice(1);
+  // This binary is a copy of node itself, so running it as "gh api ..." makes
+  // node treat "api" as the script to load and resolve it to an absolute
+  // path before this ever runs: argv[0] is "/cwd/api", not "api".
+  const apiAt = argv.length > 0 && (argv[0] === "api" || argv[0].endsWith("/api")) ? 0 : -1;
+  let p = "", method = "GET";
+  if (apiAt >= 0) {
+    for (let i = apiAt + 1; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "-X") { method = argv[++i]; continue; }
+      if (a === "-H" || a === "--jq") { i++; continue; }
+      if (a.startsWith("-")) continue;
+      p = a; break;
+    }
+  }
   const ms = Number(process.env.FAKE_GH_DELAY_MS || 0);
-  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args: process.argv.slice(1), stdin }) + "\\n");
+  if (ms > 0 && /\\/git\\/ref\\//.test(p)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args: argv, stdin }) + "\\n");
+  if (apiAt >= 0 && method === "GET" && /\\/git\\/ref\\//.test(p)) {
+    process.stderr.write("HTTP 404: Not Found (https://api.github.com/)");
+    process.exit(1);
+  }
+  if (apiAt >= 0 && p === "graphql") {
+    let body = {};
+    try { body = JSON.parse(stdin); } catch {}
+    const reply = typeof body.query === "string" && body.query.includes("updateRefs")
+      ? { data: { updateRefs: { clientMutationId: null } } }
+      : { data: { repository: { id: "R_1" } } };
+    process.stdout.write(JSON.stringify(reply));
+    process.exit(0);
+  }
+  if (apiAt >= 0 && /\\/git\\/(blobs|trees|commits)$/.test(p)) {
+    process.stdout.write(JSON.stringify({ sha: \`fake-\${p.split("/").pop()}-\${Math.random().toString(36).slice(2)}\` }));
+    process.exit(0);
+  }
   process.stdout.write('{"default_branch":"main"}');
   process.exit(0);
 }
@@ -64,21 +106,25 @@ if (/^gh(\\.exe)?$/i.test(path.basename(process.execPath))) {
   );
 }
 
-/** What the fake `gh` was asked, one entry per call that reached the intake workflow. */
-function dispatches(): { args: string[]; stdin: string }[] {
+/** Every blob the fake `gh` was asked to create, decoded: one per attempted recording. */
+function recorded(): unknown[] {
   if (!existsSync(ghLog)) return [];
   return readFileSync(ghLog, "utf8")
     .split("\n")
     .filter((l) => l !== "")
     .map((l) => JSON.parse(l) as { args: string[]; stdin: string })
-    .filter((c) => c.args.join(" ").includes("factory-intake.yml"));
+    .filter((c) => c.args.some((a) => a.endsWith("/git/blobs")))
+    .map((c) => {
+      const body = JSON.parse(c.stdin) as { content: string };
+      return JSON.parse(Buffer.from(body.content, "base64").toString("utf8")) as unknown;
+    });
 }
 
-/** Wait for `n` dispatches to have arrived, up to `ms`. */
+/** Wait for `n` recordings to have arrived, up to `ms`. */
 async function waitFor(n: number, ms = 20000): Promise<void> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    if (dispatches().length >= n) return;
+    if (recorded().length >= n) return;
     await new Promise((r) => setTimeout(r, 100));
   }
 }
@@ -141,41 +187,41 @@ describe("Cursor, as Cursor runs it", () => {
     return doc.hooks.beforeSubmitPrompt[0]!.command;
   };
 
-  it("answers {continue:true} at once and sends a correction afterwards, not before", async () => {
+  it("answers {continue:true} at once and records a correction afterwards, not before", async () => {
     // The factory call takes three seconds here. Cursor must not wait for it.
     const { out, ms } = runCommand(command(), payload(CORRECTION), { FAKE_GH_DELAY_MS: "3000" });
     expect(out.stdout).toBe('{"continue":true}');
     expect(out.status).toBe(0);
     expect(ms).toBeLessThan(2800);
     await waitFor(1);
-    const sent = dispatches();
-    expect(sent).toHaveLength(1);
-    const body = JSON.parse(sent[0]!.stdin) as { inputs: { kind: string; title: string } };
-    expect(body.inputs.kind).toBe("correction");
-    expect(body.inputs.title).toContain("Correction:");
+    const got = recorded();
+    expect(got).toHaveLength(1);
+    const entry = (got[0] as { text: string; agent: string }[])[0]!;
+    expect(entry.text).toContain("don't mock the database");
+    expect(entry.agent).toBe("cursor");
   });
 
-  it("does not send the same correction twice", async () => {
-    const before = dispatches().length;
+  it("does not record the same correction twice", async () => {
+    const before = recorded().length;
     runCommand(command(), payload(CORRECTION));
     await new Promise((r) => setTimeout(r, 2500));
-    expect(dispatches()).toHaveLength(before);
+    expect(recorded()).toHaveLength(before);
   });
 
-  it("answers {continue:true} and sends nothing for an ordinary message", async () => {
-    const before = dispatches().length;
+  it("answers {continue:true} and records nothing for an ordinary message", async () => {
+    const before = recorded().length;
     const { out } = runCommand(command(), payload(ORDINARY));
     expect(out.stdout).toBe('{"continue":true}');
     await new Promise((r) => setTimeout(r, 1500));
-    expect(dispatches()).toHaveLength(before);
+    expect(recorded()).toHaveLength(before);
   });
 
-  it("answers {continue:true} and sends nothing from a different folder", async () => {
-    const before = dispatches().length;
+  it("answers {continue:true} and records nothing from a different folder", async () => {
+    const before = recorded().length;
     const { out } = runCommand(command(), payload("no, never use var, use const everywhere in this file", [join(root, "somewhere else")]));
     expect(out.stdout).toBe('{"continue":true}');
     await new Promise((r) => setTimeout(r, 1500));
-    expect(dispatches()).toHaveLength(before);
+    expect(recorded()).toHaveLength(before);
   });
 
   it("answers {continue:true} when the input is garbage", () => {
@@ -187,12 +233,12 @@ describe("Cursor, as Cursor runs it", () => {
 
 describe("Claude Code, as Claude Code runs it", () => {
   const hasBash = spawnSync("bash", ["-c", "echo ok"], { encoding: "utf8" }).stdout?.trim() === "ok";
-  it.skipIf(!hasBash)("prints nothing, returns at once and sends a correction", async () => {
+  it.skipIf(!hasBash)("prints nothing, returns at once and records a correction", async () => {
     const doc = JSON.parse(readFileSync(join(repo, ".claude", "settings.local.json"), "utf8")) as {
       hooks: { UserPromptSubmit: { hooks: { command: string }[] }[] };
     };
     const command = doc.hooks.UserPromptSubmit[0]!.hooks[0]!.command;
-    const before = dispatches().length;
+    const before = recorded().length;
     const t = Date.now();
     const out = spawnSync("bash", ["-c", command], {
       input: JSON.stringify({ session_id: "s1", prompt: "no, stop adding comments to every line, it is noisy", cwd: repo, hook_event_name: "UserPromptSubmit" }),
@@ -204,7 +250,7 @@ describe("Claude Code, as Claude Code runs it", () => {
     expect(out.status).toBe(0);
     expect(Date.now() - t).toBeLessThan(2800);
     await waitFor(before + 1);
-    expect(dispatches()).toHaveLength(before + 1);
+    expect(recorded()).toHaveLength(before + 1);
   });
 });
 
@@ -216,7 +262,7 @@ function hermesCommand(): string {
 
 describe("Hermes, as Hermes runs it", () => {
   const python = spawnSync("python", ["--version"], { encoding: "utf8" }).status === 0;
-  it.skipIf(!python)("splits the command like shlex, starts it directly, prints nothing and sends a correction", async () => {
+  it.skipIf(!python)("splits the command like shlex, starts it directly, prints nothing and records a correction", async () => {
     const command = hermesCommand();
     // What Hermes does: shlex.split the command, pipe the payload to Popen's stdin.
     const script = [
@@ -234,23 +280,23 @@ describe("Hermes, as Hermes runs it", () => {
       profile: "default",
       extra: { user_message: "no, don't hand-roll a date parser, use the library we already have", platform: "cli" },
     });
-    const before = dispatches().length;
+    const before = recorded().length;
     const run = spawnSync("python", ["-c", script, command, payload], { encoding: "utf8", env: { ...process.env, FAKE_GH_DELAY_MS: "3000" }, timeout: 30000 });
     const got = JSON.parse(run.stdout) as { out: string; code: number };
     expect(got.out).toBe("");
     expect(got.code).toBe(0);
     await waitFor(before + 1);
-    expect(dispatches()).toHaveLength(before + 1);
+    expect(recorded()).toHaveLength(before + 1);
   });
 
   it.skipIf(!python)("ignores a message that came from Telegram", async () => {
     const command = hermesCommand();
-    const before = dispatches().length;
+    const before = recorded().length;
     const payload = JSON.stringify({ hook_event_name: "pre_llm_call", cwd: repo, extra: { user_message: "no, don't ever force push to main, ask me first", platform: "telegram" } });
     const script = "import shlex, subprocess, sys\nsubprocess.run(shlex.split(sys.argv[1]), input=sys.argv[2], text=True, timeout=30)";
     spawnSync("python", ["-c", script, command, payload], { encoding: "utf8", timeout: 30000 });
     await new Promise((r) => setTimeout(r, 1500));
-    expect(dispatches()).toHaveLength(before);
+    expect(recorded()).toHaveLength(before);
   });
 });
 
@@ -294,8 +340,8 @@ process.stdout.write(JSON.stringify(out));
 }
 
 describe("Pi, with its extension loaded the way Pi loads it", () => {
-  it("returns {action:'continue'} for every input and sends only what was typed interactively", async () => {
-    const before = dispatches().length;
+  it("returns {action:'continue'} for every input and records only what was typed interactively", async () => {
+    const before = recorded().length;
     const cont = { action: "continue" };
     const out = drive(PI_EXTENSION_SOURCE, "pi-ext", {
       agent: "pi",
@@ -313,7 +359,7 @@ describe("Pi, with its extension loaded the way Pi loads it", () => {
     expect(out).toEqual([["input"], cont, cont, cont, cont]);
     await waitFor(before + 1);
     await new Promise((r) => setTimeout(r, 2000));
-    expect(dispatches()).toHaveLength(before + 1);
+    expect(recorded()).toHaveLength(before + 1);
   });
 
   it("never throws, whatever it is given", () => {
@@ -327,8 +373,8 @@ describe("Pi, with its extension loaded the way Pi loads it", () => {
 });
 
 describe("Kilo Code, with its plugin loaded the way Kilo loads it", () => {
-  it("exports a plugin module with an id and a server, and sends only the person's own text", async () => {
-    const before = dispatches().length;
+  it("exports a plugin module with an id and a server, and records only the person's own text", async () => {
+    const before = recorded().length;
     const text = (t: string, extra: Record<string, unknown> = {}) => ({ message: {}, parts: [{ type: "text", text: t, ...extra }] });
     const out = drive(KILO_PLUGIN_SOURCE, "kilo-plugin", {
       agent: "kilo",
@@ -345,17 +391,17 @@ describe("Kilo Code, with its plugin loaded the way Kilo loads it", () => {
     expect(out.slice(0, 2)).toEqual(["bsf-local-hook", ["chat.message"]]);
     await waitFor(before + 1);
     await new Promise((r) => setTimeout(r, 2000));
-    expect(dispatches()).toHaveLength(before + 1);
+    expect(recorded()).toHaveLength(before + 1);
   });
 
   it("does nothing in a folder the person did not say yes to", async () => {
-    const before = dispatches().length;
+    const before = recorded().length;
     drive(KILO_PLUGIN_SOURCE, "kilo-plugin2", {
       agent: "kilo",
       ctx: { directory: join(root, "elsewhere") },
       calls: [[{ sessionID: "k2" }, { message: {}, parts: [{ type: "text", text: "no, don't ever use eval, use a parser instead" }] }]],
     });
     await new Promise((r) => setTimeout(r, 2000));
-    expect(dispatches()).toHaveLength(before);
+    expect(recorded()).toHaveLength(before);
   });
 });

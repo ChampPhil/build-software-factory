@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { parse } from "yaml";
-import { breakdownAnswer } from "../src/commands/setup-round.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BREAKDOWN_GUIDE, briefShortfall, breakdownProblems, checkBreakdownDir, CONCEPTUAL_SECTIONS, sentences } from "../src/commands/breakdown.js";
@@ -125,32 +124,5 @@ describe("a briefing that falls short is written again, at most three times", ()
       expect(String(gates.jobs[j]?.with?.["feedback"])).toContain(`briefing-check-${i + 1}.outputs.feedback`);
     });
     expect(gates.jobs["decide"]?.needs).toEqual(expect.arrayContaining([...retries, "briefing-check-3"]));
-  });
-});
-
-describe("the setup writer's breakdowns get their own three retries", () => {
-  it("sends them back with the list, then lets the round stand after the third", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-setup-breakdown-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
-    writeFileSync(join(dir, "technical.md"), "Thin.");
-    writeFileSync(join(dir, "conceptual.md"), "Thin.");
-    const log = join(dir, "breakdowns.json");
-    for (const n of [1, 2, 3]) {
-      const r = breakdownAnswer(dir, log);
-      expect(r.code).toBe(1);
-      expect(r.lines[0]).toContain(`retry ${n} of 3`);
-      expect(r.lines.join("\n")).toContain("technical breakdown is 1 words");
-    }
-    const last = breakdownAnswer(dir, log);
-    expect(last.code).toBe(0);
-    expect(last.lines.join("\n")).toContain("the setup PR says what they lack");
-  });
-
-  it("accepts at once when they meet the standard", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-setup-breakdown-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
-    writeFileSync(join(dir, "technical.md"), technical(["x.ts"]));
-    writeFileSync(join(dir, "conceptual.md"), conceptual());
-    expect(breakdownAnswer(dir, join(dir, "breakdowns.json"))).toEqual({ code: 0, lines: ["accepted"] });
   });
 });

@@ -1,6 +1,7 @@
+import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type { SandboxManifest } from "../src/commands/sandbox.js";
-import { checkSettings, controlHandler, restartApp } from "../src/commands/sandbox-settings.js";
+import { checkSettings, controlHandler, restartApp, serveControl, type RestartReport } from "../src/commands/sandbox-settings.js";
 
 const manifest = {
   tier: 2,
@@ -15,6 +16,14 @@ const manifest = {
 } as unknown as SandboxManifest;
 
 describe("checkSettings", () => {
+  it("rejects production key formats without echoing the proposed value", () => {
+    const proposed = "sk_live_example-format-only";
+    const checked = checkSettings(manifest, [`PAYMENT_KEY=${proposed}`]);
+    expect(checked.ok).toBe(false);
+    expect(JSON.stringify(checked)).toContain("PAYMENT_KEY");
+    expect(JSON.stringify(checked)).not.toContain(proposed);
+  });
+
   it("accepts plain KEY=VALUE pairs, values with = kept whole", () => {
     expect(checkSettings(manifest, ["CAP=1", "URL=a=b"])).toEqual({ ok: true, settings: { CAP: "1", URL: "a=b" } });
   });
@@ -100,5 +109,47 @@ describe("controlHandler", () => {
     release({ ok: true, message: "ok", names: ["CAP"] });
     expect((await first).status).toBe(200);
     expect(restart.mock.calls[0]?.[0].settings).toEqual({ CAP: "1" });
+  });
+});
+
+describe("sandbox control server", () => {
+  it("waits for a recipe edit before running a verification command", async () => {
+    let finishEdit!: (response: { status: number; body: RestartReport }) => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const editReply = new Promise<{ status: number; body: RestartReport }>((resolve) => { finishEdit = resolve; });
+    const ok = { status: 200, body: { ok: true, message: "Started", names: [] } };
+    const token = "bf".repeat(32);
+    const server = serveControl(0, token, async () => ok, async () => ({
+      status: 200, body: { ok: true, exitCode: 0, message: "Checked", output: "" },
+    }), undefined, async () => {
+      markStarted();
+      return await editReply;
+    });
+    await once(server, "listening");
+    try {
+      const address = server.address();
+      if (address === null || typeof address === "string") throw new Error("The sandbox control server did not open a TCP port.");
+      const post = (path: string, key = token) => fetch(`http://127.0.0.1:${address.port}/${path}`, {
+        method: "POST", body: "{}", headers: { authorization: `Bearer ${key}` },
+      });
+      for (const endpoint of ["edit", "restart", "run", "app-log"]) {
+        const denied = await post(endpoint, "00".repeat(32));
+        expect(denied.status).toBe(401);
+        await denied.json();
+      }
+      const editing = post("edit");
+      await started;
+      const rejected = await post("run");
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ ok: false, exitCode: null, output: "" });
+      finishEdit(ok);
+      expect((await editing).status).toBe(200);
+      expect((await post("run")).status).toBe(200);
+    } finally {
+      finishEdit(ok);
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)));
+    }
   });
 });

@@ -34,7 +34,7 @@ describe("a role whose agent reads the repo picture is handed a read-only copy, 
 
   it("finds the roles that ask for the picture inside the sandbox", () => {
     expect(asking.length).toBeGreaterThan(0);
-    for (const r of ["builder", "verifier", "hardener", "spec"]) expect(asking, r).toContain(`factory-role-${r}.md`);
+    for (const r of ["builder", "verifier", "hardener"]) expect(asking, r).toContain(`factory-role-${r}.md`);
   });
 
   for (const file of asking) {
@@ -87,22 +87,6 @@ describe("missing credentials are caught before a job mints a token or starts a 
       }
     }
     expect(missing).toEqual([]);
-  });
-
-  it("the compiled setup-agent lock still exists for callers", () => {
-    expect(existsSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"))).toBe(true);
-  });
-
-  it("setup writer round is a YAML number so GitHub can start the workflow", () => {
-    // A quoted string here is a workflow_call type: number mismatch. GitHub
-    // then reports startup_failure with no jobs, and setup status still says
-    // it is waiting on the writer.
-    const callers = ["factory-setup-journeys.yml", "factory-setup-recipe.yml"];
-    for (const file of callers) {
-      const text = readFileSync(join(WORKFLOWS, file), "utf8");
-      expect(text, file).toMatch(/^ {6}round: \d+$/m);
-      expect(text, file).not.toMatch(/^ {6}round: "\d+"$/m);
-    }
   });
 
   it("a job that only needs the App does not mention the model key", () => {

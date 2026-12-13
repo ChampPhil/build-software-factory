@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   encodeClaudeProject,
   encodeCursorProject,
+  lastAgentTurn,
   locateSessions,
   memexAsset,
   openingFromTranscript,
@@ -90,6 +91,40 @@ describe("locateSessions", () => {
     expect(look.sessions).toHaveLength(0);
     expect(look.lookedIn.some((p) => p.includes(encodeCursorProject(repo)))).toBe(true);
     expect(look.lookedIn.some((p) => p.includes(encodeClaudeProject(repo)))).toBe(true);
+  });
+});
+
+describe("lastAgentTurn", () => {
+  const write = (lines: readonly unknown[]): string => {
+    const file = join(mkdtempSync(join(tmpdir(), "bsf-prior-turn-")), "t.jsonl");
+    writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    return file;
+  };
+
+  it("reads the agent's own last turn, not a tool result or the person's own words", () => {
+    const file = write([
+      { type: "user", message: { role: "user", content: "mock the client" } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "I'll mock the database client." }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "ok" }] } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_result", content: "ran a command" }] } },
+    ]);
+    expect(lastAgentTurn(file)).toBe("I'll mock the database client.");
+  });
+
+  it("is null when the file has no assistant turn, cannot be read, or does not exist", () => {
+    expect(lastAgentTurn(write([{ type: "user", message: { role: "user", content: "hello" } }]))).toBeNull();
+    expect(lastAgentTurn(join(mkdtempSync(join(tmpdir(), "bsf-prior-turn-")), "missing.jsonl"))).toBeNull();
+  });
+
+  it("tolerates a torn last line", () => {
+    const file = write([{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "done" }] } }]);
+    appendFileSync(file, '{"type":"assistant",');
+    expect(lastAgentTurn(file)).toBe("done");
+  });
+
+  it("cuts a long turn to size", () => {
+    const file = write([{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(5000) }] } }]);
+    expect(lastAgentTurn(file)?.length).toBe(2000);
   });
 });
 

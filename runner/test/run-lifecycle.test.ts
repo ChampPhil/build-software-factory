@@ -337,24 +337,8 @@ describe("finishRun", () => {
     expect(JSON.parse(files.get(`work-items/${WI}.json`) ?? "{}").pr ?? 5).toBe(5);
   });
 
-  it("holds a change the sandbox could not judge: no rebuild, no escalation, verified again once the repair lands", async () => {
+  it("still hands the builder what the verifier rejected", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
-    const { gh, dispatched, sent } = fakeGh([[
-      { name: "factory/gate-static", status: "completed", conclusion: "success" },
-      { name: "factory/gates", status: "completed", conclusion: "failure" },
-    ]]);
-    const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
-    expect(r.next).toBe("wait_sandbox");
-    expect(dispatched).toEqual([]);
-    expect(sent.some((x) => x.path.endsWith("/issues/5/comments"))).toBe(false);
-    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
-    expect(files.has(gateFailuresPath(WI))).toBe(false);
-  });
-
-  it("still hands the builder what the verifier or judge rejected, even with a sandbox report open", async () => {
-    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
     files.set(`reports/${WI}/verifier.json`, JSON.stringify({ commit: "abc1234", role: "verifier", report: { problems: [{ what: "the panel stops short of the edge", blocks: true, next: "retry", observed: "15px short" }] } }));
     const { gh, dispatched } = fakeGh([[
       { name: "factory/gate-static", status: "completed", conclusion: "success" },
@@ -364,9 +348,8 @@ describe("finishRun", () => {
     expect(dispatched).toHaveLength(1);
   });
 
-  it("still retries a change whose own static gate failed, even with a sandbox report open", async () => {
+  it("still retries a change whose own static gate failed", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
     const { gh, dispatched } = fakeGh([[
       { name: "factory/gate-static", status: "completed", conclusion: "failure" },
       { name: "factory/gates", status: "completed", conclusion: "failure" },
@@ -375,9 +358,8 @@ describe("finishRun", () => {
     expect(dispatched).toHaveLength(1);
   });
 
-  it("still retries lines no test runs, even with a sandbox report open", async () => {
+  it("still retries lines no test runs", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
     const { gh, dispatched } = fakeGh([[
       { name: "factory/gate-static", status: "completed", conclusion: "success" },
       { name: "factory/gate-tests", status: "completed", conclusion: "success" },
@@ -390,9 +372,6 @@ describe("finishRun", () => {
 
   it("does not hold on a report that was repaired, put to a person, or filed before this run", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/a.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z", landed_at: "2026-11-22T00:20:00.000Z" }));
-    files.set("sandbox-reports/b.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", escalated_at: "2026-11-22T00:30:00.000Z" }));
-    files.set("sandbox-reports/c.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-21T00:10:00.000Z", last_reported_at: "2026-11-21T00:10:00.000Z" }));
     const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "failure" }, { name: "factory/gates", status: "completed", conclusion: "failure" }]]);
     expect((await finishRun({ ...base, gh, attempt: 3, pr: 5 })).next).toBe("escalate");
   });

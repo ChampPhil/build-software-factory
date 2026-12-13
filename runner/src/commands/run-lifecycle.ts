@@ -8,7 +8,6 @@ import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
 import { readOrSay, ifBroken } from "../lib/factory-fault.js";
 import { appendTurn } from "./brainstorm.js";
-import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
 import {
@@ -18,9 +17,8 @@ import {
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
 import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
-import { acceptanceSection, type AcceptanceSection } from "../lib/acceptance.js";
 import type { Complete } from "./chief-of-staff.js";
-import { agentGate, failureKind, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
+import { agentGate, failureKind, gateRetry, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
 import { LIMITS, limit } from "../lib/limits.js";
 import { waitingAfterRetry, waitingFor, withWaiting, type RetryNothing, type WaitCause } from "./waiting.js";
 
@@ -247,8 +245,6 @@ export interface VerifierSection {
     readonly observed: string;
     readonly evidence?: readonly { readonly file: string; readonly url: string; readonly text?: string }[];
   }[];
-  /** What the acceptance judge said no to, with the captures; `gateFailures` writes it as a section of its own. */
-  readonly acceptance?: AcceptanceSection;
 }
 
 /**
@@ -263,14 +259,12 @@ export interface VerifierSection {
 export function verifierSection(repo: string, outcome: VerifierOutcome): VerifierSection | null {
   if (outcome.stored === null || outcome.verdict === null) return null;
   const stored = outcome.stored;
-  const acceptance = acceptanceSection(outcome.acceptance);
   const link = (file: string): string => {
     const path = `${stored.media_prefix}/${file}`.split("/").map(encodeURIComponent).join("/");
     return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path}?raw=true`;
   };
   return {
     verdict: outcome.verdict,
-    ...(acceptance === null ? {} : { acceptance }),
     findings: outcome.findings.map((f) => ({
       check: f.check,
       ...(f.route === undefined ? {} : { route: f.route }),
@@ -312,11 +306,7 @@ export function failureEntry(workItem: string, attempt: number, head: string, at
       // under "what failed" told the builder and the person something untrue.
       .filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({ check: c.name, title: c.title })),
-    findings: [
-      ...(verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
-      // What the acceptance judge said no to counts like any finding, so the same one failing again is noticed.
-      ...(verifier?.acceptance?.items ?? []).map((i) => ({ check: `${i.surface === "" ? "" : `${i.surface}: `}${i.what}`, ...(i.where === undefined ? {} : { route: i.where }), observed: i.what })),
-    ],
+    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
   };
 }
 
@@ -345,14 +335,11 @@ export function gateFailures(
   now: string,
   extra: { readonly verifier?: VerifierSection | null; readonly history?: readonly FailureHistoryEntry[]; readonly finalAttempt?: boolean; readonly repeated?: readonly { readonly check: string; readonly route?: string; readonly observed: string }[] } = {},
 ): unknown {
-  // The acceptance section stands on its own in the file: the builder reads it apart from the verifier's findings.
-  const { acceptance, ...verifier } = extra.verifier ?? { acceptance: undefined };
   return {
     head_sha: headSha,
     attempt,
     recorded_at: now,
-    ...(extra.verifier == null ? {} : { verifier }),
-    ...(acceptance === undefined ? {} : { acceptance }),
+    ...(extra.verifier == null ? {} : { verifier: extra.verifier }),
     ...(extra.history === undefined || extra.history.length === 0 ? {} : { history: extra.history }),
     ...(extra.repeated === undefined || extra.repeated.length === 0
       ? {}
@@ -704,17 +691,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt, ...(d.next === "escalate" ? { cause: "stopped_trying" as const } : {}) };
       if (d.next === "retry" || d.next === "escalate") {
-        // A verification the sandbox could not give is not the change's
-        // failure. Rebuilding would spend the budget on the same verdict, so
-        // the change waits for the repair and is verified again when it lands.
-        // That holds only while the verifier and the judge found nothing of their own.
-        // Lines no test runs, in tests that ran and passed, are the change's
-        // own doing whatever else the sandbox could not give.
-        const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
-        const stuck =
-          gateVerdicts(checks).staticGate !== "failed" && !untested
-            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(ifBroken("the sandbox reports filed during this run", [], "None are counted, so the change may go back to the builder for the sandbox's fault."))
-            : [];
         // What the verifier itself concluded about this commit, if it did.
         // `fail` sends its findings to the builder; no verdict at all means
         // it never got to judge, which is not the change's fault.
@@ -726,17 +702,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           // A stored record that cannot be read is not "never judged": verifying again would hide it.
           report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt, cause: "unreadable" };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
-        } else if (stuck.length > 0 && kind !== "change_rejected") {
-          // Only when nothing concrete was found. A verifier or judge that rejected the
-          // change named things the builder can fix, whatever the sandbox also lacked: an
-          // open sandbox report must not hold those findings back. The report goes on
-          // being worked on its own.
-          report = {
-            next: "wait_sandbox",
-            reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
-            pr,
-            attempt: opts.attempt,
-          };
         } else if (kind === "needs_person") {
           // The verifier judged, and what is missing only a person can give (fix 1, Part D):
           // a builder retry or another verification cannot supply it.
@@ -840,9 +805,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const waiting: WorkItemDoc = withWaiting({ ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null }, waitingFor(report, at, opts.maxAttempts));
     // The run stays open, and its record already says how each gate came out.
     const sofar = record(report, finalChecks, finalHead, "in_review");
+    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await store.put(
       [
         { path: workItemPath(item.id), content: json(waiting) },
+        gateRetry(pr, head),
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
@@ -851,18 +818,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
-    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head }).catch(async (e: unknown) => {
-      // A repo that has not installed the workflow yet must not hang: the
-      // reason is said on the PR and a person can re-run the failed job.
-      await opts.gh
-        .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-          body:
-            `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${(e as Error).message.split("\n")[0] ?? "dispatch failed"}). ` +
-            "Re-run all jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
-        })
-        .catch(() => undefined);
-    });
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
         body: report.rejudge === true
@@ -1016,18 +971,10 @@ export function retryComment(
     "",
   ];
   const findings = failures?.verifier?.findings ?? [];
-  const judged = (failures as { acceptance?: AcceptanceSection } | null)?.acceptance?.items ?? [];
-  if (findings.length > 0 || judged.length > 0) {
-    if (findings.length > 0) {
-      lines.push("The verifier ran the change in the real app and found:", "");
-      for (const f of findings) {
-        lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
-      }
-    }
-    if (judged.length > 0) {
-      if (findings.length > 0) lines.push("");
-      lines.push("The acceptance judge looked at what the change made and would not accept it:", "");
-      for (const i of judged) lines.push(`- ${i.surface === "" ? "" : `**${i.surface}**: `}${i.what}`);
+  if (findings.length > 0) {
+    lines.push("The verifier ran the change in the real app and found:", "");
+    for (const f of findings) {
+      lines.push(`- **${f.check}**${f.route === undefined ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
     }
     lines.push("", "The builder reads exactly these, reproduces each, and fixes the cause.");
   } else if ((failures?.items ?? []).length > 0) {
@@ -1191,12 +1138,13 @@ export async function retryReviewedItem(opts: {
       await store.put(
         [
           { path: workItemPath(item.id), content: json(back) },
+          gateRetry(pr, head),
           { path: LEDGER, content: json(withStatus(await store.ledger(at), back, "in_review", pr, at)) },
         ],
         `${item.id}: checked again after a person asked`,
       );
     }
-    await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head });
+    await opts.gh.dispatchWorkflow("factory-rollup.yml", undefined, {});
     return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
 
@@ -1840,7 +1788,7 @@ export async function itemsWithLiveRuns(
 /* -------------------------------------------------------------- run record */
 
 /** The roles a run record names (schema/_common.json). */
-const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "garden", "hardener", "scorer", "picture", "guardrail-finder", "reproduce", "brainstorm", "talk", "setup", "other"]);
+const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "garden", "hardener", "scorer", "picture", "reproduce", "brainstorm", "talk", "setup", "other"]);
 /** Budget job names that differ from their role's name. */
 const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", "runtime-audit": "verifier", score: "scorer", writer: "setup", research: "setup" };
 
@@ -1895,7 +1843,7 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
 }
 
 /** The order roles work in, which is the order a run lists its steps. */
-const STEP_ORDER: readonly string[] = ["setup", "garden", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "hardener", "verifier", "briefer", "scorer", "picture", "guardrail-finder"];
+const STEP_ORDER: readonly string[] = ["setup", "garden", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "hardener", "verifier", "briefer", "scorer", "picture"];
 
 /** What the conversation about a request did and spent, as its own run records hold it. */
 export interface Conversation {
