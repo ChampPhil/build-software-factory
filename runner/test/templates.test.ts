@@ -422,6 +422,21 @@ describe("trigger workflows", () => {
     expect(doc.jobs["spec"]).toBeUndefined();
   });
 
+  it("gives prose-reading credentials only to a job that reads the change as data", () => {
+    const workflow = load("factory-gates.yml") as {
+      jobs: Record<string, { needs?: string[]; steps: { run?: string; env?: Record<string, string>; with?: Record<string, string> }[] }>;
+    };
+    const jobs = workflow.jobs;
+    expect(jobs["static"]?.steps.some((step) => step.env?.["ANTHROPIC_API_KEY"] !== undefined)).toBe(false);
+    const prose = jobs["prose"]!.steps;
+    expect(prose.some((step) => step.run?.includes("sandbox start"))).toBe(false);
+    expect(prose.some((step) => step.with?.["path"] === ".factory-change")).toBe(true);
+    const reading = prose.find((step) => step.env?.["ANTHROPIC_API_KEY"] !== undefined);
+    expect(reading?.run).toContain("BSF_TRUSTED_ROOT");
+    expect(reading?.run).toContain("gates prose");
+    expect(jobs["record"]?.needs).toContain("prose");
+  });
+
   it("requires existing runtime checks before publishing a shared sandbox repair", () => {
     const workflow = load("factory-sandbox.yml") as {
       jobs: Record<string, { needs?: string; steps: { id?: string; if?: string; run?: string; env?: Record<string, string> }[] }>;
@@ -609,7 +624,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(7);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(8);
   });
 });
 

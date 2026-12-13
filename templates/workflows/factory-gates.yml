@@ -282,19 +282,44 @@ jobs:
             python3 -m pip install --quiet --user "semgrep==1.188.0"
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Gate 1 — static rules
+      - name: Check static rules
         env:
           GH_TOKEN: ${{ github.token }}
-          # Reads this change against the written rules (prose guardrails);
-          # unused, and no cost, when none of them cover a file it touches.
+        run: bsf gates static --report-check factory/gate-static --prose-in-verifier
+
+  prose:
+    needs: plan
+    if: >-
+      needs.plan.outputs.commit != '' && needs.plan.outputs.judge != 'false' &&
+      !(needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.work_item != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          path: .factory-change
+          persist-credentials: false
+      - name: Fetch the trusted runner and model settings
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Read the change against its written rules
+        env:
+          GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          PROSE_IN_VERIFIER: ${{ needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.work_item != '' }}
         run: |
-          if [ "$PROSE_IN_VERIFIER" = "true" ]; then
-            bsf gates static --report-check factory/gate-static --prose-in-verifier
-          else
-            bsf gates static --report-check factory/gate-static
-          fi
+          trusted="$GITHUB_WORKSPACE/.factory-trusted"
+          cd "$GITHUB_WORKSPACE/.factory-change"
+          BSF_TRUSTED_ROOT="$trusted" "$trusted/.factory/bin/bsf" gates prose --report-check factory/gate-prose
 
   # The proofs: formal guardrails, each a property a checking program proves.
   # Only the proofs this change can affect run (their covered code or their own
@@ -500,7 +525,7 @@ jobs:
     secrets: inherit
 
   record:
-    needs: [plan, static, formal, verification, agent-verification, agent-verification-host]
+    needs: [plan, static, prose, formal, verification, agent-verification, agent-verification-host]
     # A label that is not the verify label changes nothing about the change,
     # so it neither re-judges it nor records a second verdict on the commit.
     if: always() && needs.plan.outputs.judge != 'false'
@@ -557,7 +582,7 @@ jobs:
           PLAN_FORMAL: ${{ needs.plan.outputs.formal }}
           PLAN_VERIFICATION: ${{ needs.plan.outputs.tests == 'true' || needs.plan.outputs.coverage == 'true' }}
           PLAN_AGENT: ${{ needs.plan.outputs.agent_verification }}
-          STATIC: ${{ needs.static.result }}
+          STATIC: ${{ (needs.prose.result == 'failure' || needs.prose.result == 'cancelled') && 'failure' || needs.static.result }}
           FORMAL: ${{ needs.formal.result }}
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}

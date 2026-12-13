@@ -89203,6 +89203,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       Decide which gates to run for a commit, and say why.
 
   bsf gates static [--base REF] [--report-check NAME]
+  bsf gates prose [--base REF] [--report-check NAME]
       Gate 1. Runs the repo's own linters, compares every rule's count per
       file against the baselines on the base ref, checks for weakening, and
       checks that the guardrail list and the checkers' own rules agree.
@@ -90079,6 +90080,7 @@ async function main(argv) {
     }
     case "gates": {
       if (second === "static") return await gatesStatic(args);
+      if (second === "prose") return await gatesProse(args);
       if (second === "formal") return await gatesFormal(args);
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
@@ -90245,7 +90247,7 @@ async function proseGateAI() {
   const { anthropicComplete: anthropicComplete2 } = await Promise.resolve().then(() => (init_chief_of_staff(), chief_of_staff_exports));
   const { PRICES: PRICES2 } = await Promise.resolve().then(() => (init_prices(), prices_exports));
   const { GATE_PROSE_ALLOWANCE_USD: GATE_PROSE_ALLOWANCE_USD2 } = await Promise.resolve().then(() => (init_gates_prose(), gates_prose_exports));
-  const cfg = await factoryConfig();
+  const cfg = await loadFactory(new DiskLoader(trustedRoot() ?? process.cwd())) ?? {};
   const flagModel = modelFor(cfg, "garden_flag");
   const confirmModel = modelFor(cfg, "garden_confirm");
   for (const m of [flagModel, confirmModel]) {
@@ -90258,6 +90260,50 @@ async function proseGateAI() {
     confirmModel,
     allowanceUsd: GATE_PROSE_ALLOWANCE_USD2
   };
+}
+async function gatesProse(args) {
+  const root = process.cwd();
+  const base = baseRef(args);
+  const files2 = execFileSync22("git", ["diff", "--no-ext-diff", "--name-only", "--diff-filter=ACMRT", "-z", `${base}...HEAD`], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024
+  }).split("\0").filter(Boolean);
+  const { runProseGate: runProseGate2, selectProse: selectProse2 } = await Promise.resolve().then(() => (init_gates_prose(), gates_prose_exports));
+  const { activeOf: activeOf2, parseGuardrails: parseGuardrails2 } = await Promise.resolve().then(() => (init_guardrails(), guardrails_exports));
+  const before = parseGuardrails2(await new RefLoader(base).read(GUARDRAILS_PATH) ?? "");
+  const after = parseGuardrails2(await new RefLoader("HEAD").read(GUARDRAILS_PATH) ?? "");
+  const known = new Map(activeOf2(after).map((rule) => [rule.id, rule]));
+  for (const rule of activeOf2(before)) known.set(rule.id, rule);
+  const list2 = { ...after, guardrails: [...known.values()] };
+  const owed = selectProse2(list2, files2);
+  if (owed.length === 0) {
+    process.stdout.write("No written rules cover the files this change touches.\n");
+    return 0;
+  }
+  const ai = await proseGateAI();
+  if (ai === void 0) die("The written rules apply, but the verifier was not given a model key.");
+  const result = await runProseGate2({
+    root,
+    list: list2,
+    changedFiles: files2,
+    ai: { ...ai, read: (path5) => {
+      try {
+        return execFileSync22("git", ["show", "--no-ext-diff", "--no-textconv", `HEAD:${path5}`], {
+          cwd: root,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          maxBuffer: 4 * 1024 * 1024
+        });
+      } catch {
+        return null;
+      }
+    } }
+  });
+  process.stdout.write(`${result.summary}
+`);
+  await maybeReportCheck(args, result.conclusion, "Written rules", result.summary, "factory/gate-prose");
+  return result.conclusion === "failure" ? 1 : 0;
 }
 async function gatesStatic(args) {
   const root = process.cwd();

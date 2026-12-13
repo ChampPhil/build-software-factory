@@ -226,7 +226,8 @@ describe("sandbox service edits", () => {
     const clear = vi.fn();
     await expect(replaceSandboxServices([db], [edited], { start, clear })).rejects.toThrow("startup failed");
     expect(clear).toHaveBeenCalledTimes(2);
-    expect(start.mock.calls.map(([service]) => service)).toEqual([edited, db]);
+    expect(start).toHaveBeenNthCalledWith(1, edited, expect.any(Function));
+    expect(start).toHaveBeenNthCalledWith(2, db, expect.any(Function));
   });
 
   it("refuses port collisions and image options before running a service", () => {
