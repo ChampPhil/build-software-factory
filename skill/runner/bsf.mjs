@@ -18852,7 +18852,7 @@ function resolveOnPath(cmd, env, exists = existsSync4) {
   const { delimiter: delimiter2 } = win32;
   const extname10 = (p) => win32.extname(p);
   const isAbsolute7 = (p) => win32.isAbsolute(p);
-  const join85 = (...p) => win32.join(...p);
+  const join86 = (...p) => win32.join(...p);
   const withExt = extname10(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute7(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);
@@ -18860,7 +18860,7 @@ function resolveOnPath(cmd, env, exists = existsSync4) {
   const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter2).filter((d) => d !== "");
   for (const d of dirs) {
     for (const name of withExt) {
-      const p = join85(d, name);
+      const p = join86(d, name);
       if (exists(p)) return p;
     }
   }
@@ -29273,8 +29273,8 @@ async function ensureMemex(home = homedir3()) {
   const found = findBinary(dir);
   if (found === null) throw new Error(`memex archive unpacked but no binary was in ${dir}`);
   if (found !== binary) {
-    const { renameSync: renameSync3 } = await import("node:fs");
-    renameSync3(found, binary);
+    const { renameSync: renameSync4 } = await import("node:fs");
+    renameSync4(found, binary);
   }
   if (process.platform !== "win32") {
     const { chmodSync: chmodSync2 } = await import("node:fs");
@@ -54654,13 +54654,13 @@ var require_timing_safe_equal = __commonJS({
   "../node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.timingSafeEqual = timingSafeEqual;
+    exports.timingSafeEqual = timingSafeEqual2;
     function assert(expr, msg = "") {
       if (!expr) {
         throw new Error(msg);
       }
     }
-    function timingSafeEqual(a, b) {
+    function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
@@ -57119,10 +57119,10 @@ async function setupSkills(ctx, signal) {
     try {
       const params = { skill_id: skill.skill_id };
       const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
-      let dirname36 = path3.basename(version.name.trim());
-      if (dirname36 === "" || dirname36 === "." || dirname36 === "..")
-        dirname36 = skill.skill_id;
-      const dest = path3.resolve(skillsRoot, dirname36);
+      let dirname37 = path3.basename(version.name.trim());
+      if (dirname37 === "" || dirname37 === "." || dirname37 === "..")
+        dirname37 = skill.skill_id;
+      const dest = path3.resolve(skillsRoot, dirname37);
       if (dest !== skillsRoot && !dest.startsWith(skillsRoot + path3.sep)) {
         log.warn("skill name escapes the skills dir; skipping", {
           component: "agent-tool-context",
@@ -84452,6 +84452,44 @@ var init_scratch = __esm({
   }
 });
 
+// src/lib/sandbox-control.ts
+import { timingSafeEqual } from "node:crypto";
+import { readFileSync as readFileSync77 } from "node:fs";
+import { dirname as dirname35, join as join81 } from "node:path";
+function sandboxControlTokenFile(infoFile = DEFAULT_INFO) {
+  return join81(dirname35(infoFile), TOKEN_FILE);
+}
+function sandboxControlHeaders(address, payload) {
+  try {
+    const url2 = new URL(address);
+    if (url2.protocol !== "http:" || url2.username || url2.password || !RUNNER_ADDRESSES.has(url2.hostname)) return null;
+    const token = readFileSync77(sandboxControlTokenFile(), "utf8").trim();
+    if (!TOKEN.test(token)) return null;
+    return {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(payload)
+    };
+  } catch {
+    return null;
+  }
+}
+function sandboxControlAuthorized(token, header) {
+  if (!TOKEN.test(token) || header === void 0 || !header.startsWith("Bearer ")) return false;
+  const received = header.slice("Bearer ".length);
+  return TOKEN.test(received) && timingSafeEqual(Buffer.from(received, "hex"), Buffer.from(token, "hex"));
+}
+var TOKEN_FILE, DEFAULT_INFO, TOKEN, RUNNER_ADDRESSES;
+var init_sandbox_control = __esm({
+  "src/lib/sandbox-control.ts"() {
+    "use strict";
+    TOKEN_FILE = "sandbox-control.token";
+    DEFAULT_INFO = "/tmp/gh-aw/agent/bsf/app.json";
+    TOKEN = /^[0-9a-f]{64}$/;
+    RUNNER_ADDRESSES = /* @__PURE__ */ new Set(["host.docker.internal", "127.0.0.1", "localhost", "[::1]"]);
+  }
+});
+
 // src/commands/sandbox-run.ts
 var sandbox_run_exports = {};
 __export(sandbox_run_exports, {
@@ -84462,7 +84500,7 @@ __export(sandbox_run_exports, {
 import { spawn as spawn11 } from "node:child_process";
 import { request } from "node:http";
 import { tmpdir as tmpdir11 } from "node:os";
-import { join as join81 } from "node:path";
+import { join as join82 } from "node:path";
 function commandFor(m, req) {
   const name = typeof req === "object" && req !== null ? req.name : void 0;
   if (name === "test" || name === "build" || name === "coverage") {
@@ -84487,7 +84525,7 @@ async function runManifestCommand(opts) {
   const secrets = [
     ...Object.values(opts.secretBlob === void 0 ? {} : parseDotenv(opts.secretBlob)),
     ...opts.manifest.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => opts.env[v.name]).filter((v) => v !== void 0),
-    ...startedSecretValues(join81(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
+    ...startedSecretValues(join82(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
   ];
   return await new Promise((resolve13) => {
     const chunks = [];
@@ -84521,7 +84559,9 @@ function askRun(url2, req, timeoutMs = MAX_RUN_MS + 6e4) {
   return new Promise((resolve13) => {
     const failed = (why2) => resolve13({ ok: false, exitCode: null, message: why2, output: "" });
     const payload = JSON.stringify(req);
-    const r = request(`${url2}/run`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url2, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const r = request(`${url2}/run`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => {
@@ -84545,6 +84585,7 @@ var MAX_OUTPUT, MAX_RUN_MS;
 var init_sandbox_run = __esm({
   "src/commands/sandbox-run.ts"() {
     "use strict";
+    init_sandbox_control();
     init_sandbox();
     MAX_OUTPUT = 2e5;
     MAX_RUN_MS = 30 * 60 * 1e3;
@@ -84573,11 +84614,12 @@ __export(sandbox_settings_exports, {
   serveControl: () => serveControl,
   spawnControl: () => spawnControl
 });
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { spawn as spawn12 } from "node:child_process";
-import { closeSync as closeSync2, existsSync as existsSync70, mkdirSync as mkdirSync44, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync43 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync70, mkdirSync as mkdirSync44, openSync as openSync5, readFileSync as readFileSync78, renameSync as renameSync3, writeFileSync as writeFileSync43 } from "node:fs";
 import { request as request2 } from "node:http";
 import { tmpdir as tmpdir12 } from "node:os";
-import { join as join82 } from "node:path";
+import { join as join83 } from "node:path";
 import { createServer as createServer2 } from "node:http";
 function secretNamesOf(m, secretBlob) {
   const secretNames = new Set(Object.keys(secretBlob === void 0 ? {} : parseDotenv(secretBlob)));
@@ -84701,11 +84743,11 @@ async function restartApp(opts) {
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
-  const logDir = opts.logDir ?? join82(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
+  const logDir = opts.logDir ?? join83(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
   mkdirSync44(logDir, { recursive: true });
   const secrets = [.../* @__PURE__ */ new Set([...startedSecretValues(logDir), ...Object.values(opts.settings)])];
-  writeFileSync43(join82(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 384 });
-  const out = openSync5(join82(logDir, "app.log"), "a");
+  writeFileSync43(join83(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 384 });
+  const out = openSync5(join83(logDir, "app.log"), "a");
   const stop2 = opts.stop ?? stopApp;
   const launch = (env) => (opts.launch ?? launchApp)({
     command: hostAppCommand(m.commands.build, server.command),
@@ -84731,7 +84773,7 @@ async function restartApp(opts) {
   }
   if (opts.infoFile !== void 0 && existsSync70(opts.infoFile)) {
     try {
-      const info = JSON.parse(readFileSync77(opts.infoFile, "utf8"));
+      const info = JSON.parse(readFileSync78(opts.infoFile, "utf8"));
       writeFileSync43(opts.infoFile, `${JSON.stringify({ ...info, settings_set: names2 }, null, 2)}
 `);
     } catch {
@@ -84764,10 +84806,10 @@ function controlHandler(ctx) {
   };
 }
 function recordEdit(logDir, edit) {
-  const file = join82(logDir, EDITS_FILE);
+  const file = join83(logDir, EDITS_FILE);
   let list2 = [];
   try {
-    const parsed = JSON.parse(readFileSync77(file, "utf8"));
+    const parsed = JSON.parse(readFileSync78(file, "utf8"));
     if (Array.isArray(parsed)) list2 = parsed;
   } catch {
   }
@@ -84777,7 +84819,7 @@ function recordEdit(logDir, edit) {
 }
 function readEdits(logDir) {
   try {
-    const parsed = JSON.parse(readFileSync77(join82(logDir, EDITS_FILE), "utf8"));
+    const parsed = JSON.parse(readFileSync78(join83(logDir, EDITS_FILE), "utf8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -84840,7 +84882,7 @@ function appLogHandler(ctx) {
   return (body) => {
     const asked = typeof body === "object" && body !== null ? Number(body.lines) : NaN;
     const lines = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 5e3) : 300;
-    const file = ctx.logFile ?? join82(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app", "app.log");
+    const file = ctx.logFile ?? join83(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app", "app.log");
     const text2 = appLogFor(file, ctx.secretBlob ?? "", lines);
     return { status: text2 === null ? 404 : 200, text: text2 };
   };
@@ -84848,7 +84890,9 @@ function appLogHandler(ctx) {
 function askAppLog(url2, lines, timeoutMs = 3e4) {
   return new Promise((resolve13) => {
     const payload = JSON.stringify({ lines });
-    const req = request2(`${url2}/app-log`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url2, payload);
+    if (headers === null) return resolve13(null);
+    const req = request2(`${url2}/app-log`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => resolve13(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
@@ -84861,13 +84905,16 @@ function askAppLog(url2, lines, timeoutMs = 3e4) {
     req.end(payload);
   });
 }
-function serveControl(port, handle, run5, appLog, edit) {
+function serveControl(port, token, handle, run5, appLog, edit) {
   let active = false;
   const server = createServer2((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (!sandboxControlAuthorized(token, req.headers.authorization)) {
+      return send(401, { ok: false, message: "This request does not have access to the sandbox controller.", names: [] });
+    }
     const isRun = req.url === "/run" && run5 !== void 0;
     const isLog = req.url === "/app-log" && appLog !== void 0;
     const isEdit = req.url === "/edit" && edit !== void 0;
@@ -84920,20 +84967,29 @@ function serveControl(port, handle, run5, appLog, edit) {
 function spawnControl(opts) {
   const cli = process.argv[1];
   if (cli === void 0) return;
-  const log = openSync5(join82(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-control.log"), "a");
+  const token = randomBytes4(32).toString("hex");
+  const tokenFile = sandboxControlTokenFile(opts.infoFile);
+  const pendingFile = `${tokenFile}.${randomBytes4(12).toString("hex")}`;
+  writeFileSync43(pendingFile, token, { mode: 384, flag: "wx" });
+  renameSync3(pendingFile, tokenFile);
+  const log = openSync5(join83(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-control.log"), "a");
   const child = spawn12(process.execPath, [cli, "sandbox", "control", "--port", String(opts.port ?? CONTROL_PORT), "--workspace", opts.workspace, "--info-file", opts.infoFile], {
     cwd: opts.workspace,
     detached: true,
+    env: shellBase(),
     stdio: ["pipe", log, log]
   });
-  child.stdin?.end(JSON.stringify(opts.env));
+  closeSync2(log);
+  child.stdin?.end(JSON.stringify({ env: opts.env, token, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
   child.unref();
 }
 function askControl(url2, set, timeoutMs = 6e5) {
   return new Promise((resolve13) => {
     const failed = (why2) => resolve13({ ok: false, message: why2, names: [] });
     const payload = JSON.stringify({ set });
-    const req = request2(`${url2}/restart`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url2, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const req = request2(`${url2}/restart`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => {
@@ -84957,7 +85013,9 @@ function askEdit(url2, edit, timeoutMs = 6e5) {
   return new Promise((resolve13) => {
     const failed = (why2) => resolve13({ ok: false, message: why2, names: [] });
     const payload = JSON.stringify(edit);
-    const req = request2(`${url2}/edit`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url2, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const req = request2(`${url2}/edit`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => {
@@ -84982,6 +85040,7 @@ var init_sandbox_settings = __esm({
   "src/commands/sandbox-settings.ts"() {
     "use strict";
     init_ways();
+    init_sandbox_control();
     init_ports();
     init_sandbox_run();
     init_sandbox();
@@ -85019,7 +85078,7 @@ var init_sandbox_settings = __esm({
       const given = process.env["BSF_CONTROL_URL"];
       if (given !== void 0 && given !== "") return given;
       try {
-        const chosen = readPortsRecord(readFileSync77(infoFile, "utf8"));
+        const chosen = readPortsRecord(readFileSync78(infoFile, "utf8"));
         if (chosen !== null) return `http://host.docker.internal:${chosen.control}`;
       } catch {
       }
@@ -85036,9 +85095,9 @@ __export(browser_session_exports, {
   playwrightHome: () => playwrightHome,
   runBrowserSession: () => runBrowserSession
 });
-import { existsSync as existsSync71, mkdirSync as mkdirSync45, mkdtempSync as mkdtempSync7, readFileSync as readFileSync78, writeFileSync as writeFileSync44 } from "node:fs";
+import { existsSync as existsSync71, mkdirSync as mkdirSync45, mkdtempSync as mkdtempSync7, readFileSync as readFileSync79, writeFileSync as writeFileSync44 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir13 } from "node:os";
-import { isAbsolute as isAbsolute6, join as join83, resolve as resolve12 } from "node:path";
+import { isAbsolute as isAbsolute6, join as join84, resolve as resolve12 } from "node:path";
 import { pathToFileURL } from "node:url";
 async function runBrowserSession(opts, launch) {
   const browser = await launch();
@@ -85077,13 +85136,13 @@ async function writeEvidence(page, dir) {
   const url2 = page.url();
   const title = await page.title().catch(() => "");
   const text2 = await page.innerText("body").catch(() => "");
-  await page.screenshot({ path: join83(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
-  writeFileSync44(join83(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
+  await page.screenshot({ path: join84(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
+  writeFileSync44(join84(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
 `);
   return { url: url2, title };
 }
 function playwrightHome() {
-  return join83(homedir6(), ".cache", "bsf", "playwright-core");
+  return join84(homedir6(), ".cache", "bsf", "playwright-core");
 }
 async function browserCommand(sub, args, write3, launch = launchInstalledBrowser) {
   const open2 = typeof args["open"] === "string" ? args["open"] : "";
@@ -85095,7 +85154,7 @@ async function browserCommand(sub, args, write3, launch = launchInstalledBrowser
   let base = typeof args["base"] === "string" ? args["base"] : process.env["BSF_APP_URL"] ?? "";
   if (base === "") {
     try {
-      const m = JSON.parse(readFileSync78(".factory/sandbox/manifest.json", "utf8"));
+      const m = JSON.parse(readFileSync79(".factory/sandbox/manifest.json", "utf8"));
       base = m.app_url ?? waysOf(m).find((w) => w.address !== null)?.address ?? "";
     } catch {
     }
@@ -85105,7 +85164,7 @@ async function browserCommand(sub, args, write3, launch = launchInstalledBrowser
     return 2;
   }
   const timeout = Number(args["timeout"] ?? 60);
-  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join83(tmpdir13(), "bsf-sign-in-"));
+  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join84(tmpdir13(), "bsf-sign-in-"));
   const r = await runBrowserSession(
     {
       base,
@@ -85131,7 +85190,7 @@ var init_browser_session = __esm({
     init_sandbox();
     launchInstalledBrowser = async () => {
       const home = playwrightHome();
-      const entry = join83(home, "node_modules", "playwright-core", "index.mjs");
+      const entry = join84(home, "node_modules", "playwright-core", "index.mjs");
       if (!existsSync71(entry)) {
         mkdirSync45(home, { recursive: true });
         const r = spawnSyncPortable("npm", ["install", "--prefix", home, "--no-audit", "--no-fund", "playwright-core@1"], { stdio: "inherit" });
@@ -88730,8 +88789,8 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync79, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync46, existsSync as existsSync72, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
-import { dirname as dirname35, join as join84 } from "node:path";
+import { readFileSync as readFileSync80, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync46, existsSync as existsSync72, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
+import { dirname as dirname36, join as join85 } from "node:path";
 
 // src/lib/command-needs.ts
 var GITHUB_TOKEN_NEED = {
@@ -89467,7 +89526,7 @@ async function main(argv) {
       if (!SCHEMA_NAMES.includes(name)) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
-      const text2 = readFileSync79(file, "utf8");
+      const text2 = readFileSync80(file, "utf8");
       const doc = file.endsWith(".json") ? JSON.parse(text2) : parseYaml7(text2);
       try {
         assertValid(name, doc);
@@ -89521,7 +89580,7 @@ async function main(argv) {
       const gh = new GitHub({ repo: requireRepo() });
       const { detectEnforcement: detectEnforcement2, withBranchProtection: withBranchProtection2 } = await Promise.resolve().then(() => (init_enforcement(), enforcement_exports));
       const value = await detectEnforcement2(gh, await gh.defaultBranch());
-      writeFileSync45(file, withBranchProtection2(readFileSync79(file, "utf8"), value));
+      writeFileSync45(file, withBranchProtection2(readFileSync80(file, "utf8"), value));
       process.stdout.write(`enforcement: branch_protection ${value}${value === "off" ? " (this plan cannot require checks; the factory audits instead)" : ""}
 `);
       return 0;
@@ -89588,7 +89647,7 @@ async function main(argv) {
       const dry = args["dry-run"] === true;
       const done = writeBlock2(
         typeof args["root"] === "string" ? args["root"] : process.cwd(),
-        readFileSync79(text2, "utf8"),
+        readFileSync80(text2, "utf8"),
         typeof args["create"] === "string" ? args["create"] : fileForHarness2(process.env),
         dry
       );
@@ -89683,9 +89742,9 @@ async function main(argv) {
       const incoming = args["incoming"];
       const out = args["out"];
       if (typeof incoming !== "string" || typeof out !== "string") die("usage: bsf context merge-intent --existing PATH --incoming PATH --out PATH");
-      const existing = typeof args["existing"] === "string" && existsSync72(args["existing"]) ? readFileSync79(args["existing"], "utf8") : null;
+      const existing = typeof args["existing"] === "string" && existsSync72(args["existing"]) ? readFileSync80(args["existing"], "utf8") : null;
       const { mergeProductIntent: mergeProductIntent2 } = await Promise.resolve().then(() => (init_product_intent(), product_intent_exports));
-      writeFileSync45(out, mergeProductIntent2(existing, readFileSync79(incoming, "utf8")));
+      writeFileSync45(out, mergeProductIntent2(existing, readFileSync80(incoming, "utf8")));
       return 0;
     }
     case "contribute-corrections":
@@ -89732,15 +89791,15 @@ async function main(argv) {
       if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | summary | decide --id ID --accept|--reject | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools: runStaticTools2, baselinesFrom: baselinesFrom2, measuredCounts: measuredCounts2 } = await Promise.resolve().then(() => (init_gates_run(), gates_run_exports));
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
-      const candidate = loadManifestAt(join84(process.cwd(), ".factory/sandbox/manifest.json"));
+      const candidate = loadManifestAt(join85(process.cwd(), ".factory/sandbox/manifest.json"));
       const checks = candidate.kind === "ok" ? candidate.manifest.static_checks ?? [] : [];
       const env = closedEnv(process.cwd());
       const { results, unavailable } = await runStaticTools2(process.cwd(), env === null ? { checks } : { checks, env });
-      const existing = existsSync72(out) ? JSON.parse(readFileSync79(out, "utf8")) : { schema: "baselines/1", rules: {} };
+      const existing = existsSync72(out) ? JSON.parse(readFileSync80(out, "utf8")) : { schema: "baselines/1", rules: {} };
       const next = baselinesFrom2(existing, measuredCounts2(results), nowIso());
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
-      mkdirSync46(dirname35(out), { recursive: true });
+      mkdirSync46(dirname36(out), { recursive: true });
       writeFileSync45(out, `${JSON.stringify(next, null, 2)}
 `);
       const total = Object.values(next.rules).reduce((a, r) => a + r.count, 0);
@@ -89914,7 +89973,7 @@ function gateEvent() {
   const path5 = process.env["GITHUB_EVENT_PATH"];
   if (path5 !== void 0 && existsSync72(path5)) {
     try {
-      p = JSON.parse(readFileSync79(path5, "utf8"));
+      p = JSON.parse(readFileSync80(path5, "utf8"));
     } catch {
     }
   }
@@ -90055,7 +90114,7 @@ async function gatesFormal(args) {
     await maybeReportCheck(args, "failure", "A proof failed", said3, "factory/gate-formal");
     return 1;
   }
-  const cache2 = process.env[FORMAL_CACHE_ENV2] ?? join84(homedir7(), ".cache", "factory-formal");
+  const cache2 = process.env[FORMAL_CACHE_ENV2] ?? join85(homedir7(), ".cache", "factory-formal");
   const result = await runFormalGate2({
     root,
     list: listFromText(await disk.read(GUARDRAILS_PATH)),
@@ -90247,8 +90306,8 @@ var ROLLUP_WINDOW_DAYS = 30;
 var FACTORY_REQUIRED_CHECKS = ["factory/policy", GATES_CHECK];
 function runnerVersion() {
   try {
-    const here2 = dirname35(fileURLToPath2(import.meta.url));
-    return readFileSync79(join84(here2, "VERSION"), "utf8").trim();
+    const here2 = dirname36(fileURLToPath2(import.meta.url));
+    return readFileSync80(join85(here2, "VERSION"), "utf8").trim();
   } catch {
     return `${VERSION3} source`;
   }
@@ -90301,7 +90360,7 @@ async function measuredHealth(gh, cfg) {
   const enforcement = await measuredEnforcement2(gh, GATES_CHECK);
   if (enforcement !== null) out.enforcement = enforcement;
   try {
-    const garden = readFileSync79(join84(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
+    const garden = readFileSync80(join85(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden);
   } catch {
   }
@@ -90684,11 +90743,11 @@ ${why2}. ${BUDGET_REMEDY2}.
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
       "/tmp/gh-aw/safeoutputs.jsonl",
-      join84(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
+      join85(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
     ].filter((f) => f !== "" && existsSync72(f));
-    const said3 = candidates.map((f) => incompleteFrom2(readFileSync79(f, "utf8"))).find((x) => x !== null) ?? null;
+    const said3 = candidates.map((f) => incompleteFrom2(readFileSync80(f, "utf8"))).find((x) => x !== null) ?? null;
     if (said3 === null) {
-      const nothing = step === "builder" ? candidates.map((f) => nothingFrom2(readFileSync79(f, "utf8"))).find((x) => x !== null) ?? null : null;
+      const nothing = step === "builder" ? candidates.map((f) => nothingFrom2(readFileSync80(f, "utf8"))).find((x) => x !== null) ?? null : null;
       if (nothing === null) {
         process.stdout.write(`the ${step} agent reported nothing it could not do
 `);
@@ -90903,10 +90962,10 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     const steps2 = [];
     const stepsDir = typeof args["steps-dir"] === "string" ? args["steps-dir"] : void 0;
     if (stepsDir !== void 0 && existsSync72(stepsDir)) {
-      const walk5 = (d) => readdirSync31(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join84(d, e.name)) : e.name.endsWith(".json") ? [join84(d, e.name)] : []);
+      const walk5 = (d) => readdirSync31(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join85(d, e.name)) : e.name.endsWith(".json") ? [join85(d, e.name)] : []);
       for (const f of walk5(stepsDir)) {
         try {
-          steps2.push(JSON.parse(readFileSync79(f, "utf8")));
+          steps2.push(JSON.parse(readFileSync80(f, "utf8")));
         } catch {
           process.stdout.write(`  ${f} is not a StepReport; left out
 `);
@@ -91157,7 +91216,7 @@ async function budgetMeasureCommand(args) {
     // step record can leave them out instead of showing a zero.
     ...tokens === void 0 ? {} : { tokens }
   };
-  mkdirSync46(dirname35(out), { recursive: true });
+  mkdirSync46(dirname36(out), { recursive: true });
   writeFileSync45(out, `${JSON.stringify(measure, null, 2)}
 `);
   process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}
@@ -91176,7 +91235,7 @@ async function budgetSettleCommand(args) {
   let stepTokens;
   if (measuredPath !== void 0 && existsSync72(measuredPath)) {
     try {
-      const m = JSON.parse(readFileSync79(measuredPath, "utf8"));
+      const m = JSON.parse(readFileSync80(measuredPath, "utf8"));
       if (m.key === key && typeof m.agent_usd === "number") agentUsd = m.agent_usd;
       if (m.key === key && pipeline === void 0 && typeof m.pipeline === "string") pipeline = m.pipeline;
       if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
@@ -91241,9 +91300,9 @@ async function rederiveMonth(gh, store) {
   const pipelines = /* @__PURE__ */ new Map();
   for (const c of found.changes) {
     const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(ifBroken("a budget artifact", null, "Its pipeline is not corrected."));
-    const file = dir === null ? null : join84(dir, "measure.json");
+    const file = dir === null ? null : join85(dir, "measure.json");
     if (file === null || !existsSync72(file)) continue;
-    const m = JSON.parse(readFileSync79(file, "utf8"));
+    const m = JSON.parse(readFileSync80(file, "utf8"));
     if (typeof m.pipeline === "string") pipelines.set(c.key, m.pipeline);
   }
   for (let attempt = 0; ; attempt++) {
@@ -91465,7 +91524,7 @@ async function gardenCommand(second, args) {
     const planFile = args["plan"];
     const out = args["out"];
     if (typeof planFile !== "string" || typeof out !== "string") die(usage3);
-    const plan = JSON.parse(readFileSync79(planFile, "utf8"));
+    const plan = JSON.parse(readFileSync80(planFile, "utf8"));
     const checked2 = await garden.checkGarden({ root, list: list2, plan, staticTools });
     writeFileSync45(out, `${JSON.stringify(checked2)}
 `);
@@ -91528,7 +91587,7 @@ async function gardenCommand(second, args) {
     return 0;
   }
   if (second !== void 0) die(usage3);
-  const checked = typeof args["checked"] === "string" ? JSON.parse(readFileSync79(args["checked"], "utf8")) : await garden.checkGarden({ root, list: list2, plan: garden.planGarden(list2, await store.get(AUDIT_PATH2, "garden-audit"), root), staticTools });
+  const checked = typeof args["checked"] === "string" ? JSON.parse(readFileSync80(args["checked"], "utf8")) : await garden.checkGarden({ root, list: list2, plan: garden.planGarden(list2, await store.get(AUDIT_PATH2, "garden-audit"), root), staticTools });
   const key = process.env["ANTHROPIC_API_KEY"] ?? "";
   const ai = key === "" ? null : await gardenAI(cfg, gh, key, now);
   if (ai === null) process.stdout.write("no model key here, so the written rules are not read tonight\n");
@@ -91610,9 +91669,9 @@ async function conflictsCommand(args, second, third) {
     const { rebuildContext: rebuildContext2 } = await Promise.resolve().then(() => (init_conflicts(), conflicts_exports));
     const ctx = await rebuildContext2(gh, item.pr);
     mkdirSync46(args["out"], { recursive: true });
-    writeFileSync45(join84(args["out"], "change.diff"), ctx.change);
-    writeFileSync45(join84(args["out"], "main-since.diff"), ctx.mainSince);
-    writeFileSync45(join84(args["out"], "files.txt"), `${ctx.files.join("\n")}
+    writeFileSync45(join85(args["out"], "change.diff"), ctx.change);
+    writeFileSync45(join85(args["out"], "main-since.diff"), ctx.mainSince);
+    writeFileSync45(join85(args["out"], "files.txt"), `${ctx.files.join("\n")}
 `);
     process.stdout.write(`PR #${item.pr}: ${ctx.files.length} file(s); main changed ${ctx.mainSince === "" ? "none" : "some"} of them since
 `);
@@ -91679,7 +91738,7 @@ async function reviewCommand(second, args) {
   if (second === "route") {
     const file = args["failures"];
     if (typeof file !== "string") die("usage: bsf review route --failures PATH");
-    const failures = JSON.parse(readFileSync79(file, "utf8"));
+    const failures = JSON.parse(readFileSync80(file, "utf8"));
     const r = await runReviewRoute({
       gh,
       now: nowIso(),
@@ -91737,7 +91796,7 @@ ${invalid}
   const text2 = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync46(dirname35(out), { recursive: true });
+    mkdirSync46(dirname36(out), { recursive: true });
     writeFileSync45(out, `${text2}
 `);
   } else {
@@ -91812,7 +91871,7 @@ async function brainstormCommand(id, args) {
   const text2 = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync46(dirname35(out), { recursive: true });
+    mkdirSync46(dirname36(out), { recursive: true });
     writeFileSync45(out, `${text2}
 `);
   } else {
@@ -91865,7 +91924,7 @@ Model cost: $${report.spentUsd.toFixed(4)}
   return report.kind === "failed" ? 1 : 0;
 }
 async function liveCommand(second, args) {
-  const pjoin = join84;
+  const pjoin = join85;
   const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync3, statSync: statSync23, appendFileSync: appendFileSync12 } = await import("node:fs");
   const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
   const pidFile = pjoin(dir, "serve.pid");
@@ -92235,11 +92294,11 @@ async function uninstallCommand(args) {
   if (apply2) {
     for (const f of plan.files) {
       if (f === LOCAL_FACTORY_DIR || f.startsWith(`${LOCAL_FACTORY_DIR}/`)) continue;
-      rmSync15(join84(root, f), { force: true, recursive: true });
+      rmSync15(join85(root, f), { force: true, recursive: true });
     }
     for (const r of plan.rewrites) {
-      if (r.text === null) rmSync15(join84(root, r.path), { force: true });
-      else writeFileSync45(join84(root, r.path), r.text);
+      if (r.text === null) rmSync15(join85(root, r.path), { force: true });
+      else writeFileSync45(join85(root, r.path), r.text);
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer
@@ -92354,19 +92413,19 @@ ${outcome.headline}${outcome.action === null ? "" : `
 async function recompilePrepareCommand() {
   const { parseHosts: parseHosts2, addAllowedHosts: addAllowedHosts2 } = await Promise.resolve().then(() => (init_recompile(), recompile_exports));
   const root = process.cwd();
-  const domainsFile = join84(root, ".factory/sandbox/research-domains.txt");
+  const domainsFile = join85(root, ".factory/sandbox/research-domains.txt");
   if (!existsSync72(domainsFile)) {
     setOutput("changed", "false");
     return 0;
   }
-  const { hosts, rejected } = parseHosts2(readFileSync79(domainsFile, "utf8"));
+  const { hosts, rejected } = parseHosts2(readFileSync80(domainsFile, "utf8"));
   for (const host of rejected) process.stderr.write(`ignored, not a hostname: ${host}
 `);
   let changed = false;
   for (const role of ["builder", "builder-host"]) {
-    const file = join84(root, `.github/workflows/factory-role-${role}.md`);
+    const file = join85(root, `.github/workflows/factory-role-${role}.md`);
     if (!existsSync72(file)) continue;
-    const { text: text2, added } = addAllowedHosts2(readFileSync79(file, "utf8"), hosts);
+    const { text: text2, added } = addAllowedHosts2(readFileSync80(file, "utf8"), hosts);
     if (added.length === 0) continue;
     writeFileSync45(file, text2);
     changed = true;
@@ -92406,7 +92465,7 @@ function guardrailsRequireZero(file) {
 `);
     return 1;
   }
-  const doc = JSON.parse(readFileSync79(file, "utf8"));
+  const doc = JSON.parse(readFileSync80(file, "utf8"));
   const total = Object.values(doc.rules ?? {}).reduce((sum2, rule) => sum2 + (typeof rule.count === "number" ? rule.count : 0), 0);
   if (total > 0) {
     process.stdout.write(`${total} violation(s) remain. Setup is not finished until the count is zero.
@@ -92480,7 +92539,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       if (served.url !== null) {
         const { spawnControl: spawnControl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
         const { readPortsRecord: readPortsRecord2 } = await Promise.resolve().then(() => (init_ports(), ports_exports));
-        const chosen = readPortsRecord2(readFileSync79(infoFile, "utf8"));
+        const chosen = readPortsRecord2(readFileSync80(infoFile, "utf8"));
         spawnControl2({ workspace, infoFile, env: r.resolvedEnv, ...chosen === null ? {} : { port: chosen.control } });
       }
       if (served.appExpected && served.url === null) {
@@ -92530,15 +92589,16 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const loaded = loadManifest(process.cwd());
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync2 } = await import("node:fs");
-    const env = JSON.parse(readSync2(0, "utf8"));
+    const { env, token, secretBlob: blob } = JSON.parse(readSync2(0, "utf8"));
+    if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) die("The sandbox controller needs a fresh run token.");
     const { appLogHandler: appLogHandler2, controlHandler: controlHandler2, editHandler: editHandler2, runHandler: runHandler2, serveControl: serveControl2, CONTROL_PORT: CONTROL_PORT2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
-    const blob = process.env["FACTORY_SANDBOX_ENV"];
     const { tmpdir: controlTmpdir } = await import("node:os");
-    const logDir = join84(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
+    const logDir = join85(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     serveControl2(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT2,
+      token,
       controlHandler2({ manifest: loaded.manifest, workspace, env, infoFile, ...blob === void 0 ? {} : { secretBlob: blob } }),
       runHandler2({ manifest: loaded.manifest, workspace, env, ...blob === void 0 ? {} : { secretBlob: blob } }),
       appLogHandler2(blob === void 0 ? {} : { secretBlob: blob }),
@@ -92591,7 +92651,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { appLogFor: appLogFor2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     const { tmpdir: tmpdir14 } = await import("node:os");
     const lines = typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    let text2 = appLogFor2(join84(process.env["RUNNER_TEMP"] ?? tmpdir14(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    let text2 = appLogFor2(join85(process.env["RUNNER_TEMP"] ?? tmpdir14(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
     if (text2 === null) {
       const { askAppLog: askAppLog2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
       text2 = await askAppLog2(controlUrl2(), lines);
@@ -92600,7 +92660,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       process.stdout.write("no app log on this runner\n");
       return 0;
     }
-    mkdirSync46(dirname35(out), { recursive: true });
+    mkdirSync46(dirname36(out), { recursive: true });
     writeFileSync45(out, text2);
     process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
 `);
@@ -92620,7 +92680,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
     if (!existsSync72(file)) die(`${file} does not exist`);
     const { detectUiPaths: detectUiPaths2 } = await Promise.resolve().then(() => (init_ui_paths(), ui_paths_exports));
-    const manifest = JSON.parse(readFileSync79(file, "utf8"));
+    const manifest = JSON.parse(readFileSync80(file, "utf8"));
     const found = detectUiPaths2(process.cwd());
     writeFileSync45(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
 `);
@@ -92632,7 +92692,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
     if (!existsSync72(file)) die(`${file} does not exist`);
     const { pastedSecrets: pastedSecrets2 } = await Promise.resolve().then(() => (init_placeholders(), placeholders_exports));
-    const parsed = JSON.parse(readFileSync79(file, "utf8"));
+    const parsed = JSON.parse(readFileSync80(file, "utf8"));
     const problems = pastedSecrets2(Array.isArray(parsed.env) ? parsed.env : []);
     if (problems.length > 0) {
       for (const line of problems) process.stderr.write(`${line}
@@ -92661,7 +92721,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       manifest: loaded.manifest,
       workspace,
       env: started.resolvedEnv,
-      infoFile: join84(mkdtempSync8(join84(tmpdir14(), "bsf-dry-")), "app.json"),
+      infoFile: join85(mkdtempSync8(join85(tmpdir14(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}
 `)
     });
@@ -92680,7 +92740,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { applyEnvRepair: applyEnvRepair2 } = await Promise.resolve().then(() => (init_sandbox_repair(), sandbox_repair_exports));
     const input = process.env["BSF_SANDBOX_REPAIR"];
     if (input === void 0) die("No shared sandbox edit was supplied.");
-    const path5 = join84(process.cwd(), ".factory/sandbox/manifest.json");
+    const path5 = join85(process.cwd(), ".factory/sandbox/manifest.json");
     const manifest = loadManifestAt(path5);
     if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
     const repaired = applyEnvRepair2(manifest.manifest, JSON.parse(input));
@@ -92697,7 +92757,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
     const { readEdits: readEdits2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const { tmpdir: reportTmpdir } = await import("node:os");
-    const editLogDir = join84(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
+    const editLogDir = join85(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
     const edits = readEdits2(editLogDir);
     const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== void 0 ? [edit.recipe] : []);
     if (recipe.length > 0) {
@@ -92713,7 +92773,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     let report;
     try {
-      report = JSON.parse(readFileSync79(from, "utf8"));
+      report = JSON.parse(readFileSync80(from, "utf8"));
     } catch (error) {
       die(`${from}: ${error.message}`);
     }
@@ -92847,7 +92907,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
           const root = trustedRoot() ?? process.cwd();
           let yaml = null;
           try {
-            yaml = readFileSync79(join84(root, ".factory/definition/factory.yaml"), "utf8");
+            yaml = readFileSync80(join85(root, ".factory/definition/factory.yaml"), "utf8");
           } catch {
             yaml = null;
           }
@@ -92906,7 +92966,7 @@ async function modelsCommand() {
   return 0;
 }
 async function dashboardCommand(args) {
-  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname35(fileURLToPath2(import.meta.url)));
+  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname36(fileURLToPath2(import.meta.url)));
   if (dir === null) {
     die(
       "the built dashboard was not found. In a checkout, run `npm -w @bsf/dashboard run build` first, or pass --dir PATH to the directory holding its index.html."
@@ -93101,7 +93161,7 @@ async function contributeCorrectionsCommand(args) {
     if (!existsSync72(file)) {
       die(`${file} does not exist. Run \`bsf contribute-corrections\` first, read it, then --submit.`);
     }
-    const contribution = JSON.parse(readFileSync79(file, "utf8"));
+    const contribution = JSON.parse(readFileSync80(file, "utf8"));
     if (contribution.schema !== "contribution/1") {
       die(`${file} is not a contribution file`);
     }
@@ -93172,7 +93232,7 @@ share, then run:
   return 0;
 }
 function schemaSurfaceCommand(args) {
-  const frozenPath = join84(SCHEMA_DIR, "SURFACE.json");
+  const frozenPath = join85(SCHEMA_DIR, "SURFACE.json");
   const live = surfaceForDirectory(SCHEMA_DIR);
   if (args["freeze"] === true) {
     const newMajor = typeof args["new-major"] === "string" ? Number(args["new-major"]) : null;
@@ -93316,7 +93376,7 @@ async function specCheckCommand(args) {
   if (typeof file !== "string") die("usage: bsf spec check --file PATH [--pipeline P]");
   let spec;
   try {
-    spec = JSON.parse(readFileSync79(file, "utf8"));
+    spec = JSON.parse(readFileSync80(file, "utf8"));
   } catch (e) {
     process.stderr.write(`${file} is not JSON: ${e.message}
 `);
@@ -93345,7 +93405,7 @@ async function writeTriageCommand(id, args) {
   const gh = new GitHub({ repo: requireRepo() });
   let result;
   try {
-    result = JSON.parse(readFileSync79(from, "utf8"));
+    result = JSON.parse(readFileSync80(from, "utf8"));
   } catch (e) {
     const msg = `invalid JSON in ${from}: ${e.message}`;
     await recordStepRejection2(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", msg, nowIso()).catch(() => void 0);
@@ -93375,7 +93435,7 @@ async function fetchGateFailuresCommand(id, args) {
 `);
     return 0;
   }
-  mkdirSync46(dirname35(out), { recursive: true });
+  mkdirSync46(dirname36(out), { recursive: true });
   writeFileSync45(out, text2);
   process.stdout.write(`${id}'s gate failures -> ${out}
 `);
@@ -93515,7 +93575,7 @@ ${problems.map((p) => `  - ${p}`).join("\n")}
     const trialDir = typeof args["trial-dir"] === "string" ? args["trial-dir"] : "";
     const out = typeof args["out"] === "string" ? args["out"] : "";
     if (dir === "" || out === "") die("usage: bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]");
-    const extra = typeof args["extra"] === "string" && existsSync72(args["extra"]) ? JSON.parse(readFileSync79(args["extra"], "utf8")) : {};
+    const extra = typeof args["extra"] === "string" && existsSync72(args["extra"]) ? JSON.parse(readFileSync80(args["extra"], "utf8")) : {};
     const { renderSetupReport: renderSetupReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
     const r = await renderSetupReport2({
       gh,
@@ -93541,9 +93601,9 @@ ${problems.map((p) => `  - ${p}`).join("\n")}
     const file = typeof args["problems"] === "string" ? args["problems"] : "";
     if (!Number.isInteger(pr) || pr <= 0 || file === "") die("usage: bsf report check --pr N --problems FILE [--degraded FILE]");
     const notesFile = typeof args["degraded"] === "string" ? args["degraded"] : "";
-    const notes = notesFile !== "" && existsSync72(notesFile) ? JSON.parse(readFileSync79(notesFile, "utf8")) : [];
+    const notes = notesFile !== "" && existsSync72(notesFile) ? JSON.parse(readFileSync80(notesFile, "utf8")) : [];
     const { reportCheck: reportCheck2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-    await reportCheck2(gh, pr, JSON.parse(readFileSync79(file, "utf8")), notes);
+    await reportCheck2(gh, pr, JSON.parse(readFileSync80(file, "utf8")), notes);
     return 0;
   }
   die("usage: bsf report store ... | publish ... | setup ... | check ... | brief-context ... | brief-check ...");
@@ -93567,7 +93627,7 @@ async function addStandingGoals(path5, lane) {
     const { activeGoals: activeGoals2, goalLines: goalLines2, readGoals: readGoals2 } = await Promise.resolve().then(() => (init_standing_goals(), standing_goals_exports));
     const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore4(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
     if (lines.length === 0) return;
-    const doc = JSON.parse(readFileSync79(path5, "utf8"));
+    const doc = JSON.parse(readFileSync80(path5, "utf8"));
     writeFileSync45(path5, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
 `);
   } catch {
@@ -93591,7 +93651,7 @@ async function hardenContextCommand(id, args) {
 async function reviewCollectCommand(args) {
   const out = requireOut(args, "usage: bsf review-collect --out PATH");
   const root = trustedRoot() ?? process.cwd();
-  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join84(root, ".factory/definition/rubrics") });
+  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join85(root, ".factory/definition/rubrics") });
   process.stdout.write(`${r.runs} run(s) to grade${r.since === null ? "" : ` since ${r.since}`} -> ${r.wrote}
 `);
   return 0;
@@ -93778,7 +93838,7 @@ ${s.opening === "" ? "" : `      ${s.opening}
     notes: [report.note, fromGithubReal.note],
     ...classes === void 0 ? {} : { classesPath: classes },
     out,
-    reportPath: join84(repoPath, ".factory/guardrails/mining-report.json"),
+    reportPath: join85(repoPath, ".factory/guardrails/mining-report.json"),
     root: repoPath,
     now: nowIso()
   });
@@ -93837,7 +93897,7 @@ async function scoreCommand(args) {
   if (typeof runsPath !== "string" || typeof out !== "string") {
     die("usage: bsf score --runs PATH --out PATH [--repeat N]");
   }
-  const runs = JSON.parse(readFileSync79(runsPath, "utf8"));
+  const runs = JSON.parse(readFileSync80(runsPath, "utf8"));
   const rubrics = loadRubrics(".factory/definition/rubrics");
   if (rubrics.length === 0) die("the factory has no rubrics installed");
   const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? `anthropic:messages:${modelFor(await factoryConfig(), "scorer")}`;
@@ -93855,7 +93915,7 @@ async function scoreCommand(args) {
     process.stdout.write(`  not routed, the repeats disagreed: ${u}
 `);
   }
-  mkdirSync46(dirname35(out), { recursive: true });
+  mkdirSync46(dirname36(out), { recursive: true });
   writeFileSync45(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
 `);
   process.stdout.write(

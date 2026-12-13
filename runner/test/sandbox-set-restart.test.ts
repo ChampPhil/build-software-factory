@@ -119,7 +119,8 @@ describe("sandbox control server", () => {
     const started = new Promise<void>((resolve) => { markStarted = resolve; });
     const editReply = new Promise<{ status: number; body: RestartReport }>((resolve) => { finishEdit = resolve; });
     const ok = { status: 200, body: { ok: true, message: "Started", names: [] } };
-    const server = serveControl(0, async () => ok, async () => ({
+    const token = "bf".repeat(32);
+    const server = serveControl(0, token, async () => ok, async () => ({
       status: 200, body: { ok: true, exitCode: 0, message: "Checked", output: "" },
     }), undefined, async () => {
       markStarted();
@@ -129,7 +130,14 @@ describe("sandbox control server", () => {
     try {
       const address = server.address();
       if (address === null || typeof address === "string") throw new Error("The sandbox control server did not open a TCP port.");
-      const post = (path: string) => fetch(`http://127.0.0.1:${address.port}/${path}`, { method: "POST", body: "{}" });
+      const post = (path: string, key = token) => fetch(`http://127.0.0.1:${address.port}/${path}`, {
+        method: "POST", body: "{}", headers: { authorization: `Bearer ${key}` },
+      });
+      for (const endpoint of ["edit", "restart", "run", "app-log"]) {
+        const denied = await post(endpoint, "00".repeat(32));
+        expect(denied.status).toBe(401);
+        await denied.json();
+      }
       const editing = post("edit");
       await started;
       const rejected = await post("run");

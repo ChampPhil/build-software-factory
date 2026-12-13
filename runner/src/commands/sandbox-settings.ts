@@ -1,13 +1,15 @@
+import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { serverOf } from "../lib/ways.js";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { sandboxControlAuthorized, sandboxControlHeaders, sandboxControlTokenFile } from "../lib/sandbox-control.js";
 import { readPortsRecord } from "../lib/ports.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, REDACT_FILE, startedSecretValues, stopApp, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, REDACT_FILE, startedSecretValues, stopApp, shellBase, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -455,7 +457,9 @@ export function appLogHandler(ctx: { readonly secretBlob?: string; readonly logF
 export function askAppLog(url: string, lines: number, timeoutMs = 30_000): Promise<string | null> {
   return new Promise((resolve) => {
     const payload = JSON.stringify({ lines });
-    const req = request(`${url}/app-log`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url, payload);
+    if (headers === null) return resolve(null);
+    const req = request(`${url}/app-log`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => resolve(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
@@ -469,6 +473,7 @@ export function askAppLog(url: string, lines: number, timeoutMs = 30_000): Promi
 /** Listen for restart, edit, run and app-log requests until the process ends. */
 export function serveControl(
   port: number,
+  token: string,
   handle: ReturnType<typeof controlHandler>,
   run?: ReturnType<typeof runHandler>,
   appLog?: ReturnType<typeof appLogHandler>,
@@ -480,6 +485,9 @@ export function serveControl(
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (!sandboxControlAuthorized(token, req.headers.authorization)) {
+      return send(401, { ok: false, message: "This request does not have access to the sandbox controller.", names: [] });
+    }
     const isRun = req.url === "/run" && run !== undefined;
     const isLog = req.url === "/app-log" && appLog !== undefined;
     const isEdit = req.url === "/edit" && edit !== undefined;
@@ -549,13 +557,20 @@ export function spawnControl(opts: {
 }): void {
   const cli = process.argv[1];
   if (cli === undefined) return;
+  const token = randomBytes(32).toString("hex");
+  const tokenFile = sandboxControlTokenFile(opts.infoFile);
+  const pendingFile = `${tokenFile}.${randomBytes(12).toString("hex")}`;
+  writeFileSync(pendingFile, token, { mode: 0o600, flag: "wx" });
+  renameSync(pendingFile, tokenFile);
   const log = openSync(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-control.log"), "a");
   const child = spawn(process.execPath, [cli, "sandbox", "control", "--port", String(opts.port ?? CONTROL_PORT), "--workspace", opts.workspace, "--info-file", opts.infoFile], {
     cwd: opts.workspace,
     detached: true,
+    env: shellBase(),
     stdio: ["pipe", log, log],
   });
-  child.stdin?.end(JSON.stringify(opts.env));
+  closeSync(log);
+  child.stdin?.end(JSON.stringify({ env: opts.env, token, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
   child.unref();
 }
 
@@ -581,7 +596,9 @@ export function askControl(url: string, set: readonly string[], timeoutMs = 600_
   return new Promise((resolve) => {
     const failed = (why: string) => resolve({ ok: false, message: why, names: [] });
     const payload = JSON.stringify({ set });
-    const req = request(`${url}/restart`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const req = request(`${url}/restart`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {
@@ -607,7 +624,9 @@ export function askEdit(url: string, edit: EditRequest, timeoutMs = 600_000): Pr
   return new Promise((resolve) => {
     const failed = (why: string) => resolve({ ok: false, message: why, names: [] });
     const payload = JSON.stringify(edit);
-    const req = request(`${url}/edit`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const req = request(`${url}/edit`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {

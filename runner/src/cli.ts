@@ -4275,15 +4275,18 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const loaded = loadManifest(process.cwd());
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
-    const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
+    const { env, token, secretBlob: blob } = JSON.parse(readSync(0, "utf8")) as {
+      env: Record<string, string>; token: string; secretBlob?: string;
+    };
+    if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) die("The sandbox controller needs a fresh run token.");
     const { appLogHandler, controlHandler, editHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
-    const blob = process.env["FACTORY_SANDBOX_ENV"];
     const { tmpdir: controlTmpdir } = await import("node:os");
     const logDir = join(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
+      token,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       appLogHandler(blob === undefined ? {} : { secretBlob: blob }),

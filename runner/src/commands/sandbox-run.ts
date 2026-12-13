@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { sandboxControlHeaders } from "../lib/sandbox-control.js";
 import { request } from "node:http";
 import { redactValues, shellBase, startedSecretValues, parseDotenv, type SandboxManifest } from "./sandbox.js";
 import { tmpdir } from "node:os";
@@ -120,7 +121,9 @@ export function askRun(url: string, req: RunRequest, timeoutMs = MAX_RUN_MS + 60
   return new Promise((resolve) => {
     const failed = (why: string) => resolve({ ok: false, exitCode: null, message: why, output: "" });
     const payload = JSON.stringify(req);
-    const r = request(`${url}/run`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+    const headers = sandboxControlHeaders(url, payload);
+    if (headers === null) return failed("This role does not have access to the sandbox controller.");
+    const r = request(`${url}/run`, { method: "POST", headers, timeout: timeoutMs }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {
