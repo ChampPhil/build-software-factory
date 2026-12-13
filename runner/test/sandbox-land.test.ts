@@ -65,7 +65,7 @@ describe("landing", () => {
   }
   const store = { data: { readJson: async () => ({ needs: "n", reported_at: "x", reports: 1 }) }, put: vi.fn(async () => "sha") };
 
-  it("merges, marks the reports repaired, and verifies the stuck changes again", async () => {
+  it("merges and verifies the affected changes again", async () => {
     const g = gh(files);
     const r = await landAmendment({
       gh: g as never, store: store as never, ledger, pr: 40, now: "2026-11-22T00:00:00Z", log: () => {},
@@ -79,7 +79,6 @@ describe("landing", () => {
     // for a verifier's checkout); a label by the App would be refused there.
     expect(g.calls.filter(([m, p]) => m === "PUT" && p.endsWith("/update-branch")).map(([, p]) => p)).toEqual(["repos/o/r/pulls/22/update-branch", "repos/o/r/pulls/24/update-branch"]);
     expect(g.calls.some(([m, p]) => m === "POST" && p.endsWith("/labels"))).toBe(false);
-    expect(store.put).toHaveBeenCalled();
   });
 
   it("asks by label only for a change already level with main, which has nothing to update", async () => {

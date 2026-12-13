@@ -11,7 +11,7 @@
  * data ref, so a rebuild needs neither a pull request nor a person.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FactoryStore, json } from "../lib/store.js";
 import type { GitHub } from "../lib/github.js";
@@ -20,10 +20,8 @@ import { discoverSurfaces, listFiles } from "../lib/surfaces.js";
 import { guidanceFor } from "../lib/surface-guidance.js";
 import {
   DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, chooseDataReader, snapshotPaths, cleanUnproven, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
-  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface, type Unproven,
+  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type Unproven,
 } from "../lib/picture.js";
-import { recordReport } from "./sandbox-reports.js";
-import { MANIFEST_PATH } from "./sandbox.js";
 import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
 
 const git = (root: string, args: string[]): string | null => {
@@ -84,7 +82,6 @@ export async function collect(o: { store: FactoryStore; root: string; out: strin
 export interface WriteResult {
   picture: Picture;
   rejected: { name: string; why: string }[];
-  repairs: number;
 }
 
 /**
@@ -133,32 +130,7 @@ export async function writePicture(o: {
   changes.push({ path: PICTURE_PATH, content: json(picture) });
   await o.store.put(changes, `picture: built from ${picture.commit.slice(0, 7)}`);
 
-  const repairs = await proposeRepairs(o.store, o.root, kept, o.now);
-  return { picture, rejected, repairs };
-}
-
-function sandboxText(root: string): string | null {
-  const dir = join(root, ".factory", "sandbox");
-  if (!existsSync(dir)) return null;
-  return readdirSync(dir).filter((n) => /^manifest\./.test(n)).map((n) => readFileSync(join(dir, n), "utf8")).join("\n");
-}
-
-async function proposeRepairs(store: FactoryStore, root: string, kept: readonly ProvenSurface[], now: string): Promise<number> {
-  const manifest = sandboxText(root);
-  // No sandbox yet: setup builds it, and it starts from these surfaces.
-  if (manifest === null) return 0;
-  let n = 0;
-  for (const s of kept) {
-    if (manifest.includes(s.proof.command)) continue;
-    await recordReport(store, {
-      role: "picture",
-      needs: `The sandbox starts "${s.proof.command}" (the ${s.name} surface)`,
-      paths: [MANIFEST_PATH],
-      why: `The picture agent started it by hand and it answered, but the sandbox's manifest does not run it. Evidence: ${s.evidence}`,
-    }, undefined, now);
-    n++;
-  }
-  return n;
+  return { picture, rejected };
 }
 
 /** The surfaces a builder or verifier looks at: sizes, the repo's own tools, and what is worth checking. */
@@ -250,7 +222,6 @@ export async function pictureCommand(
     const r = await writePicture({ store, root, dir: args["dir"], now: deps.now });
     process.stdout.write(`stored the picture: ${r.picture.surfaces.length} surface(s), ${(r.picture.parts ?? []).length} note(s)\n`);
     for (const x of r.rejected) process.stdout.write(`not kept: ${x.name} -- ${x.why}\n`);
-    if (r.repairs > 0) process.stdout.write(`${r.repairs} start command(s) sent to the sandbox repair path\n`);
     return 0;
   }
   if (second === "show") {

@@ -151,18 +151,6 @@ const stored = (): { status: string; waiting?: { state: string; for: string; end
 beforeEach(() => files.clear());
 
 describe("what the lifecycle writes on the request", () => {
-  it("a change the sandbox could not judge says it waits for a repair, and what ends that", async () => {
-    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
-    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
-    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
-    const { gh } = fakeGh([{ name: "factory/gate-static", status: "completed", conclusion: "success" }, { name: "factory/gates", status: "completed", conclusion: "failure" }]);
-    const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
-    expect(r.next).toBe("wait_sandbox");
-    expect(stored().waiting).toMatchObject({ state: "wait_sandbox" });
-    expect(stored().waiting!.for).toMatch(/repair to the sandbox/);
-    expect(stored().waiting!.ends_when).toMatch(/checked again/);
-  });
-
   it("a change handed back to the builder says so, and the next run clears it", async () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
     const { gh } = fakeGh([{ name: "factory/gate-static", status: "completed", conclusion: "failure" }, { name: "factory/gates", status: "completed", conclusion: "failure" }]);

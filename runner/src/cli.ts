@@ -476,8 +476,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Write the manifest from the best measured round, at the tier it reached, with what it proved.
   bsf sandbox land --pr N --main PATH --candidate PATH   (AMEND in the environment)
       Merge a sandbox amendment when it is safe to, and verify again the changes it was for.
-  bsf sandbox release   (AMEND in the environment)
-      An amendment that never reached a trial: its reports wait again, the attempt not counted.
   bsf dashboard-link --repo owner/name
       Print the link that opens the shared dashboard on that repository, with
       the repository already filled in at sign-in. Exits non-zero, saying why,
@@ -2195,11 +2193,6 @@ ${words.reason}. ${words.action}.
         : `PR #${pr} ${merged ? "merged" : "closed"}: ${r.workItem} is ${r.status}` +
             (r.runsUpdated.length > 0 ? `; run(s) ${r.runsUpdated.join(", ")} updated` : "") + "\n",
     );
-    const { FactoryStore } = await import("./lib/store.js");
-    const { sweepReports } = await import("./commands/sandbox-reports.js");
-    const store = new FactoryStore(gh);
-    const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}\n`);
     // The dashboard reads the index the rollup rebuilds. Without this it was rebuilt only when a run ended and on
     // a timer, so a merge showed as "0 merged" until the next one. The rollup workflow serialises itself.
     if (r.workItem !== null) {
@@ -2608,7 +2601,6 @@ async function rollupCommand(args: Args): Promise<number> {
       proposals_pending: loadGuardrails(process.cwd()).guardrails.filter((g) => g.status === "proposed").length,
     },
     health: await measuredHealth(gh, cfg),
-    amendmentFits: () => amendmentFits(gh, cfg),
     forceHardening: args["force-hardening"] === true,
     includeHardeningComments: true,
     ...(args["plan"] === true ? { plan: true } : {}),
@@ -2617,8 +2609,7 @@ async function rollupCommand(args: Args): Promise<number> {
   process.stdout.write(
     `${report.metrics.runs} run(s) in the last ${report.metrics.window_days} days; ` +
       `${report.metrics.merged} merged; $${report.metrics.spend_usd.toFixed(2)} spent\n` +
-      `${report.dispatchReason}\n` +
-      (report.amendment === undefined ? "" : `${report.amendment}\n`),
+      `${report.dispatchReason}\n`,
   );
   if (report.paused.length > 0) {
     process.stdout.write(`paused: ${report.paused.join(", ")}\n`);
@@ -2996,15 +2987,6 @@ async function budgetStatusCommand(): Promise<number> {
   for (const [p, v] of Object.entries(doc.spent_usd)) process.stdout.write(`  ${p}: $${v.toFixed(4)}\n`);
   for (const f of doc.inflight) process.stdout.write(`  running ${f.key} (${f.role}): allowed up to $${(f.agent_ceiling_usd + f.detection_ceiling_usd).toFixed(2)}\n`);
   return 0;
-}
-
-/** Whether the budget has room for a sandbox amendment's largest step: one setup round. */
-async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryConfig>>): Promise<{ ok: boolean; reason: string }> {
-  const { FactoryStore } = await import("./lib/store.js");
-  // A budget record that is there and cannot be read stops the step; it is never read as "no spend yet".
-  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH);
-  const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
 
 /**
@@ -4352,7 +4334,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     // a free change to this run's own sandbox. Applies at once, for this run
     // only, and is recorded with its label and reason, never a value. A
     // sandbox_is_wrong edit is carried into the shared recipe once this run
-    // ends: `bsf sandbox report` reads it back and starts an amendment.
+    // ends: the shared repair workflow reads it back and trials the new recipe.
     const set: string[] = [];
     const secretAs: string[] = [];
     const unset: string[] = [];
@@ -4542,15 +4524,9 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const problems = inadequacyProblems(report);
     if (problems.length > 0) die(`the sandbox report was rejected:\n  - ${problems.join("\n  - ")}`);
-    const { recordReport, sweepReports } = await import("./commands/sandbox-reports.js");
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const store = new FactoryStore(gh);
-    const now = nowIso();
-    const workItem = typeof args["work-item"] === "string" ? args["work-item"] : undefined;
-    await recordReport(store, report as InadequacyReport, workItem, now);
-    const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}\n`);
+    const { redactValues, startedSecretValues } = await import("./commands/sandbox.js");
+    const needs = redactValues((report as InadequacyReport).needs, startedSecretValues(editLogDir));
+    process.stdout.write(`The run could not finish a sandbox check: ${needs.replace(/\s+/g, " ").trim()}\n`);
     return 0;
   }
   if (second === "check") {
@@ -4694,27 +4670,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     setOutput("merged", String(r.merged));
     return 0;
   }
-  if (second === "release") {
-    // `bsf sandbox release`, with AMEND: the amendment ended before any
-    // trial, so its reports wait again and the attempt does not count.
-    const amendRaw = process.env["AMEND"] ?? "";
-    if (amendRaw.trim() === "") return 0;
-    let keys: string[] = [];
-    try {
-      keys = ((JSON.parse(amendRaw) as { reports?: { key?: unknown }[] }).reports ?? [])
-        .map((r) => r.key)
-        .filter((k): k is string => typeof k === "string");
-    } catch (e) {
-      die(`AMEND is not JSON: ${(e as Error).message}`);
-    }
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const { releaseReports } = await import("./commands/sandbox-reports.js");
-    const n = await releaseReports(new FactoryStore(gh), keys);
-    process.stdout.write(`${n} report(s) wait again: the amendment never reached a trial\n`);
-    return 0;
-  }
-  die("usage: bsf sandbox start | check | trial | freeze | land | release");
+  die("usage: bsf sandbox start | check | trial | freeze | land");
 }
 
 async function modelsCommand(): Promise<number> {

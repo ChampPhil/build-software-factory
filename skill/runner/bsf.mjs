@@ -19230,13 +19230,13 @@ async function countSkips(root) {
   return count2;
 }
 async function listSourceFiles(root) {
-  const { readdirSync: readdirSync32 } = await import("node:fs");
+  const { readdirSync: readdirSync31 } = await import("node:fs");
   const out = [];
   const walk5 = (dir, depth) => {
     if (depth > 8) return;
     let entries;
     try {
-      entries = readdirSync32(dir, { withFileTypes: true });
+      entries = readdirSync31(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -28027,205 +28027,6 @@ net.createServer((c) => { const u = net.connect(to, "127.0.0.1"); c.pipe(u).pipe
   }
 });
 
-// src/commands/sandbox-reports.ts
-var sandbox_reports_exports = {};
-__export(sandbox_reports_exports, {
-  MAX_ATTEMPTS: () => MAX_ATTEMPTS,
-  REPORTS: () => REPORTS,
-  escalationIssue: () => escalationIssue,
-  markLanded: () => markLanded,
-  recordReport: () => recordReport,
-  releaseReports: () => releaseReports,
-  reportState: () => reportState,
-  reportsHolding: () => reportsHolding,
-  sweepReports: () => sweepReports
-});
-async function recordReport(store, r, workItem, now) {
-  const key = inadequacyKey(r);
-  const path5 = `${REPORTS}${key}.json`;
-  const seen = await store.data.readJson(path5);
-  const entry = {
-    ...seen ?? {},
-    role: r.role,
-    needs: r.needs,
-    paths: r.paths,
-    why: r.why,
-    ...r.needs_the_change === true ? { needs_the_change: true } : {},
-    ...workItem === void 0 ? seen?.work_item === void 0 ? {} : { work_item: seen.work_item } : { work_item: workItem },
-    reported_at: seen?.reported_at ?? now,
-    last_reported_at: now,
-    reports: (seen?.reports ?? 0) + 1
-  };
-  if (r.needs_the_change !== true && "needs_the_change" in entry) delete entry.needs_the_change;
-  await store.put([{ path: path5, content: json(entry) }], `sandbox report ${key}: ${r.needs.slice(0, 60)}`);
-  return key;
-}
-function reportState(d, ledger, now = (/* @__PURE__ */ new Date()).toISOString(), amendmentRunning = true) {
-  if (d.dropped_at !== void 0 || d.escalated_at !== void 0) return { state: "done" };
-  if (d.dispatched_at !== void 0) {
-    const last = d.last_reported_at ?? d.reported_at;
-    if (d.landed_at !== void 0) {
-      if (last <= d.landed_at) return { state: "done" };
-    } else {
-      const age = Date.parse(now) - Date.parse(d.dispatched_at);
-      if (age < (amendmentRunning ? amendmentGiveUpMs() : amendmentEndedMs())) return { state: "in_amendment" };
-    }
-    if ((d.attempts ?? 1) >= limit("sandbox_repair_attempts")) {
-      return { state: "escalate", why: `${d.attempts ?? 1} amendment(s) did not give the sandbox what this needs` };
-    }
-    return { state: "ready", why: "its last amendment did not fix it" };
-  }
-  if (d.needs_the_change !== true || d.work_item === void 0) return { state: "ready" };
-  if (ledger.open.some((o) => o.work_item === d.work_item)) return { state: "waits_for_merge" };
-  const recent = ledger.recent.find((o) => o.work_item === d.work_item);
-  if (recent !== void 0 && recent.merged_at === void 0) {
-    return { state: "dropped", why: `its change (${d.work_item}) closed without merging` };
-  }
-  return { state: "ready" };
-}
-async function amendmentUnderWay(gh) {
-  const active = await Promise.all(
-    ["queued", "in_progress", "waiting", "pending"].map(
-      (st) => gh.get(`repos/${gh.repo}/actions/workflows/factory-setup.yml/runs?status=${st}&per_page=1`).then((x) => x.total_count ?? 0, () => 0)
-    )
-  );
-  const openSetupPrs = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=100`).then((ps) => ps.filter((p) => p.head.ref.startsWith("factory/setup-")).length, () => 0);
-  return active.some((n) => n > 0) || openSetupPrs > 0;
-}
-function escalationIssue(items) {
-  const needs = items.map((d) => `- **${d.needs}** (reported ${d.reports} time(s), by the ${d.role})
-  ${d.why}`).join("\n");
-  return {
-    title: items.length === 1 ? `The sandbox cannot repair itself: ${items[0]?.needs.slice(0, 80) ?? ""}` : `The sandbox cannot repair itself (${items.length} needs)`,
-    body: `The factory tried ${limit("sandbox_repair_attempts")} amendments of its sandbox for what is below, and the roles still cannot exercise it. It will not try again on its own.
-
-${needs}
-
-Each amendment's run and PR are in the factory-setup workflow's history. What usually helps: a test mode or test credential for the provider (named in \`FACTORY_SANDBOX_ENV\`), or a way to sign in that the app offers in development. Once the sandbox can do it, close this issue; a new report starts a new repair.`
-  };
-}
-async function sweepReports(opts) {
-  const ready = [];
-  const marks2 = [];
-  let waiting = 0;
-  let dropped = 0;
-  const pending = [];
-  const escalate = [];
-  const stored = [];
-  for (const path5 of await opts.store.data.list(REPORTS)) {
-    const d = await opts.store.data.readJson(path5);
-    if (d !== null) stored.push({ path: path5, d });
-  }
-  const awaiting = stored.some(({ d }) => d.dispatched_at !== void 0 && d.landed_at === void 0 && d.escalated_at === void 0 && d.dropped_at === void 0);
-  const running = awaiting ? await amendmentUnderWay(opts.gh) : false;
-  for (const { path: path5, d } of stored) {
-    const st = reportState(d, opts.ledger, opts.now, running);
-    if (st.state === "waits_for_merge") waiting += 1;
-    if (st.state === "dropped") {
-      dropped += 1;
-      marks2.push({ path: path5, content: json({ ...d, dropped_at: opts.now, dropped_why: st.why }) });
-    }
-    if (st.state === "ready") pending.push({ path: path5, d });
-    if (st.state === "escalate") escalate.push({ path: path5, d });
-  }
-  const underWay = (pending.length > 0 || escalate.length > 0) && (awaiting ? running : await amendmentUnderWay(opts.gh));
-  const room = pending.length > 0 && !underWay && opts.fits !== void 0 ? await opts.fits() : { ok: true, reason: "" };
-  const busy = underWay;
-  if (!room.ok) pending.length = 0;
-  let issue;
-  if (!busy && escalate.length > 0 && opts.plan !== true) {
-    const { title, body } = escalationIssue(escalate.map(({ path: path5, d }) => ({ ...d, key: keyOf(path5) })));
-    issue = await opts.gh.send("POST", `repos/${opts.gh.repo}/issues`, { title, body }).then((r) => r.number, () => void 0);
-    for (const { path: path5, d } of escalate) {
-      marks2.push({ path: path5, content: json({ ...d, escalated_at: opts.now, ...issue === void 0 ? {} : { issue } }) });
-    }
-  }
-  if (!busy) {
-    for (const { path: path5, d } of pending) {
-      ready.push({
-        role: d.role,
-        needs: d.needs,
-        paths: d.paths,
-        why: d.why,
-        key: keyOf(path5),
-        ...d.work_item === void 0 ? {} : { work_item: d.work_item }
-      });
-      const { landed_at: _landed, ...rest } = d;
-      void _landed;
-      marks2.push({ path: path5, content: json({ ...rest, dispatched_at: opts.now, attempts: (d.attempts ?? 0) + 1 }) });
-    }
-  }
-  if (marks2.length > 0 && opts.plan !== true) {
-    await opts.store.put(marks2, `sandbox reports: ${ready.length} to an amendment, ${dropped} dropped, ${busy ? 0 : escalate.length} put to a person`);
-  }
-  if (ready.length > 0 && opts.plan !== true) {
-    await opts.gh.dispatchWorkflow("factory-setup.yml", void 0, { amend: JSON.stringify({ reports: ready }) });
-  }
-  const escalated = busy ? 0 : escalate.length;
-  const why2 = [
-    ready.length > 0 ? `started factory-setup to amend the sandbox for ${ready.length} report(s)` : "",
-    escalated > 0 ? `put ${escalated} report(s) to a person${issue === void 0 ? "" : ` in #${issue}`} after ${limit("sandbox_repair_attempts")} amendments` : "",
-    busy ? "an amendment is already under way; the reports wait for the next one" : "",
-    !room.ok ? `the reports wait for budget: ${room.reason}` : "",
-    ready.length === 0 && !busy && waiting > 0 ? `${waiting} report(s) wait for their change to merge` : ""
-  ].filter((x) => x !== "").join("; ") || "no report waiting";
-  return { dispatched: ready.length, waiting: busy ? waiting + pending.length : waiting, dropped, escalated, why: why2 };
-}
-function keyOf(path5) {
-  return path5.slice(REPORTS.length).replace(/\.json$/, "");
-}
-async function markLanded(store, keys, now) {
-  const marks2 = [];
-  for (const key of keys) {
-    const path5 = `${REPORTS}${key}.json`;
-    const d = await store.data.readJson(path5);
-    if (d === null) continue;
-    marks2.push({ path: path5, content: json({ ...d, landed_at: now }) });
-  }
-  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} repaired by an amendment`);
-  return marks2.length;
-}
-async function releaseReports(store, keys) {
-  const marks2 = [];
-  for (const key of keys) {
-    const path5 = `${REPORTS}${key}.json`;
-    const d = await store.data.readJson(path5);
-    if (d?.dispatched_at === void 0 || d.landed_at !== void 0) continue;
-    const { dispatched_at: _d, ...rest } = d;
-    void _d;
-    marks2.push({ path: path5, content: json({ ...rest, attempts: Math.max(0, (d.attempts ?? 1) - 1) }) });
-  }
-  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} back to waiting, their amendment never ran`);
-  return marks2.length;
-}
-async function reportsHolding(store, workItem, since2) {
-  const held2 = [];
-  for (const path5 of await store.data.list(REPORTS)) {
-    const d = await store.data.readJson(path5).catch(ifBroken("a stored sandbox report", null, "It is not counted."));
-    if (d === null || d.work_item !== workItem) continue;
-    if (d.dropped_at !== void 0 || d.escalated_at !== void 0) continue;
-    const last = d.last_reported_at ?? d.reported_at;
-    if (last < since2) continue;
-    if (d.landed_at !== void 0 && last <= d.landed_at) continue;
-    held2.push(path5.slice(REPORTS.length).replace(/\.json$/, ""));
-  }
-  return held2;
-}
-var REPORTS, MAX_ATTEMPTS, amendmentGiveUpMs, amendmentEndedMs;
-var init_sandbox_reports = __esm({
-  "src/commands/sandbox-reports.ts"() {
-    "use strict";
-    init_store();
-    init_sandbox();
-    init_limits();
-    init_factory_fault();
-    REPORTS = "sandbox-reports/";
-    MAX_ATTEMPTS = LIMITS.sandbox_repair_attempts.default;
-    amendmentGiveUpMs = () => limit("amendment_give_up_minutes") * 6e4;
-    amendmentEndedMs = () => limit("amendment_ended_minutes") * 6e4;
-  }
-});
-
 // src/commands/sandbox-land.ts
 var sandbox_land_exports = {};
 __export(sandbox_land_exports, {
@@ -28281,8 +28082,6 @@ async function landAmendment(opts) {
     return { merged: false, blockers: [why2], reverified: [] };
   }
   opts.log(`merged #${opts.pr}: it changes only the sandbox and proves at least what main's did`);
-  const keys = opts.amend.reports.map((r) => r.key).filter((k) => typeof k === "string");
-  await markLanded(opts.store, keys, opts.now);
   const items = new Set(opts.amend.reports.map((r) => r.work_item).filter((w) => typeof w === "string"));
   const prs = [...new Set(opts.ledger.open.filter((o) => items.has(o.work_item) && typeof o.pr === "number").map((o) => o.pr))];
   const reverified = [];
@@ -28318,7 +28117,6 @@ function amendmentSummary(main2, candidate, runUrl = null) {
 var init_sandbox_land = __esm({
   "src/commands/sandbox-land.ts"() {
     "use strict";
-    init_sandbox_reports();
     init_sandbox();
   }
 });
@@ -33929,8 +33727,6 @@ async function finishRun(opts) {
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt, ...d.next === "escalate" ? { cause: "stopped_trying" } : {} };
       if (d.next === "retry" || d.next === "escalate") {
-        const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
-        const stuck = gateVerdicts(checks).staticGate !== "failed" && !untested ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(ifBroken("the sandbox reports filed during this run", [], "None are counted, so the change may go back to the builder for the sandbox's fault.")) : [];
         const read = await verifierOutcomeOrFault(store, item.id, head);
         const outcome = read.outcome;
         const kind = failureKind(agentOnlyFailure(checks), outcome);
@@ -33938,13 +33734,6 @@ async function finishRun(opts) {
         if (read.broke !== null) {
           report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt, cause: "unreadable" };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
-        } else if (stuck.length > 0 && kind !== "change_rejected") {
-          report = {
-            next: "wait_sandbox",
-            reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
-            pr,
-            attempt: opts.attempt
-          };
         } else if (kind === "needs_person") {
           const needs = outcome.needs ?? [];
           report = {
@@ -35388,7 +35177,6 @@ var init_run_lifecycle = __esm({
     init_store();
     init_factory_fault();
     init_brainstorm();
-    init_sandbox_reports();
     init_run_plan();
     init_request_history();
     init_gates_run();
@@ -38173,23 +37961,8 @@ async function runRollupCommand(opts) {
     } catch {
     }
   }
-  let amendment;
-  try {
-    const sweep2 = await sweepReports({
-      gh: opts.gh,
-      store,
-      ledger: nextLedger,
-      now: opts.now,
-      ...opts.plan === true ? { plan: true } : {},
-      ...opts.amendmentFits === void 0 ? {} : { fits: opts.amendmentFits }
-    });
-    amendment = sweep2.why;
-  } catch (e) {
-    amendment = `sandbox reports not swept: ${e.message}`;
-  }
   return {
     metrics: result.metrics,
-    amendment,
     dispatched,
     dispatchReason: result.dispatchReason,
     paused,
@@ -38221,7 +37994,6 @@ var init_rollup_run = __esm({
     "use strict";
     init_dispatch_run();
     init_store();
-    init_sandbox_reports();
     init_dataref();
     init_rollup();
     init_factory_fault();
@@ -38412,7 +38184,7 @@ function readJsonAnswer(text2) {
   }
 }
 async function fillShape(opts) {
-  const limit3 = opts.attempts ?? MAX_ATTEMPTS2;
+  const limit3 = opts.attempts ?? MAX_ATTEMPTS;
   let refused = null;
   for (let attempt = 1; attempt <= limit3; attempt++) {
     const raw = await opts.ask(refused);
@@ -38454,13 +38226,13 @@ function recordAttempt(path5, problems) {
 `);
   return next;
 }
-var import__2, Ajv20202, MAX_ATTEMPTS2;
+var import__2, Ajv20202, MAX_ATTEMPTS;
 var init_structured = __esm({
   "src/lib/structured.ts"() {
     "use strict";
     import__2 = __toESM(require__(), 1);
     Ajv20202 = typeof import__2.default === "function" ? import__2.default : import__2.default.default;
-    MAX_ATTEMPTS2 = 3;
+    MAX_ATTEMPTS = 3;
   }
 });
 
@@ -42534,11 +42306,11 @@ function submitRound(dir, root) {
   }
   const logPath = join57(dir, "submit.json");
   const before = readAttempts(logPath);
-  if (!before.accepted && before.attempts >= MAX_ATTEMPTS2) {
+  if (!before.accepted && before.attempts >= MAX_ATTEMPTS) {
     return {
       code: 2,
       lines: [
-        `${MAX_ATTEMPTS2} answers were already refused. Stop here and do not change the files again.`,
+        `${MAX_ATTEMPTS} answers were already refused. Stop here and do not change the files again.`,
         "This step has failed. The next run is given the problems below.",
         ...before.problems.map((p) => `- ${p}`)
       ]
@@ -42555,8 +42327,8 @@ function submitRound(dir, root) {
     return { code: 0, lines: ["accepted"] };
   }
   const after = recordAttempt(logPath, check.problems);
-  const lines = [`Answer ${after.attempts} of ${MAX_ATTEMPTS2} was not accepted:`, ...check.problems.map((p) => `- ${p}`)];
-  if (after.attempts >= MAX_ATTEMPTS2) {
+  const lines = [`Answer ${after.attempts} of ${MAX_ATTEMPTS} was not accepted:`, ...check.problems.map((p) => `- ${p}`)];
+  if (after.attempts >= MAX_ATTEMPTS) {
     lines.push("That was the last answer. Stop here and do not change the files again. This step has failed, and the next run is given these problems.");
   } else {
     lines.push("Correct exactly these and run the same command again.");
@@ -45387,7 +45159,7 @@ __export(picture_command_exports, {
   writePicture: () => writePicture
 });
 import { execFileSync as execFileSync17 } from "node:child_process";
-import { existsSync as existsSync56, mkdirSync as mkdirSync34, readFileSync as readFileSync61, readdirSync as readdirSync29, writeFileSync as writeFileSync34 } from "node:fs";
+import { existsSync as existsSync56, mkdirSync as mkdirSync34, readFileSync as readFileSync61, writeFileSync as writeFileSync34 } from "node:fs";
 import { dirname as dirname26, join as join64 } from "node:path";
 function changeSince(root, since2, files2) {
   const log = git2(root, ["rev-list", "--count", `${since2}..HEAD`]);
@@ -45456,29 +45228,7 @@ async function writePicture(o) {
   assertValid("picture", picture);
   changes.push({ path: PICTURE_PATH, content: json(picture) });
   await o.store.put(changes, `picture: built from ${picture.commit.slice(0, 7)}`);
-  const repairs = await proposeRepairs(o.store, o.root, kept, o.now);
-  return { picture, rejected, repairs };
-}
-function sandboxText(root) {
-  const dir = join64(root, ".factory", "sandbox");
-  if (!existsSync56(dir)) return null;
-  return readdirSync29(dir).filter((n) => /^manifest\./.test(n)).map((n) => readFileSync61(join64(dir, n), "utf8")).join("\n");
-}
-async function proposeRepairs(store, root, kept, now) {
-  const manifest = sandboxText(root);
-  if (manifest === null) return 0;
-  let n = 0;
-  for (const s of kept) {
-    if (manifest.includes(s.proof.command)) continue;
-    await recordReport(store, {
-      role: "picture",
-      needs: `The sandbox starts "${s.proof.command}" (the ${s.name} surface)`,
-      paths: [MANIFEST_PATH],
-      why: `The picture agent started it by hand and it answered, but the sandbox's manifest does not run it. Evidence: ${s.evidence}`
-    }, void 0, now);
-    n++;
-  }
-  return n;
+  return { picture, rejected };
 }
 function surfaceGuidance(ctx) {
   const out = [ctx.freshness];
@@ -45556,8 +45306,6 @@ async function pictureCommand(second, args, deps) {
 `);
     for (const x of r.rejected) process.stdout.write(`not kept: ${x.name} -- ${x.why}
 `);
-    if (r.repairs > 0) process.stdout.write(`${r.repairs} start command(s) sent to the sandbox repair path
-`);
     return 0;
   }
   if (second === "show") {
@@ -45590,8 +45338,6 @@ var init_picture_command = __esm({
     init_surfaces();
     init_surface_guidance();
     init_picture();
-    init_sandbox_reports();
-    init_sandbox();
     init_factory_fault();
     git2 = (root, args) => {
       try {
@@ -48161,11 +47907,6 @@ async function runtimeResult(o) {
     }
     if (ok) passing.push(part);
   }
-  if (o.plan !== true) {
-    for (const c of couldNot) {
-      await recordReport(store, { role: "verifier", needs: c.missing, paths: [], why: `the nightly audit could not do the check "${c.id}": ${c.why}` }, asked.work_item, o.now);
-    }
-  }
   const ledger = await store.ledger(o.now);
   const live = await inFlight(store, ledger);
   const items = fixItems(violations.filter((v) => !live.classes.has(v.cls)));
@@ -48248,7 +47989,6 @@ var init_garden = __esm({
     init_guardrails_prove();
     init_pr_report();
     init_verdict();
-    init_sandbox_reports();
     EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     RUNTIME_AUDIT_PATH = "garden/runtime-audit.json";
     MAX_PROMISES = 40;
@@ -82470,7 +82210,7 @@ function limitsText(policy, pipeline = "product_work") {
   if (excluded.length > 0) lines.push(`- For this kind of work these need no extra review: ${excluded.map((p) => `\`${p}\``).join(", ")}.`);
   return lines.join("\n");
 }
-function sandboxText2(m) {
+function sandboxText(m) {
   if (m === null) {
     return "The factory has not recorded what its sandbox can check for this repository. Do not say promises are checked on the running app. Say they are checked with whatever the sandbox can run.";
   }
@@ -82503,7 +82243,7 @@ var init_talk_limits = __esm({
 
 // src/commands/talk-tools.ts
 import { execFileSync as execFileSync20 } from "node:child_process";
-import { closeSync, openSync as openSync4, readFileSync as readFileSync74, readSync, readdirSync as readdirSync30, realpathSync as realpathSync3, statSync as statSync21 } from "node:fs";
+import { closeSync, openSync as openSync4, readFileSync as readFileSync74, readSync, readdirSync as readdirSync29, realpathSync as realpathSync3, statSync as statSync21 } from "node:fs";
 import { isAbsolute as isAbsolute5, join as join78, relative as relative9, resolve as resolve10, sep as sep11 } from "node:path";
 function confine(root, asked) {
   const base = realpathSync3(root);
@@ -82548,7 +82288,7 @@ function runRepoTool(root, name, input) {
       case "read_file": {
         if (str3(input["path"]) === "") return fail("give the path of a file");
         const stat3 = statSync21(at.path);
-        if (stat3.isDirectory()) return done(readdirSync30(at.path).join("\n"));
+        if (stat3.isDirectory()) return done(readdirSync29(at.path).join("\n"));
         if (stat3.size > 2e6 || isBinary(at.path)) return fail("that file is binary or too large to read");
         const all = readFileSync74(at.path, "utf8").split("\n");
         const from = Math.max(1, int(input["from_line"], 1));
@@ -82639,7 +82379,7 @@ function systemPrompt(root, repo, context2, policy) {
     limitsText(policy),
     "",
     "What it can check:",
-    sandboxText2(readSandboxCapabilities(root)),
+    sandboxText(readSandboxCapabilities(root)),
     "",
     `# The repository: ${repo}`
   ];
@@ -88938,7 +88678,7 @@ source: ${p.source}
 ${untrustedBlock(`finding ${p.id}`, p.text)}`).join("\n\n");
     const filled = await fillShape({
       shape: LABELS_SHAPE,
-      attempts: MAX_ATTEMPTS2,
+      attempts: MAX_ATTEMPTS,
       check: (value) => labelProblems(value, batch),
       ask: async (refused) => {
         const user = refused === null ? findings : [
@@ -89289,7 +89029,7 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync80, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync47, existsSync as existsSync73, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
+import { readFileSync as readFileSync80, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync47, existsSync as existsSync73, readdirSync as readdirSync30, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
 import { dirname as dirname36, join as join87 } from "node:path";
 
 // src/lib/command-needs.ts
@@ -89873,8 +89613,6 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       Write the manifest from the best measured round, at the tier it reached, with what it proved.
   bsf sandbox land --pr N --main PATH --candidate PATH   (AMEND in the environment)
       Merge a sandbox amendment when it is safe to, and verify again the changes it was for.
-  bsf sandbox release   (AMEND in the environment)
-      An amendment that never reached a trial: its reports wait again, the attempt not counted.
   bsf dashboard-link --repo owner/name
       Print the link that opens the shared dashboard on that repository, with
       the repository already filled in at sign-in. Exits non-zero, saying why,
@@ -90116,10 +89854,10 @@ async function main(argv) {
       const gh = new GitHub({ repo });
       if (first === "retry") {
         const { retryForecast: retryForecast2 } = await Promise.resolve().then(() => (init_post_comment(), post_comment_exports));
-        const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+        const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
         const said3 = await (async () => {
           const issue = await gh.get(`repos/${repo}/issues/${n}`);
-          return retryForecast2(await new FactoryStore4(gh).ledger(nowIso()), n, { state: issue.state, isPull: issue.pull_request !== void 0 });
+          return retryForecast2(await new FactoryStore3(gh).ledger(nowIso()), n, { state: issue.state, isPull: issue.pull_request !== void 0 });
         })().catch(() => null);
         if (said3 !== null) process.stdout.write(`${said3}
 `);
@@ -90163,8 +89901,8 @@ async function main(argv) {
       const repo = resolveRepo2(typeof args["repo"] === "string" ? args["repo"] : void 0);
       if (repo === null) die("could not tell which repository: pass --repo owner/name");
       const gh = new GitHub({ repo });
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const t = dispatchTarget2(await new FactoryStore4(gh).ledger(nowIso()), n);
+      const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const t = dispatchTarget2(await new FactoryStore3(gh).ledger(nowIso()), n);
       if ("why" in t) die(t.why);
       const { dispatchRun: dispatchRun2 } = await Promise.resolve().then(() => (init_dispatch_run(), dispatch_run_exports));
       const sent = await dispatchRun2({ gh, workItem: t.workItem });
@@ -90433,8 +90171,8 @@ async function main(argv) {
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
         const files2 = await readOrSay("the files this PR changes", () => new GitHub({ repo: requireRepo() }).pullFiles(ev.pr), [], "It is treated as a change to more than the factory's own files, so the verifier checks it.");
         if (files2.length > 0 && files2.every((f) => f.filename.startsWith(".factory/"))) {
-          const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-          const ledger = await new FactoryStore4(new GitHub({ repo: requireRepo() })).ledger(nowIso());
+          const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+          const ledger = await new FactoryStore3(new GitHub({ repo: requireRepo() })).ledger(nowIso());
           linked = ledger.open.find((o) => o.pr === ev.pr);
           definitionOnly = linked === void 0;
           if (definitionOnly) {
@@ -90443,8 +90181,8 @@ async function main(argv) {
         }
       }
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {
-        const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-        const store = new FactoryStore4(new GitHub({ repo: requireRepo() }));
+        const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+        const store = new FactoryStore3(new GitHub({ repo: requireRepo() }));
         for (let i = 0; i < 20 && linked === void 0; i++) {
           const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
           linked = ledger?.open.find((o) => o.pr === ev.pr);
@@ -90691,8 +90429,8 @@ async function gatesCoverage(args) {
     pipeline = "setup";
   } else if (prNumber > 0 && process.env["GITHUB_REPOSITORY"] !== void 0 && process.env["GITHUB_REPOSITORY"] !== "") {
     try {
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const store = new FactoryStore4(new GitHub({ repo: process.env["GITHUB_REPOSITORY"] }));
+      const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const store = new FactoryStore3(new GitHub({ repo: process.env["GITHUB_REPOSITORY"] }));
       const led = await store.ledger((/* @__PURE__ */ new Date()).toISOString());
       pipeline = led.open.find((o) => o.pr === prNumber)?.pipeline;
     } catch {
@@ -90755,8 +90493,8 @@ async function gatesRecord(args) {
   if (planned("plan-agent") && actionsRun !== "") {
     try {
       const { budgetStopOf: budgetStopOf2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      capped = (await budgetStopOf2(new FactoryStore4(new GitHub({ repo: requireRepo() })), actionsRun, ["verifier"]))?.stop ?? null;
+      const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      capped = (await budgetStopOf2(new FactoryStore3(new GitHub({ repo: requireRepo() })), actionsRun, ["verifier"]))?.stop ?? null;
     } catch (e) {
       process.stdout.write(`could not read whether the verifier stopped on budget (${e instanceof Error ? e.message : String(e)})
 `);
@@ -90777,8 +90515,8 @@ async function gatesRecord(args) {
     let outcome = { verdict: null, findings: [], stored: null };
     try {
       if (workItem !== "") {
-        const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-        outcome = await verifierOutcome2(new FactoryStore4(new GitHub({ repo: requireRepo() })), workItem, commit);
+        const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+        outcome = await verifierOutcome2(new FactoryStore3(new GitHub({ repo: requireRepo() })), workItem, commit);
       }
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})
@@ -90896,8 +90634,8 @@ async function measuredHealth(gh, cfg) {
   const out = {};
   out.sandbox_profile = cfg.sandbox?.agent_runtime === "docker-sudo-iptables" ? "docker-sudo-iptables" : "docker";
   try {
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const reviews = (await new FactoryStore4(gh).data.list("reviews/")).map((p) => /^reviews\/(\d{4})-(\d{2})-(\d{2})\.json$/.exec(p)).filter((m) => m !== null).map((m) => `rev_${m[1]}${m[2]}${m[3]}`).sort();
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const reviews = (await new FactoryStore3(gh).data.list("reviews/")).map((p) => /^reviews\/(\d{4})-(\d{2})-(\d{2})\.json$/.exec(p)).filter((m) => m !== null).map((m) => `rev_${m[1]}${m[2]}${m[3]}`).sort();
     const last = reviews.at(-1);
     if (last !== void 0) out.last_review = last;
   } catch {
@@ -90924,8 +90662,8 @@ async function runningRuns(gh) {
     process.stdout.write(`could not check for runs that stopped: ${e.message}
 `);
   }
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const store = new FactoryStore3(gh);
   try {
     const live = await store.data.list("live/");
     return live.filter((p) => p.endsWith(".json")).length;
@@ -90942,8 +90680,8 @@ function budgetLimits(cfg) {
   };
 }
 async function budgetState(cfg, gh) {
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const store = new FactoryStore3(gh);
   const raw = await store.data.readJson(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? rollMonth(raw, nowIso()) : null;
   const limits = budgetLimits(cfg);
@@ -90980,8 +90718,8 @@ async function chiefOfStaff(cfg, gh) {
       context: async () => {
         const ref = await gh.defaultBranch();
         const { loadContext: loadContext2 } = await Promise.resolve().then(() => (init_picture(), picture_exports));
-        const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-        const store = new FactoryStore4(gh);
+        const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+        const store = new FactoryStore3(gh);
         const ctx = await loadContext2({
           data: (p) => store.data.read(p),
           repo: () => null
@@ -91071,8 +90809,8 @@ async function runCommand3(second, args, third) {
     const workItemId2 = third;
     let pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : void 0;
     if (typeof workItemId2 === "string" && pipeline === void 0) {
-      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const store = new FactoryStore4(new GitHub({ repo: requireRepo() }));
+      const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const store = new FactoryStore3(new GitHub({ repo: requireRepo() }));
       const item = await store.get(workItemPath2(workItemId2), "work-item");
       if (item === null) die(`${workItemId2} is not on the data ref`);
       pipeline = item.pipeline;
@@ -91096,8 +90834,8 @@ async function runCommand3(second, args, third) {
     }
     let budgetWait = false;
     if (!plan.escalate && roles.length > 0 && typeof workItemId2 === "string") {
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const raw = await new FactoryStore4(new GitHub({ repo: requireRepo() })).data.readJson(BUDGET_PATH);
+      const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const raw = await new FactoryStore3(new GitHub({ repo: requireRepo() })).data.readJson(BUDGET_PATH);
       const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
       const check = canStart(doc, budgetLimits(cfg), pipeline, nowIso());
       if (!check.ok) {
@@ -91113,9 +90851,9 @@ This run did not start: ${check.reason}. The item stays queued and starts when t
     setOutput("budget_wait", String(budgetWait));
     let baseRed = false;
     if (pipeline !== "gardening" && pipeline !== "hardening" && !plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId2 === "string" && args["reason"] !== "conflict") {
-      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const gh = new GitHub({ repo: requireRepo() });
-      const current = await new FactoryStore4(gh).get(workItemPath2(workItemId2), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
+      const current = await new FactoryStore3(gh).get(workItemPath2(workItemId2), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
       if (current !== null && current.build_anyway !== true) {
         const { readBase: readBase2, baseRedWords: baseRedWords2 } = await Promise.resolve().then(() => (init_base_check(), base_check_exports));
         const base = await readBase2(gh);
@@ -91138,9 +90876,9 @@ ${words2.reason}. ${words2.action}.
     setOutput("base_red", String(baseRed));
     let closed = false;
     if (!plan.escalate && typeof workItemId2 === "string") {
-      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const gh = new GitHub({ repo: requireRepo() });
-      const current = await new FactoryStore4(gh).get(workItemPath2(workItemId2), "work-item").catch(ifBroken("the request's record", null, "The issue is not told."));
+      const current = await new FactoryStore3(gh).get(workItemPath2(workItemId2), "work-item").catch(ifBroken("the request's record", null, "The issue is not told."));
       const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
       if (Number.isFinite(issue)) {
         const now = await gh.get(`repos/${gh.repo}/issues/${issue}`).catch(ifBroken("the issue's state", null, "The issue is not told."));
@@ -91208,11 +90946,11 @@ roles: ${roles.join(" -> ") || "(none)"}
     if (items.length === 0) die("usage: bsf run drop --items ID[,ID...] --why TEXT");
     const { dropItems: dropItems2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     const { cancelPendingRuns: cancelPendingRuns2, sayStopped: sayStopped2 } = await Promise.resolve().then(() => (init_stop(), stop_exports));
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const gh = new GitHub({ repo: requireRepo() });
     const issues = /* @__PURE__ */ new Map();
     for (const id of items) {
-      const doc = await new FactoryStore4(gh).data.readJson(`work-items/${id}.json`).catch(ifBroken("a request's record", null, "Its issue is not told it was dropped."));
+      const doc = await new FactoryStore3(gh).data.readJson(`work-items/${id}.json`).catch(ifBroken("a request's record", null, "Its issue is not told it was dropped."));
       const n = /^#(\d+)$/.exec(doc?.source?.ref ?? "")?.[1];
       if (n !== void 0) issues.set(id, Number(n));
     }
@@ -91246,12 +90984,6 @@ roles: ${roles.join(" -> ") || "(none)"}
       r.workItem === null ? `PR #${pr} is not a factory work item's; nothing to record
 ` : `PR #${pr} ${merged ? "merged" : "closed"}: ${r.workItem} is ${r.status}` + (r.runsUpdated.length > 0 ? `; run(s) ${r.runsUpdated.join(", ")} updated` : "") + "\n"
     );
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const { sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
-    const store = new FactoryStore4(gh);
-    const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep2.why}
-`);
     if (r.workItem !== null) {
       await gh.dispatchWorkflow("factory-rollup.yml", void 0, {}).then(
         () => process.stdout.write("asked the rollup to rebuild the index, so the dashboard shows this merge\n"),
@@ -91329,7 +91061,7 @@ ${why2}. ${BUDGET_REMEDY2}.
   if (second === "status") {
     if (third === void 0) die("usage: bsf run status WORK_ITEM");
     const { itemStatus: itemStatus2, advanceLiveForItem: advanceLiveForItem2, setLiveStepForItem: setLiveStepForItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-    const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const gh = new GitHub({ repo: requireRepo() });
     await advanceLiveForItem2(gh, third).catch(() => void 0);
     const status = await itemStatus2(gh, third);
@@ -91346,7 +91078,7 @@ ${why2}. ${BUDGET_REMEDY2}.
     setOutput("status", status);
     setOutput("proceed", String(status === "running" && proven));
     if (status === "running" && proven) {
-      const item = await new FactoryStore4(gh).get(workItemPath2(third), "work-item").catch(ifBroken("the request's record", null, "The next stage is chosen as if it were not a bug."));
+      const item = await new FactoryStore3(gh).get(workItemPath2(third), "work-item").catch(ifBroken("the request's record", null, "The next stage is chosen as if it were not a bug."));
       const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem2(gh, third, nextStage).catch(() => void 0);
     }
@@ -91411,8 +91143,8 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     const gh = new GitHub({ repo: requireRepo() });
     let runId2 = typeof args["run"] === "string" ? args["run"] : "";
     if (runId2 === "" && typeof args["work-item"] === "string") {
-      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      runId2 = (await new FactoryStore4(gh).get(workItemPath2(args["work-item"]), "work-item"))?.runs?.at(-1) ?? "";
+      const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      runId2 = (await new FactoryStore3(gh).get(workItemPath2(args["work-item"]), "work-item"))?.runs?.at(-1) ?? "";
     }
     if (runId2 === "") die("bsf run phase needs --run RUN_ID, or --work-item WI_ID that has a run");
     const changed = await setPhase2(gh, runId2, third, {
@@ -91428,9 +91160,9 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     const prNumber = Number(third);
     if (!Number.isInteger(prNumber) || prNumber <= 0) die("usage: bsf run decide PR_NUMBER");
     const { finishRun: finishRun2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const gh = new GitHub({ repo: requireRepo() });
-    const store = new FactoryStore4(gh);
+    const store = new FactoryStore3(gh);
     await store.data.pin();
     const parked = (await store.data.list("handoff/")).filter((p) => p.endsWith(".json"));
     let handoff = null;
@@ -91508,7 +91240,7 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     const steps2 = [];
     const stepsDir = typeof args["steps-dir"] === "string" ? args["steps-dir"] : void 0;
     if (stepsDir !== void 0 && existsSync73(stepsDir)) {
-      const walk5 = (d) => readdirSync31(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join87(d, e.name)) : e.name.endsWith(".json") ? [join87(d, e.name)] : []);
+      const walk5 = (d) => readdirSync30(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join87(d, e.name)) : e.name.endsWith(".json") ? [join87(d, e.name)] : []);
       for (const f of walk5(stepsDir)) {
         try {
           steps2.push(JSON.parse(readFileSync80(f, "utf8")));
@@ -91628,7 +91360,6 @@ async function rollupCommand(args) {
       proposals_pending: loadGuardrails(process.cwd()).guardrails.filter((g) => g.status === "proposed").length
     },
     health: await measuredHealth(gh, cfg),
-    amendmentFits: () => amendmentFits(gh, cfg),
     forceHardening: args["force-hardening"] === true,
     includeHardeningComments: true,
     ...args["plan"] === true ? { plan: true } : {}
@@ -91636,8 +91367,7 @@ async function rollupCommand(args) {
   process.stdout.write(
     `${report.metrics.runs} run(s) in the last ${report.metrics.window_days} days; ${report.metrics.merged} merged; $${report.metrics.spend_usd.toFixed(2)} spent
 ${report.dispatchReason}
-` + (report.amendment === void 0 ? "" : `${report.amendment}
-`)
+`
   );
   if (report.paused.length > 0) {
     process.stdout.write(`paused: ${report.paused.join(", ")}
@@ -91897,8 +91627,8 @@ async function stepRecords(store) {
 async function budgetVerifyCommand() {
   const gh = new GitHub({ repo: requireRepo() });
   await preloadRecords(gh, ["steps/"]);
-  const { FactoryStore: FactoryStore4, LEDGER: LEDGER2, json: json2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
+  const { FactoryStore: FactoryStore3, LEDGER: LEDGER2, json: json2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const store = new FactoryStore3(gh);
   await rederiveMonth(gh, store).catch((e) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})
 `));
   await store.data.pin();
@@ -91932,8 +91662,8 @@ async function budgetVerifyCommand() {
 async function budgetMinutesCommand() {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const store = new FactoryStore3(gh);
   const month = nowIso().slice(0, 7);
   let used2 = 0;
   await store.data.pin();
@@ -91964,8 +91694,8 @@ async function billedMinutes(gh, runId2) {
 async function budgetStatusCommand() {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const raw = await new FactoryStore4(gh).data.readJson(BUDGET_PATH);
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const raw = await new FactoryStore3(gh).data.readJson(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? rollMonth(raw, nowIso()) : null;
   const limit3 = budgetLimits(cfg).monthlyUsd;
   if (doc === null) {
@@ -91984,16 +91714,10 @@ async function budgetStatusCommand() {
 `);
   return 0;
 }
-async function amendmentFits(gh, cfg) {
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const raw = await new FactoryStore4(gh).data.readJson(BUDGET_PATH);
-  const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  return canStart(doc, budgetLimits(cfg), "setup", nowIso());
-}
 async function sweepStaleHolds(gh) {
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const { staleHolds: staleHolds2, githubSweepDeps: githubSweepDeps2 } = await Promise.resolve().then(() => (init_budget_sweep(), budget_sweep_exports));
-  const store = new FactoryStore4(gh);
+  const store = new FactoryStore3(gh);
   const now = nowIso();
   const raw = await store.data.readJson(BUDGET_PATH);
   if (raw === null || raw.schema !== "budget/2" || raw.inflight.length === 0) return;
@@ -92081,8 +91805,8 @@ async function gardenCommand(second, args) {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const store = new FactoryStore3(gh);
   if (second === "plan") {
     const out = args["out"];
     if (typeof out !== "string") die(usage3);
@@ -92209,8 +91933,8 @@ async function conflictsCommand(args, second, third) {
   const gh = new GitHub({ repo: requireRepo() });
   if (second === "context") {
     if (third === void 0 || typeof args["out"] !== "string") die("usage: bsf conflicts context WORK_ITEM --out DIR");
-    const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const item = await new FactoryStore4(gh).get(workItemPath2(third), "work-item");
+    const { FactoryStore: FactoryStore3, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const item = await new FactoryStore3(gh).get(workItemPath2(third), "work-item");
     if (item === null || typeof item.pr !== "number") die(`${third} has no PR to rebuild`);
     const { rebuildContext: rebuildContext2 } = await Promise.resolve().then(() => (init_conflicts(), conflicts_exports));
     const ctx = await rebuildContext2(gh, item.pr);
@@ -92679,8 +92403,8 @@ async function liveCommand(second, args) {
           if (runId2 !== void 0) {
             await (async () => {
               const writer = new GitHub({ repo, token: (await mintInstallationToken2(clientId, key2, repo, { contents: "write" })).token });
-              const { FactoryStore: FactoryStore4, json: json2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-              const store = new FactoryStore4(writer);
+              const { FactoryStore: FactoryStore3, json: json2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+              const store = new FactoryStore3(writer);
               const actionsRun = Number(runId2);
               const taken = await store.data.list(live.activityDir(actionsRun)).catch(() => []);
               const doc = live.activityDoc(final, { actionsRun, checkId: reporter.check, runUrl: `${server}/${repo}/actions/runs/${runId2}`, now: /* @__PURE__ */ new Date() });
@@ -92724,12 +92448,12 @@ async function liveCommand(second, args) {
 async function watchCommand(target, args) {
   if (target === void 0 || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]");
   const { watch: watch2, standingOf: standingOf2 } = await Promise.resolve().then(() => (init_live(), live_exports));
-  const { FactoryStore: FactoryStore4, livePath: livePath2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const { FactoryStore: FactoryStore3, livePath: livePath2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const { resolveRepo: resolveRepo2 } = await Promise.resolve().then(() => (init_post_comment(), post_comment_exports));
   const repo = resolveRepo2(typeof args["repo"] === "string" ? args["repo"] : void 0);
   if (repo === null) die("could not tell which repository: pass --repo owner/name");
   const gh = new GitHub({ repo, ...process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` } });
-  const store = new FactoryStore4(gh);
+  const store = new FactoryStore3(gh);
   const { handoffPath: handoffPath2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
   const answers = /* @__PURE__ */ new Map();
   const cached = async (path5) => {
@@ -92941,8 +92665,8 @@ async function auditCommand(args) {
     at: (/* @__PURE__ */ new Date()).toISOString(),
     run_url: runUrl
   };
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  await new FactoryStore4(gh).put([{ path: "audit.json", content: `${JSON.stringify(record, null, 2)}
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  await new FactoryStore3(gh).put([{ path: "audit.json", content: `${JSON.stringify(record, null, 2)}
 ` }], `audit ${commit.slice(0, 8)}: ${outcome.verdict}`).catch((e) => process.stderr.write(`the audit was not recorded: ${e instanceof Error ? e.message : String(e)}
 `));
   const summaryFile = process.env["GITHUB_STEP_SUMMARY"];
@@ -93341,8 +93065,8 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const edits = readEdits2(editLogDir);
     const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== void 0 ? [edit.recipe] : []);
     if (recipe.length > 0) {
-      const gh2 = new GitHub({ repo: requireRepo() });
-      await gh2.dispatchWorkflow("factory-sandbox.yml", void 0, { edits: JSON.stringify(recipe) });
+      const gh = new GitHub({ repo: requireRepo() });
+      await gh.dispatchWorkflow("factory-sandbox.yml", void 0, { edits: JSON.stringify(recipe) });
       process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
       return 0;
     }
@@ -93360,15 +93084,9 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const problems = inadequacyProblems2(report);
     if (problems.length > 0) die(`the sandbox report was rejected:
   - ${problems.join("\n  - ")}`);
-    const { recordReport: recordReport2, sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const store = new FactoryStore4(gh);
-    const now = nowIso();
-    const workItem = typeof args["work-item"] === "string" ? args["work-item"] : void 0;
-    await recordReport2(store, report, workItem, now);
-    const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep2.why}
+    const { redactValues: redactValues2, startedSecretValues: startedSecretValues2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    const needs = redactValues2(report.needs, startedSecretValues2(editLogDir));
+    process.stdout.write(`The run could not finish a sandbox check: ${needs.replace(/\s+/g, " ").trim()}
 `);
     return 0;
   }
@@ -93472,9 +93190,9 @@ async function sandboxCommandCli(second, args, third, fourth) {
       die(`AMEND is not JSON: ${e.message}`);
     }
     const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const { landAmendment: landAmendment2 } = await Promise.resolve().then(() => (init_sandbox_land(), sandbox_land_exports));
-    const store = new FactoryStore4(gh);
+    const store = new FactoryStore3(gh);
     const now = nowIso();
     const r = await landAmendment2({
       gh,
@@ -93510,24 +93228,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     setOutput("merged", String(r.merged));
     return 0;
   }
-  if (second === "release") {
-    const amendRaw = process.env["AMEND"] ?? "";
-    if (amendRaw.trim() === "") return 0;
-    let keys = [];
-    try {
-      keys = (JSON.parse(amendRaw).reports ?? []).map((r) => r.key).filter((k) => typeof k === "string");
-    } catch (e) {
-      die(`AMEND is not JSON: ${e.message}`);
-    }
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const { releaseReports: releaseReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
-    const n = await releaseReports2(new FactoryStore4(gh), keys);
-    process.stdout.write(`${n} report(s) wait again: the amendment never reached a trial
-`);
-    return 0;
-  }
-  die("usage: bsf sandbox start | check | trial | freeze | land | release");
+  die("usage: bsf sandbox start | check | trial | freeze | land");
 }
 async function modelsCommand() {
   const cfg = await factoryConfig();
@@ -93695,9 +93396,9 @@ async function localHookCommand(args) {
         return 0;
       }
       if (lh.alreadySent(d.key)) return 0;
-      const { FactoryStore: FactoryStore4, recordHookSaid: recordHookSaid2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const { FactoryStore: FactoryStore3, recordHookSaid: recordHookSaid2 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const { summaryLine: summaryLine2 } = await Promise.resolve().then(() => (init_corrections(), corrections_exports));
-      await recordHookSaid2(new FactoryStore4(new GitHub({ repo: d.repo })), {
+      await recordHookSaid2(new FactoryStore3(new GitHub({ repo: d.repo })), {
         at: d.record.at,
         agent: d.agent,
         who: d.record.by,
@@ -94007,9 +93708,9 @@ async function writeTriageCommand(id, args) {
 async function fetchGateFailuresCommand(id, args) {
   if (id === void 0) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
   const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const { gateFailuresPath: gateFailuresPath2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-  const text2 = await new FactoryStore4(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath2(id));
+  const text2 = await new FactoryStore3(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath2(id));
   if (text2 === null) {
     process.stdout.write(`no gate failures recorded for ${id}
 `);
@@ -94091,10 +93792,10 @@ async function reportCommand(second, args) {
     if (workItem === "" || !Number.isInteger(attempt) || attempt < 1) die("usage: bsf report shortfall --work-item WI --attempt N");
     const { briefShortfall: briefShortfall2 } = await Promise.resolve().then(() => (init_breakdown(), breakdown_exports));
     const { reportPath: reportPath2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const stored = await new FactoryStore4(gh).data.readJson(reportPath2(workItem, "briefer"));
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const stored = await new FactoryStore3(gh).data.readJson(reportPath2(workItem, "briefer"));
     const { budgetStopOf: budgetStopOf2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-    const capped = await budgetStopOf2(new FactoryStore4(gh), process.env["GITHUB_RUN_ID"] ?? "", ["briefer"]);
+    const capped = await budgetStopOf2(new FactoryStore3(gh), process.env["GITHUB_RUN_ID"] ?? "", ["briefer"]);
     const r = capped === null ? briefShortfall2(stored, attempt) : { short: false, feedback: "", why: "the briefer stopped on budget, so it is not asked again" };
     process.stdout.write(`${r.why}
 `);
@@ -94203,9 +93904,9 @@ async function storeMediaCommand(args) {
 }
 async function addStandingGoals(path5, lane) {
   try {
-    const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const { FactoryStore: FactoryStore3 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const { activeGoals: activeGoals2, goalLines: goalLines2, readGoals: readGoals2 } = await Promise.resolve().then(() => (init_standing_goals(), standing_goals_exports));
-    const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore4(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
+    const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore3(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
     if (lines.length === 0) return;
     const doc = JSON.parse(readFileSync80(path5, "utf8"));
     writeFileSync45(path5, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}

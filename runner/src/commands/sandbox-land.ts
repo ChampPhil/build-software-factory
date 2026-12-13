@@ -1,6 +1,5 @@
 import type { GitHub } from "../lib/github.js";
 import type { FactoryStore, Ledger } from "../lib/store.js";
-import { markLanded } from "./sandbox-reports.js";
 import { tierAtLeast, type Dependency, type SandboxManifest } from "./sandbox.js";
 
 /**
@@ -102,9 +101,6 @@ export async function landAmendment(opts: {
     return { merged: false, blockers: [why], reverified: [] };
   }
   opts.log(`merged #${opts.pr}: it changes only the sandbox and proves at least what main's did`);
-  const keys = opts.amend.reports.map((r) => r.key).filter((k): k is string => typeof k === "string");
-  await markLanded(opts.store, keys, opts.now);
-
   // The changes that ran into the old sandbox: judged again, against the new one.
   const items = new Set(opts.amend.reports.map((r) => r.work_item).filter((w): w is string => typeof w === "string"));
   const prs = [...new Set(opts.ledger.open.filter((o) => items.has(o.work_item) && typeof o.pr === "number").map((o) => o.pr as number))];

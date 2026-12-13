@@ -26,7 +26,6 @@ import { fingerprint, sourceKind } from "./intake.js";
 import { runCommand, type Run } from "./guardrails-prove.js";
 import { readStoredReport } from "./pr-report.js";
 import { auditPromises } from "./verdict.js";
-import { recordReport } from "./sandbox-reports.js";
 
 /**
  * `bsf garden`: the nightly run that keeps the whole codebase in full
@@ -700,13 +699,6 @@ export async function runtimeResult(o: {
       }
     }
     if (ok) passing.push(part);
-  }
-
-  // A check the sandbox could not do is a gap in the sandbox: it is reported, so the factory repairs it on its own.
-  if (o.plan !== true) {
-    for (const c of couldNot) {
-      await recordReport(store, { role: "verifier", needs: c.missing, paths: [], why: `the nightly audit could not do the check "${c.id}": ${c.why}` }, asked.work_item, o.now);
-    }
   }
 
   const ledger = await store.ledger(o.now);

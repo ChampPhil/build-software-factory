@@ -8,7 +8,6 @@ import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
 import { readOrSay, ifBroken } from "../lib/factory-fault.js";
 import { appendTurn } from "./brainstorm.js";
-import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
 import {
@@ -692,17 +691,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt, ...(d.next === "escalate" ? { cause: "stopped_trying" as const } : {}) };
       if (d.next === "retry" || d.next === "escalate") {
-        // A verification the sandbox could not give is not the change's
-        // failure. Rebuilding would spend the budget on the same verdict, so
-        // the change waits for the repair and is verified again when it lands.
-        // That holds only while the verifier and the judge found nothing of their own.
-        // Lines no test runs, in tests that ran and passed, are the change's
-        // own doing whatever else the sandbox could not give.
-        const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
-        const stuck =
-          gateVerdicts(checks).staticGate !== "failed" && !untested
-            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(ifBroken("the sandbox reports filed during this run", [], "None are counted, so the change may go back to the builder for the sandbox's fault."))
-            : [];
         // What the verifier itself concluded about this commit, if it did.
         // `fail` sends its findings to the builder; no verdict at all means
         // it never got to judge, which is not the change's fault.
@@ -714,17 +702,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           // A stored record that cannot be read is not "never judged": verifying again would hide it.
           report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt, cause: "unreadable" };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
-        } else if (stuck.length > 0 && kind !== "change_rejected") {
-          // Only when nothing concrete was found. A verifier or judge that rejected the
-          // change named things the builder can fix, whatever the sandbox also lacked: an
-          // open sandbox report must not hold those findings back. The report goes on
-          // being worked on its own.
-          report = {
-            next: "wait_sandbox",
-            reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
-            pr,
-            attempt: opts.attempt,
-          };
         } else if (kind === "needs_person") {
           // The verifier judged, and what is missing only a person can give (fix 1, Part D):
           // a builder retry or another verification cannot supply it.
