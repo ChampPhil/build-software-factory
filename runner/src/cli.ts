@@ -435,7 +435,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf upgrade merge --assets DIR [--dry-run]
       Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
       a setting you chose stays. The setup skill's installer calls it on an update.
-  bsf journeys look | queue
+  bsf journeys look
+  bsf journeys queue
+      Queue a definition change when a new page has no recorded journey.
   bsf guardrails require-zero [--file PATH]
   bsf setup boot
   bsf setup status [--repo OWNER/NAME] [--json]
@@ -4110,7 +4112,7 @@ async function practiceCommand(second: string | undefined, rest: readonly string
  * A missing journey file is not a gap. Setup writes that file. The look
  * only notices a page that appeared after the list existed.
  *
- * second: the subcommand. Only `look` is accepted.
+ * Look for a gap in the repository's recorded journeys or queue a definition change for it.
  */
 async function journeysCommand(second: string | undefined): Promise<number> {
   if (second !== "look" && second !== "queue") die("usage: bsf journeys look | queue");

@@ -185,7 +185,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "sandbox apply-env-repair": LOCAL("it updates the sandbox manifest from a validated edit"),
   "sandbox report": { needs: [{ ...GITHUB_TOKEN_NEED, unlessFlag: "trial" }] },
   "sandbox trial": LOCAL("it runs the candidate sandbox on the machine it is on"),
-  "sandbox secrets": ON_GITHUB,
+  "sandbox secrets": LOCAL("it checks the candidate manifest for pasted values without contacting GitHub"),
   "setup boot": LOCAL("the setup session dispatches and watches the boot check"),
   "journeys queue": ON_GITHUB,
   "gates static": LOCAL("it runs the repository's own checks on the checkout"),

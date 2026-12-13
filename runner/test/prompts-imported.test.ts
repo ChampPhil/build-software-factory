@@ -12,8 +12,10 @@ import { PROMPTS_DIR, REPO_ROOT, WORKFLOWS_DIR, importedPrompt, promptOf, workfl
 const roles = readdirSync(WORKFLOWS_DIR).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f)).map((f) => f.replace(/\.md$/, ""));
 
 describe("every role workflow imports its prompt", () => {
-  it("covers every role and the setup agent", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(9);
+  it("covers the builder and verifier role variants", () => {
+    expect(roles).toEqual(expect.arrayContaining([
+      "factory-role-builder", "factory-role-builder-host", "factory-role-verifier", "factory-role-verifier-host",
+    ]));
   });
 
   for (const role of roles) {

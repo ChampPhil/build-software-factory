@@ -137,12 +137,14 @@ describe("one setup, no baselines (fixes 12, 14, 15)", () => {
     expect(skill).toContain('You speak as one "setup"');
   });
 
-  it("the setup workflow merges the intent block and reuses an open setup PR", () => {
-    const src = readFileSync(join(ROOT, "runner/src/commands/setup-pr.ts"), "utf8");
-    expect(src).toContain('context", "merge-intent"');
-    expect(src).toContain("factory/setup-");
-    expect(src).toContain('sandbox", "dry-run"');
-    expect(src).toContain('sandbox", "secrets"');
+  it("the setup session owns the PR and the workflow checks only its exact recipe", () => {
+    const setup = phase("phase-7-switch-on.md");
+    expect(setup).toContain("Open the setup pull request");
+    const boot = readFileSync(join(WF, "factory-setup-check.yml"), "utf8");
+    expect(boot).toContain("Exact setup commit to check");
+    expect(boot).toContain("bsf sandbox secrets");
+    expect(boot).toContain("bsf sandbox trial");
+    expect(boot).not.toMatch(/ANTHROPIC_API_KEY|FACTORY_APP_PRIVATE_KEY/);
   });
 });
 

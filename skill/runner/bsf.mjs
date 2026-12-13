@@ -41348,10 +41348,10 @@ function usage() {
   );
   return 2;
 }
-async function upgradeCommand(sub, args, env = process.env) {
+async function upgradeCommand(second, args, env = process.env) {
   const root = typeof args["root"] === "string" ? resolve5(args["root"]) : resolve5(env["GITHUB_WORKSPACE"] ?? process.cwd());
   const repo = env["GITHUB_REPOSITORY"] ?? "";
-  if (sub === "plan") {
+  if (second === "plan") {
     if (repo === "") {
       process.stderr.write("bsf upgrade plan needs GITHUB_REPOSITORY, the repository this factory is installed in.\n");
       return 2;
@@ -41367,7 +41367,7 @@ async function upgradeCommand(sub, args, env = process.env) {
     output("stale_pull", plan.openPull !== null && plan.state !== "newer" && plan.state !== "no-release" && plan.state !== "no-source" && plan.state !== "major" ? "true" : "false");
     return 0;
   }
-  if (sub === "apply") {
+  if (second === "apply") {
     const release = args["release"];
     const bodyFile = args["body-file"];
     const sha = args["sha"];
@@ -41388,7 +41388,7 @@ async function upgradeCommand(sub, args, env = process.env) {
     writeFileSync26(resolve5(bodyFile), result.body);
     return 0;
   }
-  if (sub === "merge") {
+  if (second === "merge") {
     const assets = args["assets"];
     if (typeof assets !== "string") return usage();
     const merged = mergeDefinitionInto(root, resolve5(assets), args["dry-run"] === true);
@@ -41399,7 +41399,7 @@ async function upgradeCommand(sub, args, env = process.env) {
     }
     return 0;
   }
-  if (sub === "pr") {
+  if (second === "pr") {
     if (repo === "") {
       process.stderr.write("bsf upgrade pr needs GITHUB_REPOSITORY, the repository this factory is installed in.\n");
       return 2;
@@ -87507,7 +87507,7 @@ var COMMAND_NEEDS = {
   "sandbox apply-env-repair": LOCAL("it updates the sandbox manifest from a validated edit"),
   "sandbox report": { needs: [{ ...GITHUB_TOKEN_NEED, unlessFlag: "trial" }] },
   "sandbox trial": LOCAL("it runs the candidate sandbox on the machine it is on"),
-  "sandbox secrets": ON_GITHUB,
+  "sandbox secrets": LOCAL("it checks the candidate manifest for pasted values without contacting GitHub"),
   "setup boot": LOCAL("the setup session dispatches and watches the boot check"),
   "journeys queue": ON_GITHUB,
   "gates static": LOCAL("it runs the repository's own checks on the checkout"),
@@ -87922,7 +87922,9 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf upgrade merge --assets DIR [--dry-run]
       Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
       a setting you chose stays. The setup skill's installer calls it on an update.
-  bsf journeys look | queue
+  bsf journeys look
+  bsf journeys queue
+      Queue a definition change when a new page has no recorded journey.
   bsf guardrails require-zero [--file PATH]
   bsf setup boot
   bsf setup status [--repo OWNER/NAME] [--json]
