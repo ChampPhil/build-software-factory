@@ -80,7 +80,6 @@ describe("reserve", () => {
     // Product work (urgent) may use the whole $35 plus its 10% grace, less detection's 50 cents.
     if (r.ok) {
       expect(r.allowanceUsd).toBe(38);
-      expect(r.holdUsd).toBeCloseTo(38.5, 4);
     }
     expect(okDoc(r).inflight[0]).toMatchObject({ agent_ceiling_usd: 38, detection_ceiling_usd: 0.5 });
   });
@@ -90,7 +89,11 @@ describe("reserve", () => {
     expect(a.ok).toBe(true);
     const b = reserve(okDoc(a), step({ key: "b" }), LIMITS, NOW);
     expect(b.ok).toBe(false);
-    expect(used(okDoc(a))).toBeLessThanOrEqual(HARD_STOP);
+    expect(b).toMatchObject({ ok: false, busy: true });
+    expect(b.doc.refused).toBeUndefined();
+    expect(used(okDoc(a))).toBe(0);
+    const next = settle(okDoc(a), { key: "a", agentUsd: 1, detectionUsd: 0.1 }, NOW).doc;
+    expect(reserve(next, step({ key: "b" }), LIMITS, NOW)).toMatchObject({ ok: true, allowanceUsd: 36.9 });
   });
 
   it("gives the last step everything that is left, and refuses once nothing useful is", () => {

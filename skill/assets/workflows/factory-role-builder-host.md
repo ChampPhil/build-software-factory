@@ -70,6 +70,10 @@ on:
       FACTORY_SANDBOX_ENV:
         required: false
 
+concurrency:
+  group: factory-paid-role
+  queue: max
+
 github-app:
   client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
   private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
@@ -78,7 +82,7 @@ github-app:
 # run of the day, about 80 requests of the App's hour per role, could not
 # account a caller with two roles, and so assumed the limit was passed
 # (gh-aw v1.3.1 check_daily_aic_workflow_guardrail.cjs; reference/cost-management
-# documents -1). `bsf budget reserve` holds the same 24-hour limit, per role,
+# documents -1). `bsf budget admit` holds the same 24-hour limit, per role,
 # from the factory's own record, set by GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS.
 max-daily-ai-credits: -1
 
@@ -270,9 +274,10 @@ pre-agent-steps:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
       private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       permission-contents: write
+      permission-actions: read
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
-  - name: Hold this step's budget
+  - name: Read the balance before starting the model
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
@@ -281,7 +286,7 @@ pre-agent-steps:
       WORK_ITEM: ${{ inputs.work_item }}
       MODEL: ${{ inputs.model }}
       BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
-    run: bsf budget reserve --work-item "$WORK_ITEM" --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role builder --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget admit --work-item "$WORK_ITEM" --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role builder --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
   # the runner beside the agent; the App key reaches it on stdin and never

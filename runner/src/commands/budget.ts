@@ -6,20 +6,12 @@ import type { AwfCost } from "../lib/awf-cost.js";
 import { LIMITS, limit } from "../lib/limits.js";
 
 /**
- * The monthly budget, as a hard limit (doc 07, §Budget).
+ * Paid sessions take turns. Each one starts with the monthly and request
+ * balances calculated from measured spend. The proxy enforces its allowance,
+ * and the next session reads the cost recorded when this one finishes.
  *
- * Nothing is estimated. Before an agent starts it is handed an allowance out of
- * what its pipeline has left, and the budget holds exactly that. gh-aw's AWF
- * proxy enforces the allowance as the step's AI-credit cap (the request that
- * crosses it still completes, and is charged). When the step ends the proxy's
- * metered cost replaces the hold. Threat detection is a second agent with its
- * own small fixed cap, held and settled the same way.
- *
- * Several steps run at once, so one never takes the whole remainder: what is
- * left is shared between the run slots still free. The factory may stop with
- * money left; it cannot hand out money twice.
- * Every write is a compare-and-swap on the data ref, so two runs cannot both
- * take the last dollar.
+ * The active session and spend are changed on the same data ref. This keeps
+ * admissions atomic and lets the rollup recover a charge after a crash.
  */
 
 export const BUDGET_PATH = "budget.json";
@@ -122,13 +114,9 @@ export function rollMonth(doc: BudgetDoc, now: string): BudgetDoc {
   return doc.month === month ? doc : { ...doc, month, spent_usd: {}, settled: doc.settled };
 }
 
-const inflightUsd = (f: InFlight): number => f.agent_ceiling_usd + f.detection_ceiling_usd;
-
-/** Spent plus held, in total across every pipeline. */
+/** Measured spend across all pipelines for the budget month. */
 export function used(doc: BudgetDoc): number {
-  const spent = Object.values(doc.spent_usd);
-  const held = doc.inflight.map(inflightUsd);
-  return round4(sum(spent) + sum(held));
+  return round4(sum(Object.values(doc.spent_usd)));
 }
 
 export interface ReserveRequest {
@@ -143,12 +131,12 @@ export interface ReserveRequest {
 }
 
 export type ReserveOutcome =
-  | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly holdUsd: number; readonly allowanceUsd: number }
-  | { readonly ok: false; readonly doc: BudgetDoc; readonly reason: string };
+  | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly allowanceUsd: number }
+  | { readonly ok: false; readonly doc: BudgetDoc; readonly reason: string; readonly busy?: true };
 
 /**
  * What is left to hand out for one pipeline: everything else stops once the
- * month's total spend and holds reach the monthly budget. Product work may
+ * month's total spend reaches the monthly budget. Product work may
  * keep going past it, up to the hard-stop
  * percentage, because it is the work a person is waiting on.
  */
@@ -157,8 +145,8 @@ export function availableUsd(doc: BudgetDoc, limits: BudgetLimits, pipeline: str
   const cap = isUrgent(pipeline) ? round4((limits.monthlyUsd * limits.productHardStopPct) / 100) : limits.monthlyUsd;
   const left = round4(Math.max(0, cap - u));
   const because = isUrgent(pipeline)
-    ? `$${u.toFixed(2)} of the $${cap.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) is spent or held`
-    : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held`;
+    ? `$${u.toFixed(2)} of the $${cap.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) has been spent`
+    : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget has been spent`;
   return { usd: left, because };
 }
 
@@ -188,7 +176,7 @@ const REFUSED_KEEP = 50;
 export function reserve(current: BudgetDoc | null, req: ReserveRequest, limits: BudgetLimits, now: string): ReserveOutcome {
   const out = reserveOrRefuse(current, req, limits, now);
   // A key that was already charged did run; refusing a repeat is not a refusal of the step.
-  if (out.ok || out.doc.settled.includes(req.key)) return out;
+  if (out.ok || out.busy === true || out.doc.settled.includes(req.key)) return out;
   const kept = (out.doc.refused ?? []).filter((k) => k !== req.key);
   return { ...out, doc: { ...out.doc, refused: [...kept, req.key].slice(-REFUSED_KEEP), updated_at: now } };
 }
@@ -197,7 +185,7 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   const doc = rollMonth(current ?? emptyBudget(now), now);
   // The same step asking twice (a re-run of the job) holds once.
   const existing = doc.inflight.find((f) => f.key === req.key);
-  if (existing !== undefined) return { ok: true, doc, reason: `${req.key} already holds its allowance`, holdUsd: inflightUsd(existing), allowanceUsd: existing.agent_ceiling_usd };
+  if (existing !== undefined) return { ok: true, doc, reason: `${req.key} already has an allowance`, allowanceUsd: existing.agent_ceiling_usd };
   if (doc.settled.includes(req.key)) {
     return { ok: false, doc, reason: `${req.key} has already run and been charged; it does not run twice` };
   }
@@ -205,14 +193,15 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   if (PRICES[req.model] === undefined) return { ok: false, doc, reason: `no list price for ${req.model}, so its spend cannot be capped; it does not start` };
   if (limits.monthlyUsd <= 0) return { ok: false, doc, reason: "the monthly budget is $0; no agent step runs" };
 
-  // A role's daily limit, from what was charged and is held. gh-aw's own check
+  if (doc.inflight.length > 0) {
+    return { ok: false, doc, reason: "An earlier model session is finishing. Its measured cost is needed before this session can start.", busy: true };
+  }
+
+  // A role's daily limit, from measured spend. gh-aw's own check
   // of it listed every run of the day and read its artifacts, on every start.
   let dayLeft: number | undefined;
   if (limits.dailyRoleUsd !== undefined) {
-    const spent = sum([
-      ...lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd),
-      ...doc.inflight.filter((f) => f.role === req.role).map(inflightUsd),
-    ]);
+    const spent = sum(lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd));
     dayLeft = round4(limits.dailyRoleUsd - spent);
     if (dayLeft <= req.detectionCapCredits / 100 + limit("least_step_allowance_usd")) {
       return { ok: false, doc, reason: `the ${req.role} role has used $${spent.toFixed(2)} of its $${limits.dailyRoleUsd.toFixed(2)} limit for 24 hours` };
@@ -222,7 +211,7 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   const detection = round4(req.detectionCapCredits / 100);
   let capped = dayLeft === undefined ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round4(dayLeft - detection));
   if (req.workItem !== undefined && limits.perItemUsd !== undefined) {
-    const itemUsed = round4((doc.item_spend_usd?.[req.workItem] ?? 0) + sum(doc.inflight.filter((f) => f.workItem === req.workItem).map(inflightUsd)));
+    const itemUsed = doc.item_spend_usd?.[req.workItem] ?? 0;
     const itemLeft = round4(limits.perItemUsd - itemUsed - detection);
     if (itemLeft < limit("least_step_allowance_usd")) {
       return { ok: false, doc, reason: `this request has used ${itemUsed.toFixed(2)} of its ${limits.perItemUsd.toFixed(2)} cap, so the next step cannot start` };
@@ -234,7 +223,6 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   if (allowance <= 0) {
     return { ok: false, doc, reason: `there is $${left.usd.toFixed(2)} left for this ${req.role} step: ${left.because}` };
   }
-  const hold = round4(allowance + detection);
   const entry: InFlight = {
     key: req.key,
     ...(req.workItem === undefined ? {} : { workItem: req.workItem }),
@@ -247,9 +235,8 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   };
   return {
     ok: true,
-    doc: { ...doc, inflight: [...doc.inflight, entry], updated_at: now },
-    reason: `${req.role} may spend up to $${allowance.toFixed(2)}; $${round4(left.usd - hold).toFixed(2)} more is left`,
-    holdUsd: hold,
+    doc: { ...doc, inflight: [entry], updated_at: now },
+    reason: `${req.role} may spend up to $${allowance.toFixed(2)}`,
     allowanceUsd: allowance,
   };
 }

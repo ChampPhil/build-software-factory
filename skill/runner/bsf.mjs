@@ -25736,10 +25736,10 @@ async function retryWhileNetworkTrouble(attempt, opts) {
   while (!result.ok) {
     const why2 = networkTrouble(result.text);
     if (why2 === null) return { result, tries, trouble: null };
-    const wait = waits[tries - 1];
-    if (wait === void 0) return { result, tries, trouble: why2 };
-    opts.log?.(`${opts.what}: failed because ${why2}. Trying again in ${wait} seconds (try ${tries + 1} of ${waits.length + 1}).`);
-    await sleep2(wait);
+    const wait2 = waits[tries - 1];
+    if (wait2 === void 0) return { result, tries, trouble: why2 };
+    opts.log?.(`${opts.what}: failed because ${why2}. Trying again in ${wait2} seconds (try ${tries + 1} of ${waits.length + 1}).`);
+    await sleep2(wait2);
     result = await attempt();
     tries += 1;
   }
@@ -26427,11 +26427,11 @@ ${second.stderr}`;
         }
         let trouble = null;
         if (!ok && opts.retry && networkTrouble(lastText) !== null) {
-          for (const wait of RETRY_WAITS_SECONDS) {
+          for (const wait2 of RETRY_WAITS_SECONDS) {
             trouble = networkTrouble(lastText);
             if (trouble === null) break;
-            this.log(`${step}: failed because ${trouble}. Trying again in ${wait} seconds.`);
-            await this.sleep(wait);
+            this.log(`${step}: failed because ${trouble}. Trying again in ${wait2} seconds.`);
+            await this.sleep(wait2);
             if (opts.beforeRetry !== void 0) await opts.beforeRetry();
             const t2 = Date.now();
             const again = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
@@ -39444,15 +39444,13 @@ function rollMonth(doc, now) {
   return doc.month === month ? doc : { ...doc, month, spent_usd: {}, settled: doc.settled };
 }
 function used(doc) {
-  const spent = Object.values(doc.spent_usd);
-  const held2 = doc.inflight.map(inflightUsd);
-  return round42(sum(spent) + sum(held2));
+  return round42(sum(Object.values(doc.spent_usd)));
 }
 function availableUsd(doc, limits, pipeline) {
   const u = used(doc);
   const cap2 = isUrgent(pipeline) ? round42(limits.monthlyUsd * limits.productHardStopPct / 100) : limits.monthlyUsd;
   const left = round42(Math.max(0, cap2 - u));
-  const because = isUrgent(pipeline) ? `$${u.toFixed(2)} of the $${cap2.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) is spent or held` : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held`;
+  const because = isUrgent(pipeline) ? `$${u.toFixed(2)} of the $${cap2.toFixed(2)} limit (${limits.productHardStopPct}% of the $${limits.monthlyUsd.toFixed(2)} monthly budget) has been spent` : `$${u.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget has been spent`;
   return { usd: left, because };
 }
 function allowanceFor(doc, limits, pipeline, detectionUsdCap, maxUsd) {
@@ -39464,25 +39462,25 @@ function allowanceFor(doc, limits, pipeline, detectionUsdCap, maxUsd) {
 }
 function reserve(current, req, limits, now) {
   const out = reserveOrRefuse(current, req, limits, now);
-  if (out.ok || out.doc.settled.includes(req.key)) return out;
+  if (out.ok || out.busy === true || out.doc.settled.includes(req.key)) return out;
   const kept = (out.doc.refused ?? []).filter((k) => k !== req.key);
   return { ...out, doc: { ...out.doc, refused: [...kept, req.key].slice(-REFUSED_KEEP), updated_at: now } };
 }
 function reserveOrRefuse(current, req, limits, now) {
   const doc = rollMonth(current ?? emptyBudget(now), now);
   const existing = doc.inflight.find((f) => f.key === req.key);
-  if (existing !== void 0) return { ok: true, doc, reason: `${req.key} already holds its allowance`, holdUsd: inflightUsd(existing), allowanceUsd: existing.agent_ceiling_usd };
+  if (existing !== void 0) return { ok: true, doc, reason: `${req.key} already has an allowance`, allowanceUsd: existing.agent_ceiling_usd };
   if (doc.settled.includes(req.key)) {
     return { ok: false, doc, reason: `${req.key} has already run and been charged; it does not run twice` };
   }
   if (PRICES[req.model] === void 0) return { ok: false, doc, reason: `no list price for ${req.model}, so its spend cannot be capped; it does not start` };
   if (limits.monthlyUsd <= 0) return { ok: false, doc, reason: "the monthly budget is $0; no agent step runs" };
+  if (doc.inflight.length > 0) {
+    return { ok: false, doc, reason: "An earlier model session is finishing. Its measured cost is needed before this session can start.", busy: true };
+  }
   let dayLeft;
   if (limits.dailyRoleUsd !== void 0) {
-    const spent = sum([
-      ...lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd),
-      ...doc.inflight.filter((f) => f.role === req.role).map(inflightUsd)
-    ]);
+    const spent = sum(lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd));
     dayLeft = round42(limits.dailyRoleUsd - spent);
     if (dayLeft <= req.detectionCapCredits / 100 + limit("least_step_allowance_usd")) {
       return { ok: false, doc, reason: `the ${req.role} role has used $${spent.toFixed(2)} of its $${limits.dailyRoleUsd.toFixed(2)} limit for 24 hours` };
@@ -39491,7 +39489,7 @@ function reserveOrRefuse(current, req, limits, now) {
   const detection = round42(req.detectionCapCredits / 100);
   let capped = dayLeft === void 0 ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round42(dayLeft - detection));
   if (req.workItem !== void 0 && limits.perItemUsd !== void 0) {
-    const itemUsed = round42((doc.item_spend_usd?.[req.workItem] ?? 0) + sum(doc.inflight.filter((f) => f.workItem === req.workItem).map(inflightUsd)));
+    const itemUsed = doc.item_spend_usd?.[req.workItem] ?? 0;
     const itemLeft = round42(limits.perItemUsd - itemUsed - detection);
     if (itemLeft < limit("least_step_allowance_usd")) {
       return { ok: false, doc, reason: `this request has used ${itemUsed.toFixed(2)} of its ${limits.perItemUsd.toFixed(2)} cap, so the next step cannot start` };
@@ -39503,7 +39501,6 @@ function reserveOrRefuse(current, req, limits, now) {
   if (allowance <= 0) {
     return { ok: false, doc, reason: `there is $${left.usd.toFixed(2)} left for this ${req.role} step: ${left.because}` };
   }
-  const hold = round42(allowance + detection);
   const entry = {
     key: req.key,
     ...req.workItem === void 0 ? {} : { workItem: req.workItem },
@@ -39516,9 +39513,8 @@ function reserveOrRefuse(current, req, limits, now) {
   };
   return {
     ok: true,
-    doc: { ...doc, inflight: [...doc.inflight, entry], updated_at: now },
-    reason: `${req.role} may spend up to $${allowance.toFixed(2)}; $${round42(left.usd - hold).toFixed(2)} more is left`,
-    holdUsd: hold,
+    doc: { ...doc, inflight: [entry], updated_at: now },
+    reason: `${req.role} may spend up to $${allowance.toFixed(2)}`,
     allowanceUsd: allowance
   };
 }
@@ -39696,7 +39692,7 @@ function verifySpend(budget, steps2, tolerance = 0.01) {
   const diff = Math.abs(round42(budgetUsd) - round42(stepsUsd));
   return { ok: diff <= tolerance, budget_usd: round42(budgetUsd), steps_usd: round42(stepsUsd), difference_usd: round42(diff) };
 }
-var BUDGET_PATH, MIN_ALLOWANCE_USD, LEAST_ALLOWANCE_USD, emptyBudget, DAY_MS3, DEFAULT_DAILY_AI_CREDITS, lastDay, round42, sum, SETTLED_KEEP, inflightUsd, REFUSED_KEEP, DETECTION;
+var BUDGET_PATH, MIN_ALLOWANCE_USD, LEAST_ALLOWANCE_USD, emptyBudget, DAY_MS3, DEFAULT_DAILY_AI_CREDITS, lastDay, round42, sum, SETTLED_KEEP, REFUSED_KEEP, DETECTION;
 var init_budget = __esm({
   "src/commands/budget.ts"() {
     "use strict";
@@ -39720,7 +39716,6 @@ var init_budget = __esm({
     round42 = (n) => Math.round(n * 1e4) / 1e4;
     sum = (xs) => xs.reduce((a, b) => a + b, 0);
     SETTLED_KEEP = 500;
-    inflightUsd = (f) => f.agent_ceiling_usd + f.detection_ceiling_usd;
     REFUSED_KEEP = 50;
     DETECTION = { model: "claude-haiku-5-5", capCredits: 50 };
   }
@@ -40990,12 +40985,12 @@ async function loadQueue() {
     return [];
   }
 }
-async function saveWait(wait, extra) {
+async function saveWait(wait2, extra) {
   const remote = storeOrNull();
   if (remote === null) return;
   await remote.store.updateJson(WAIT_PATH, (current) => {
     const queue = extra === null ? current?.queue ?? [] : enqueue(current?.queue ?? [], extra);
-    return { next: { ...wait, queue }, result: true };
+    return { next: { ...wait2, queue }, result: true };
   }, "Record which settings are waiting");
 }
 async function scanCommand(root, args) {
@@ -41012,35 +41007,35 @@ async function scanCommand(root, args) {
     }
     extra = { workflow: hold, inputs };
   }
-  const wait = buildWait(scan, decisions, secretKeys(args), extra === null ? [] : [extra], sandboxNames(root, secretKeys(args)));
-  await saveWait(wait, wait.waiting > 0 ? extra : null);
+  const wait2 = buildWait(scan, decisions, secretKeys(args), extra === null ? [] : [extra], sandboxNames(root, secretKeys(args)));
+  await saveWait(wait2, wait2.waiting > 0 ? extra : null);
   const heldItem = extra?.workflow === "factory-run.yml" ? extra.inputs["work_item"] : void 0;
   const remoteGh = storeOrNull()?.gh;
-  if (heldItem !== void 0 && remoteGh !== void 0 && wait.waiting > 0) {
+  if (heldItem !== void 0 && remoteGh !== void 0 && wait2.waiting > 0) {
     const { setBlocked: setBlocked2 } = await Promise.resolve().then(() => (init_blocked(), blocked_exports));
-    const names2 = wait.names.filter((r) => r.decision === "missing" || r.decision === "replace").map((r) => r.name);
+    const names2 = wait2.names.filter((r) => r.decision === "missing" || r.decision === "replace").map((r) => r.name);
     await setBlocked2(remoteGh, heldItem, {
       kind: "settings",
-      reason: `${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting for a decision (${names2.slice(0, 6).join(", ")}${names2.length > 6 ? ", \u2026" : ""})`,
+      reason: `${wait2.waiting} setting${wait2.waiting === 1 ? " is" : "s are"} waiting for a decision (${names2.slice(0, 6).join(", ")}${names2.length > 6 ? ", \u2026" : ""})`,
       action: "Decide each setting on the dashboard's Settings page",
       ref: "/settings"
     }, (/* @__PURE__ */ new Date()).toISOString()).catch(() => false);
   }
   const gate = args["gate"] === true;
-  if (wait.waiting === 0) {
+  if (wait2.waiting === 0) {
     process.stdout.write("every setting has a decision\n");
     if (gate) writeReady("true");
     return 0;
   }
-  process.stdout.write(`${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting
+  process.stdout.write(`${wait2.waiting} setting${wait2.waiting === 1 ? " is" : "s are"} waiting
 `);
-  for (const row of wait.names) {
+  for (const row of wait2.names) {
     if (row.decision === "missing" || row.decision === "replace") {
       process.stdout.write(`${row.name} ${row.where} ${row.decision}
 `);
     }
   }
-  for (const file of wait.dynamic) process.stdout.write(`unknown ${file}
+  for (const file of wait2.dynamic) process.stdout.write(`unknown ${file}
 `);
   if (gate) {
     writeReady("false");
@@ -41064,8 +41059,8 @@ ${mark}
 async function listCommand(root, args) {
   const scan = scanConfigNames(root);
   const decisions = await loadDecisions(root);
-  const wait = buildWait(scan, decisions, secretKeys(args), await loadQueue(), sandboxNames(root, secretKeys(args)));
-  process.stdout.write(`${JSON.stringify(wait)}
+  const wait2 = buildWait(scan, decisions, secretKeys(args), await loadQueue(), sandboxNames(root, secretKeys(args)));
+  process.stdout.write(`${JSON.stringify(wait2)}
 `);
   return 0;
 }
@@ -41078,10 +41073,10 @@ async function applyCommand(root) {
   const queue = await loadQueue();
   const keys = secretKeys({});
   for (const name of patch.use ?? []) keys.add(name);
-  const wait = buildWait(scan, next, keys, queue, sandboxNames(root, keys));
-  await saveWait(wait, null);
-  if (wait.waiting > 0) {
-    process.stdout.write(`${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting
+  const wait2 = buildWait(scan, next, keys, queue, sandboxNames(root, keys));
+  await saveWait(wait2, null);
+  if (wait2.waiting > 0) {
+    process.stdout.write(`${wait2.waiting} setting${wait2.waiting === 1 ? " is" : "s are"} waiting
 `);
     return 0;
   }
@@ -41093,9 +41088,9 @@ async function resumeCommand(root) {
   const scan = scanConfigNames(root);
   const decisions = await loadDecisions(root);
   const queue = await loadQueue();
-  const wait = buildWait(scan, decisions, secretKeys({}), queue, sandboxNames(root, secretKeys({})));
-  if (wait.waiting > 0) {
-    process.stdout.write(`${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting
+  const wait2 = buildWait(scan, decisions, secretKeys({}), queue, sandboxNames(root, secretKeys({})));
+  if (wait2.waiting > 0) {
+    process.stdout.write(`${wait2.waiting} setting${wait2.waiting === 1 ? " is" : "s are"} waiting
 `);
     return 1;
   }
@@ -41106,7 +41101,7 @@ ${JSON.stringify(j.inputs)}`;
   if (remote !== null) {
     await remote.store.updateJson(WAIT_PATH, (current) => {
       const left = (current?.queue ?? []).filter((j) => !taken.has(key(j)));
-      return { next: { ...wait, queue: left }, result: true };
+      return { next: { ...wait2, queue: left }, result: true };
     }, "Clear the settings queue");
     for (const job of queue) {
       const item = job.workflow === "factory-run.yml" ? job.inputs["work_item"] : void 0;
@@ -43021,8 +43016,8 @@ ${end}`}`
 }
 async function statusStep(world, live, json2) {
   const record = await world.readJson(SETUP_RECORD_PATH);
-  const wait = await world.readJson(WAIT_PATH);
-  const settingsWaiting = (wait?.names ?? []).filter((n) => n.decision === "missing" || n.decision === "replace").map((n) => n.name);
+  const wait2 = await world.readJson(WAIT_PATH);
+  const settingsWaiting = (wait2?.names ?? []).filter((n) => n.decision === "missing" || n.decision === "replace").map((n) => n.name);
   if (json2) {
     world.say(JSON.stringify({ record, missing: live.missing, settings_waiting: settingsWaiting, running: live.running }, null, 2));
     return 0;
@@ -46956,19 +46951,32 @@ var init_verdict_comment = __esm({
 // src/commands/budget-store.ts
 var budget_store_exports = {};
 __export(budget_store_exports, {
-  chargeStep: () => chargeStep,
-  holdStep: () => holdStep
+  acquireStep: () => acquireStep,
+  chargeStep: () => chargeStep
 });
-async function holdStep(gh, req, limits, now) {
-  return new FactoryStore(gh).data.updateJson(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      const r = reserve(base, req, limits, now);
-      return { next: r.doc !== base ? r.doc : null, result: r };
-    },
-    `budget: reserve ${req.key}`
-  );
+import { setTimeout as wait } from "node:timers/promises";
+async function acquireStep(gh, req, limits, started, onWait) {
+  const deadline = Date.now() + 30 * 6e4;
+  let nextNotice = 0;
+  let now = started;
+  for (; ; ) {
+    const result = await new FactoryStore(gh).data.updateJson(
+      BUDGET_PATH,
+      (current) => {
+        const base = budgetOf(current);
+        const outcome = reserve(base, req, limits, now);
+        return { next: outcome.doc !== base ? outcome.doc : null, result: outcome };
+      },
+      `budget: start ${req.key}`
+    );
+    if (result.ok || result.busy !== true || Date.now() >= deadline) return result;
+    if (Date.now() >= nextNotice && onWait !== void 0) {
+      nextNotice = Date.now() + 6e4;
+      await onWait(result.reason);
+    }
+    await wait(15e3);
+    now = (/* @__PURE__ */ new Date()).toISOString();
+  }
 }
 async function chargeStep(gh, input) {
   const store = new FactoryStore(gh);
@@ -47083,14 +47091,14 @@ function transient(e) {
 async function withRetries(step, opts = {}) {
   const tries = opts.tries ?? 3;
   const sleep2 = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  let wait = opts.backoffMs ?? 5e3;
+  let wait2 = opts.backoffMs ?? 5e3;
   for (let i = 1; ; i++) {
     try {
       return await step();
     } catch (e) {
       if (i >= tries || !transient(e)) throw e;
-      await sleep2(wait);
-      wait *= 2;
+      await sleep2(wait2);
+      wait2 *= 2;
     }
   }
 }
@@ -82363,8 +82371,8 @@ var init_talk_comment = __esm({
       }
       changed() {
         if (this.done || this.cancel !== null) return;
-        const wait = this.lastWrite + EDIT_EVERY_MS - this.clock.now();
-        if (wait <= 0) {
+        const wait2 = this.lastWrite + EDIT_EVERY_MS - this.clock.now();
+        if (wait2 <= 0) {
           this.lastWrite = this.clock.now();
           void this.push();
           return;
@@ -82373,7 +82381,7 @@ var init_talk_comment = __esm({
           this.cancel = null;
           this.lastWrite = this.clock.now();
           void this.push();
-        }, wait);
+        }, wait2);
       }
       /** One write at a time, each of the message as it is when its turn comes. */
       push() {
@@ -83524,7 +83532,7 @@ async function talkRun(o) {
     ask: o.ask ?? askAnthropic(new Anthropic({ apiKey: o.apiKey, maxRetries: 4 })),
     money: {
       reserve: async (maxUsd) => {
-        const r = await holdStep(o.gh, { key, pipeline: "product_work", role: "talk", model: s.model, detectionCapCredits: 0, maxUsd }, o.budget, (/* @__PURE__ */ new Date()).toISOString());
+        const r = await acquireStep(o.gh, { key, pipeline: "product_work", role: "talk", model: s.model, detectionCapCredits: 0, maxUsd }, o.budget, (/* @__PURE__ */ new Date()).toISOString());
         return { ok: r.ok, allowanceUsd: r.ok ? r.allowanceUsd : 0, reason: r.reason };
       }
     },
@@ -86331,11 +86339,11 @@ function auditVerdict(findings, local) {
     cannotCheckLocally: findings.filter((f) => NEEDS_ACTIONS.has(f.kind))
   };
 }
-async function retrying(get, good, wait, delays = [1500, 3e3, 6e3]) {
+async function retrying(get, good, wait2, delays = [1500, 3e3, 6e3]) {
   let last = await get().catch(() => null);
   if (good(last)) return last;
   for (const ms of delays) {
-    await wait(ms);
+    await wait2(ms);
     last = await get().catch(() => null);
     if (good(last)) return last;
   }
@@ -86387,11 +86395,11 @@ async function runAuditCommand(opts) {
   if (opts.settleMs !== void 0 && heads.length > 0 && !headLookupFailed && !concluded(gateNow())) {
     checked.push("waited for the gates still to come on the merged pull request");
     const now = opts.now ?? Date.now;
-    const wait = opts.waitMs ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    const wait2 = opts.waitMs ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     const mergedAt = Math.min(...mergedPrs.map((p) => Date.parse(p.merged_at ?? "")).filter(Number.isFinite));
     const deadline = (Number.isFinite(mergedAt) ? mergedAt : now()) + opts.settleMs;
     for (let i = 0; now() < deadline; i++) {
-      await wait(Math.min(SETTLE_DELAYS[Math.min(i, SETTLE_DELAYS.length - 1)], Math.max(1, deadline - now())));
+      await wait2(Math.min(SETTLE_DELAYS[Math.min(i, SETTLE_DELAYS.length - 1)], Math.max(1, deadline - now())));
       const again = await Promise.all(heads.map((h) => fetchRuns(h).catch(() => null)));
       if (again.every((r) => r !== null)) viaPr.splice(0, viaPr.length, ...again.flat());
       if (concluded(gateNow())) break;
@@ -88975,7 +88983,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       Which pipelines are over their share of either monthly limit. With
       --pipeline, paused=true|false for that one (and true before setup).
 
-  bsf budget reserve --key K --pipeline P --role R --model M --cap CREDITS
+  bsf budget admit --key K --pipeline P --role R --model M [--work-item ID] [--detection-cap CREDITS]
       [--detection-model M --detection-cap CREDITS]
       Before an agent step: hold the most it can cost (its credit cap plus one
       request past it, for the agent and its threat detection), or refuse and
@@ -89474,7 +89482,7 @@ async function main(argv) {
     case "rollup":
       return rollupCommand(args);
     case "budget":
-      if (second === "reserve") return budgetReserveCommand(args);
+      if (second === "admit") return budgetAdmitCommand(args);
       if (second === "settle") return budgetSettleCommand(args);
       if (second === "measure") return budgetMeasureCommand(args);
       if (second === "status") return budgetStatusCommand();
@@ -90330,7 +90338,6 @@ async function budgetState(cfg, gh) {
   const spentUsd = {};
   if (doc !== null) {
     for (const [pipeline, usd3] of Object.entries(doc.spent_usd)) spentUsd[pipeline] = (spentUsd[pipeline] ?? 0) + usd3;
-    for (const f of doc.inflight) spentUsd[f.pipeline] = (spentUsd[f.pipeline] ?? 0) + f.agent_ceiling_usd + f.detection_ceiling_usd;
   }
   const paused = ["product_work", "gardening", "hardening", "conflict", "definition"].filter(
     (p) => !canStart(doc, limits, p, nowIso()).ok
@@ -91053,7 +91060,7 @@ function summary(markdown) {
   }
 }
 var STALE_HOLD_SEC = 4 * 3600;
-async function budgetReserveCommand(args) {
+async function budgetAdmitCommand(args) {
   const str4 = (k) => typeof args[k] === "string" ? args[k] : void 0;
   const key = str4("key");
   const workItem = str4("work-item");
@@ -91062,9 +91069,9 @@ async function budgetReserveCommand(args) {
   const model = str4("model");
   const maxUsd = str4("max-usd") === void 0 ? void 0 : Number(str4("max-usd"));
   if (key === void 0 || role === void 0 || model === void 0 || maxUsd !== void 0 && !Number.isFinite(maxUsd)) {
-    die("usage: bsf budget reserve --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
+    die("usage: bsf budget admit --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
   }
-  const cfg = await factoryConfig();
+  const cfg = await loadFactory(new DiskLoader(trustedRoot() ?? process.cwd())) ?? {};
   if ((cfg.harness ?? "claude-code") !== "claude-code") {
     process.stdout.write(`refused: the factory is set to harness ${String(cfg.harness)}; only Claude Code's spend can be capped
 `);
@@ -91076,10 +91083,10 @@ The factory is set to the \`${String(cfg.harness)}\` harness. It runs only on Cl
     return 1;
   }
   const gh = new GitHub({ repo: requireRepo() });
-  const { holdStep: holdStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
+  const { acquireStep: acquireStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
   const { dailyRoleLimitUsd: dailyRoleLimitUsd2 } = await Promise.resolve().then(() => (init_budget(), budget_exports));
   const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === void 0 ? void 0 : dailyRoleLimitUsd2(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
-  const outcome = await holdStep2(gh, {
+  const outcome = await acquireStep2(gh, {
     key,
     pipeline,
     role,
@@ -91087,11 +91094,22 @@ The factory is set to the \`${String(cfg.harness)}\` harness. It runs only on Cl
     ...workItem !== void 0 && /^wi_[a-z\d]+$/i.test(workItem) ? { workItem } : {},
     detectionCapCredits: Number(str4("detection-cap") ?? "0"),
     ...maxUsd === void 0 ? {} : { maxUsd }
-  }, { ...budgetLimits(cfg), ...daily === void 0 ? {} : { dailyRoleUsd: daily } }, nowIso());
-  process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}
+  }, { ...budgetLimits(cfg), ...daily === void 0 ? {} : { dailyRoleUsd: daily } }, nowIso(), async (message) => {
+    process.stdout.write(`${message}
+`);
+    await sweepStaleHolds(gh).catch(ifBroken("the previous session's measured spend", void 0, "Waiting for its charge."));
+  });
+  process.stdout.write(`${outcome.ok ? "allowed" : outcome.busy === true ? "waiting" : "refused"}: ${outcome.reason}
 `);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
+    if (outcome.busy === true) {
+      summary(`### Waiting for the previous model session
+
+${outcome.reason}
+`);
+      return 1;
+    }
     summary(`### Not started: over budget
 
 ${outcome.reason}.
@@ -91343,15 +91361,14 @@ async function budgetStatusCommand() {
 `);
     return 0;
   }
-  const spent = Object.values(doc.spent_usd).reduce((a, b) => a + b, 0);
-  const held2 = Math.max(0, Math.round((used(doc) - spent) * 1e4) / 1e4);
+  const spent = used(doc);
   process.stdout.write(
-    `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held2.toFixed(4)}, left $${(limit3 - spent - held2).toFixed(4)} of $${limit3.toFixed(2)}
+    `${doc.month}: spent $${spent.toFixed(4)}, left $${(limit3 - spent).toFixed(4)} of $${limit3.toFixed(2)}
 `
   );
   for (const [p, v] of Object.entries(doc.spent_usd)) process.stdout.write(`  ${p}: $${v.toFixed(4)}
 `);
-  for (const f of doc.inflight) process.stdout.write(`  running ${f.key} (${f.role}): holds $${(f.agent_ceiling_usd + f.detection_ceiling_usd).toFixed(2)}
+  for (const f of doc.inflight) process.stdout.write(`  running ${f.key} (${f.role}): allowed up to $${(f.agent_ceiling_usd + f.detection_ceiling_usd).toFixed(2)}
 `);
   return 0;
 }
@@ -91556,8 +91573,8 @@ async function gardenAI(cfg, gh, apiKey, now) {
     flagModel,
     confirmModel,
     reserve: async () => {
-      const { holdStep: holdStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
-      const r = await holdStep2(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
+      const { acquireStep: acquireStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
+      const r = await acquireStep2(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
       return r.ok ? { allowanceUsd: r.allowanceUsd } : { refused: r.reason };
     },
     settle: async (spent) => {

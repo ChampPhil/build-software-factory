@@ -66,7 +66,7 @@ describe("a role's daily limit, held by the factory", () => {
 
   it("never allows a step more than the day has left, and refuses once it is used", () => {
     const first = reserve(null, ask("a"), limits, at);
-    expect(first.ok && first.holdUsd).toBeLessThanOrEqual(2);
+    expect(first.ok && first.allowanceUsd).toBe(1.5);
     if (!first.ok) return;
     const done = settle(first.doc, { key: "a", agentUsd: 1.9, detectionUsd: 0.1 }, at).doc;
     const second = reserve(done, ask("b"), limits, "2026-12-05T20:00:00Z");

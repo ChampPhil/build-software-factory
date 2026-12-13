@@ -8,7 +8,7 @@ import { modelFor, modelForAny } from "../lib/models.js";
 import { FactoryStore, json, runPath } from "../lib/store.js";
 import type { Policy } from "../lib/types.js";
 import type { BudgetLimits } from "./budget.js";
-import { chargeStep, holdStep } from "./budget-store.js";
+import { chargeStep, acquireStep } from "./budget-store.js";
 import { activityPath, activityDir, type ActivityDoc } from "./live.js";
 import { itemsWithLiveRuns } from "./run-lifecycle.js";
 import { askAnthropic, runTalk, type AskModel, type TalkReport } from "./talk-agent.js";
@@ -84,7 +84,7 @@ export async function talkRun(o: TalkRunOptions): Promise<TalkReport> {
     ask: o.ask ?? askAnthropic(new Anthropic({ apiKey: o.apiKey, maxRetries: 4 })),
     money: {
       reserve: async (maxUsd) => {
-        const r = await holdStep(o.gh, { key, pipeline: "product_work", role: "talk", model: s.model, detectionCapCredits: 0, maxUsd }, o.budget, new Date().toISOString());
+        const r = await acquireStep(o.gh, { key, pipeline: "product_work", role: "talk", model: s.model, detectionCapCredits: 0, maxUsd }, o.budget, new Date().toISOString());
         return { ok: r.ok, allowanceUsd: r.ok ? r.allowanceUsd : 0, reason: r.reason };
       },
     },

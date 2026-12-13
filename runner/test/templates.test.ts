@@ -865,7 +865,7 @@ describe("the budget in the workflows", () => {
     for (const f of AGENT_FILES) {
       const doc = fm(f);
       const pre = (doc["pre-agent-steps"] as { run?: string }[]).map((s) => s.run ?? "").join("\n");
-      const m = /bsf budget reserve .*--detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
+      const m = /bsf budget admit .*--detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
       expect(m, `${f} holds no budget`).not.toBeNull();
       const det = (doc["safe-outputs"] as { "threat-detection": { engine: { model: string }; "max-ai-credits": number } })["threat-detection"];
       expect(m![1], f).toBe(det.engine.model);
@@ -884,9 +884,7 @@ describe("the budget in the workflows", () => {
     const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
     expect(lock).toContain('GH_AW_MAX_DAILY_AI_CREDITS: "50000"');
     expect(lock).not.toContain("|| '5000'");
-    // Each computer in one setup run calls this workflow. A group that is only
-    // the parent run id makes them wait on each other.
-    expect(lock).toContain("gh-aw-factory-setup-agent-${{ github.run_id }}-${{ inputs.budget_key }}");
+    expect(lock).toContain("group: factory-paid-role");
     expect(lock).toContain("gh-aw-claude-factory-setup-agent-${{ inputs.budget_key }}");
     expect(lock).toContain("gh-aw-conclusion-factory-setup-agent-${{ inputs.budget_key }}");
     expect(lock).not.toContain('group: "gh-aw-factory-setup-agent-${{ github.run_id }}"');
@@ -917,8 +915,8 @@ describe("the budget in the workflows", () => {
       // The compiler silently drops an expression here, so neither form may be used.
       expect(doc["max-ai-credits"], f).toBeUndefined();
       const text = readFileSync(join(WORKFLOWS, f), "utf8");
-      expect(text, f).toContain("bsf budget reserve");
-      expect(text.indexOf("bsf budget reserve"), f).toBeLessThan(text.indexOf("bsf live start"));
+      expect(text, f).toContain("bsf budget admit");
+      expect(text.indexOf("bsf budget admit"), f).toBeLessThan(text.indexOf("bsf live start"));
       expect(text, f).toContain('--cap-credits "$BSF_ALLOWANCE_CREDITS"');
       const lock = readFileSync(join(ROOT, "templates/compiled", f.replace(/\.md$/, ".lock.yml")), "utf8");
       const agent = lock.slice(lock.indexOf("\n  agent:\n"), lock.indexOf("\n  conclusion:\n"));
@@ -977,6 +975,7 @@ describe("the budget in the workflows", () => {
         expect(publish, role).toContain('bsf budget settle --key "$KEY"');
         expect(publish, role).toContain("KEY: ${{ inputs.budget_key }}");
         expect(publish, role).toContain("DETECTION_AIC: ${{ needs.detection.outputs.aic }}");
+        expect(lock, role).toContain("group: factory-paid-role");
       }
     }
   });

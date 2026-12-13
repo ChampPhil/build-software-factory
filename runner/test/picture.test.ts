@@ -244,7 +244,7 @@ describe("the schedule", () => {
     expect(wf).toContain('cron: "0 8 * * *"');
     expect(wf).toContain("bsf picture due");
     expect(wf).toContain("factory-role-picture.lock.yml");
-    expect(wf).toMatch(/picture-budget:/);
+    expect(wf).toContain("budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-picture");
     // The write runs in the role's post-steps, after the agent: no pull request.
     const role = roleText("picture");
     expect(role).toContain("bsf picture write --dir");

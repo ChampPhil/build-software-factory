@@ -345,7 +345,7 @@ export default function Briefing() {
                   <b>{usd(shownSpend)}</b>
                   {budget > 0 ? ` of your ${usd(budget)} budget.` : " spent."}
                   {setupUsd > 0 && ` ${usd(setupUsd)} of that was one-time setup. ${usd(sinceSetup)} is the factory working since then.`}
-                  {held.steps > 0 && ` ${countWord(held.steps)} running ${held.steps === 1 ? "step holds" : "steps hold"} up to ${usd(held.usd)} more; what they spend shows on each run as it happens.`}
+                  {held.steps > 0 && ` ${countWord(held.steps)} model ${held.steps === 1 ? "session can" : "sessions can"} spend up to ${usd(held.usd)} while running. See each run for live spend.`}
                   {m.automation_rate !== undefined && merged >= MIN_MERGES_FOR_RATE && ` ${pct(m.automation_rate)} of merges needed no edits.`}
                   {m.automation_rate !== undefined && merged > 0 && merged < MIN_MERGES_FOR_RATE && ` ${merged === 1 ? "One merge" : `${countWord(merged)} merges`} so far.`}{" "}
                   <Link href="/spend/">Spend</Link>

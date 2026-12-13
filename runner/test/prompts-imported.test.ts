@@ -52,7 +52,7 @@ describe("every role workflow imports its prompt", () => {
 
   it("no prompt file is left that no workflow imports", () => {
     const used = new Set(roles.map((r) => importedPrompt(r)));
-    for (const f of readdirSync(PROMPTS_DIR)) expect(used.has(f), `${f} is imported by no workflow`).toBe(true);
+    for (const f of readdirSync(PROMPTS_DIR)) expect(used.has(f) || roles.some((r) => workflowSource(r).includes("  - .github/bsf/" + f)), `${f} is imported by no workflow`).toBe(true);
   });
 });
 

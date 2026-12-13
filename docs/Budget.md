@@ -8,14 +8,13 @@ factory keeps the books in one file on the data ref, `budget.json` (schema
 `budget/2`): this month's spend per pipeline, the allowances of steps still
 running, and the keys already charged.
 
-**Before an agent step** (`bsf budget reserve`, run before the agent starts)
+**Before an agent step** (`bsf budget admit`, run before the agent starts)
 the step is given an **allowance**: everything this month's budget has left
 (its grace percentage included, for product work), less
-what running steps already hold and a small cap for the step's
+a small cap for the step's
 threat-detection check, limited by the per-request cap, and capped by `limits.max_step_usd` if you set one. A
-step is given what is left, not a slice divided by how many steps might run
-at once, so the first step to ask is the one that gets it; a second step
-asking before the first settles waits. The role
+step uses the balance calculated after the previous session records its
+actual cost. Only one paid role runs at a time. The role
 workflow passes it to gh-aw as the agent's AI-credit cap (1 credit = $0.01), so
 the agent is stopped when it has spent it. A step stopped that way can pass the
 cap only by the request already in flight. If too little is left to give, the

@@ -53,7 +53,7 @@ on:
 # conclusion groups, which gh-aw writes without the caller. It is a compiler
 # field and is not copied into the lock.
 concurrency:
-  group: gh-aw-factory-setup-agent-${{ github.run_id }}-${{ inputs.budget_key }}
+  group: factory-paid-role
   queue: max
   job-discriminator: ${{ inputs.budget_key }}
 
@@ -231,16 +231,17 @@ pre-agent-steps:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
       private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       permission-contents: write
+      permission-actions: read
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
-  - name: Hold this step's budget
+  - name: Read the balance before starting the model
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
       BUDGET_KEY: ${{ inputs.budget_key }}
       PIPELINE: ${{ contains(inputs.amend, 'one-journey') && 'sandbox_upkeep' || 'setup' }}
       MODEL: ${{ inputs.model }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role setup --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget admit --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role setup --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
   # the runner beside the agent; the App key reaches it on stdin and never
