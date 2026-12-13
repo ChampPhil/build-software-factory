@@ -37,22 +37,24 @@ const WHAT: Readonly<Record<string, string>> = {
   "factory-review.yml": "The factory's self-review",
   "factory-rollup.yml": "Writes the figures this dashboard reads",
   "factory-run.yml": "Builds a request",
-  "factory-setup.yml": "Setup",
+  "factory-setup-check.yml": "Checks the setup recipe and its journeys",
+  "factory-sandbox.yml": "Checks and merges shared sandbox repairs",
+  "factory-journeys.yml": "Queues a definition change for an uncovered page",
   "factory-sync.yml": "Keeps the factory's copy of main current",
 };
 
 /** The workflows that carry a request from intake to merge. The rest of the pipeline's upkeep sits here too. */
-const PIPELINE = new Set(["intake", "run", "gates", "merge", "policy", "drop", "conflicts", "sync", "budget-settle", "rollup", "audit", "garden", "review"]);
+const PIPELINE = new Set(["intake", "run", "gates", "merge", "policy", "drop", "conflicts", "sync", "journeys", "rollup", "audit", "garden", "review"]);
 /** Workflows that install or repair the factory itself. */
-const SETUP = new Set(["setup", "recompile"]);
-/** The three headings workflows are grouped under; anything unlisted is an agent role (triage, brainstorm and the like). */
+const SETUP = new Set(["setup-check", "sandbox", "recompile"]);
+/** The three headings workflows are grouped under; anything unlisted is an agent role (builder, verifier and the like). */
 const GROUPS = ["Pipeline", "Agent roles", "Setup and repair"] as const;
 
 /**
  * Which heading a workflow file belongs under.
  *
- * `factory-merge.yml` is pipeline, `factory-setup.yml` is setup, and an agent role's compiled
- * `factory-triage.lock.yml` is an agent role like its source.
+ * `factory-merge.yml` is pipeline, `factory-setup-check.yml` is setup, and an agent role's compiled
+ * `factory-role-builder.lock.yml` is an agent role like its source.
  *
  * file: the workflow's file name, for example "factory-merge.yml".
  */

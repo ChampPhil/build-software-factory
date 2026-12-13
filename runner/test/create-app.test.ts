@@ -554,7 +554,7 @@ describe("wait-for.mjs", () => {
   it("knows its three checks and refuses others", () => {
     expect(checkFor("pr-merged", "4")).not.toBeNull();
     expect(checkFor("secret", "ANTHROPIC_API_KEY")).not.toBeNull();
-    expect(checkFor("workflow-success", "factory-setup.yml")).not.toBeNull();
+    expect(checkFor("workflow-success", "factory-setup-check.yml")).not.toBeNull();
     expect(checkFor("nope", "x")).toBeNull();
   });
 });

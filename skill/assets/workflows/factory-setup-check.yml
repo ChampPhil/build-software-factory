@@ -6,9 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Setup branch or commit to boot directly (empty for cloud setup-state mode)
-        required: false
-        default: ''
+        description: Exact setup commit to check
+        required: true
         type: string
       stage:
         description: Check the recipe and its journeys, or rerun just the journey checks
@@ -41,56 +40,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref || github.event.repository.default_branch }}
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch the factory runner from the default branch
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: .factory-trusted
-          sparse-checkout: |
-            .factory/bin
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Put the runner on PATH
-        shell: bash
-        env:
-          INPUT_REF: ${{ inputs.ref }}
+      - name: Put the installed runner on PATH
         run: |
-          mkdir -p "$RUNNER_TEMP/bsf"
-          if [ -n "$INPUT_REF" ] && [ -d .factory/bin ]; then
-            cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
-          elif [ -d .factory-trusted/.factory/bin ]; then
-            cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
-          elif [ -d .factory/bin ]; then
-            cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
-          fi
-          rm -rf .factory-trusted
-          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
-          chmod +x "$RUNNER_TEMP/bsf/"*
-          "$RUNNER_TEMP/bsf/bsf" --version
-      - name: Stop if the credentials this job needs are missing
-        if: inputs.ref == ''
-        env:
-          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
-          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
-        run: bsf credentials check --need app
-      - name: Mint a token
-        if: inputs.ref == ''
-        id: token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-        with:
-          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-actions: write
-          permission-issues: write
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-      # The tracer, the restore and the save run on both paths. The chain's own
-      # boot runs on the default branch, so what it saves is what the first
-      # role run after setup restores instead of installing again.
+          runner="$RUNNER_TEMP/bsf"
+          mkdir -p "$runner"
+          cp -R .factory/bin/. "$runner/"
+          chmod +x "$runner/bsf"
+          echo "$runner" >> "$GITHUB_PATH"
       - name: Install the file tracer the command cache uses
         shell: bash
         run: |
@@ -110,9 +69,7 @@ jobs:
             bsf-command-cache-
       - name: Boot the branch recipe directly (Stage 1 deterministic trial)
         id: trial
-        if: inputs.ref != ''
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
           INPUT_UNTIL: ${{ inputs.until }}
         run: |
@@ -127,7 +84,7 @@ jobs:
             bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --require-met
           fi
       - name: Print where the trial's time went
-        if: always() && inputs.ref != ''
+        if: always()
         continue-on-error: true
         shell: bash
         run: |
@@ -135,20 +92,12 @@ jobs:
             { echo '```'; bsf sandbox report --trial "$RUNNER_TEMP/trial/trial.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload the branch boot report and screenshots
-        if: always() && inputs.ref != ''
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: setup-boot-trial
           path: ${{ runner.temp }}/trial
           if-no-files-found: ignore
-      - name: Boot, then decide who runs next
-        if: inputs.ref == ''
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: bsf setup boot
-      # After both boot paths: the branch trial above, and the chain's own boot.
       - name: Save command outputs for the next trial
         if: always()
         continue-on-error: true
@@ -161,7 +110,7 @@ jobs:
     name: Check the journeys and runtime rules written during setup
     needs: boot
     if: >-
-      always() && !cancelled() && inputs.ref != '' &&
+      always() && !cancelled() &&
       (inputs.stage == 'walkthrough' ||
        (needs.boot.result == 'success' && needs.boot.outputs.reached == 'renders'))
     runs-on: ubuntu-latest

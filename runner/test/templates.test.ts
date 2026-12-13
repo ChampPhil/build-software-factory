@@ -486,8 +486,7 @@ describe("trigger workflows", () => {
       "factory-audit.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml", "factory-sandbox.yml",
-      "factory-setup-check.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
+      "factory-setup-check.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });
@@ -917,32 +916,6 @@ describe("the budget in the workflows", () => {
     }
   });
 
-  it("the setup agent's daily credit cap is above the default that skipped computers on a zero spend", () => {
-    const doc = fm("factory-setup-agent.md");
-    expect(doc["max-daily-ai-credits"]).toBe(50000);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
-    expect(lock).toContain('GH_AW_MAX_DAILY_AI_CREDITS: "50000"');
-    expect(lock).not.toContain("|| '5000'");
-    expect(lock).toContain("group: factory-paid-role");
-    expect(lock).toContain("gh-aw-claude-factory-setup-agent-${{ inputs.budget_key }}");
-    expect(lock).toContain("gh-aw-conclusion-factory-setup-agent-${{ inputs.budget_key }}");
-    expect(lock).not.toContain('group: "gh-aw-factory-setup-agent-${{ github.run_id }}"');
-  });
-
-  it("the setup agent ends every run with a noop, so gh-aw does not report a saved round as a failure", () => {
-    // Live: a writer that saved its files and ended with no safe output made
-    // gh-aw's conclusion job fail with `missing_terminal_safe_output`, so
-    // the run was red and an [aw] issue opened, though setup had saved the step.
-    const prompt = promptOf("factory-setup-agent");
-    expect(prompt).toMatch(/call the `noop` safe output once/);
-    const safe = fm("factory-setup-agent.md")["safe-outputs"] as { noop?: { "report-as-issue"?: boolean } };
-    expect(safe.noop, "the noop output must stay allowed").toBeDefined();
-    // gh-aw would otherwise post every noop on one shared issue forever.
-    expect(safe.noop?.["report-as-issue"]).toBe(false);
-    const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
-    expect(lock).toContain('GH_AW_NOOP_REPORT_AS_ISSUE: "false"');
-  });
-
   it("every agent step is capped at the allowance reserved for it, in the source and in the lock", async () => {
     const { DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
@@ -1018,28 +991,7 @@ describe("the budget in the workflows", () => {
     }
   });
 
-  it("a boot replaces the stubs folder instead of copying into it (an amendment's new stubs must land at the path the manifest names)", () => {
-    const steps = readFileSync(join(ROOT, "runner/src/commands/setup-steps.ts"), "utf8");
-    expect(steps).toMatch(/rmSync\(home, \{ recursive: true, force: true \}\)/);
-    expect(steps.indexOf("rmSync(home")).toBeLessThan(steps.indexOf("cpSync(savedStubs, home"));
-    const pr = readFileSync(join(ROOT, "runner/src/commands/setup-pr.ts"), "utf8");
-    expect(pr).toMatch(/rmSync\(join\(root, "\.factory\/sandbox\/stubs"/);
-  });
-  it("a factory upgrade does not design setup again once a sandbox is frozen, but a manual run still can", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8");
-    expect(wf).toContain("bsf setup ready --trusted .factory-trusted");
-    expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
-  });
-  it("the pull request step is given the model key its report needs, and checks for it first", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup-pr.yml"), "utf8");
-    expect(wf).toContain("bsf credentials check --need app,model");
-    expect(wf).toMatch(/ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
-  });
-  it("the ready check sees the agents' prompt files, which the doctor looks for beside the workflows", () => {
-    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8").replace(/\r\n/g, "\n");
-    const ready = wf.slice(wf.indexOf("  ready:"), wf.indexOf("    needs: ready"));
-    expect(ready).toMatch(/sparse-checkout: \|[\s\S]*\.github\/workflows\n\s+\.github\/bsf\n/);
-  });
+
 });
 
 describe("every role reports live while its agent runs", () => {
@@ -1082,7 +1034,7 @@ describe("gh-aw files no repository issue about a factory run", () => {
   // Verifier run 47591362161 opened "[aw] Verifier (host access): reported
   // incomplete result" for a result the request already showed.
   it("turns every issue gh-aw would open off, in every role, and keeps the signal", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(9);
+    expect(roles).toContain("factory-role-verifier-host.md");
     for (const f of roles) {
       const text = readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n");
       const front = parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as { "safe-outputs": Record<string, unknown> };
@@ -1211,18 +1163,14 @@ describe("setup is one agent session, not a researcher handed off to a writer", 
     }
   });
 
-  it("the recipe workflow has no research job, and the writer needs only plan", () => {
-    const recipe = parseYaml(readFileSync(join(TEMPLATES, "workflows/factory-setup-recipe.yml"), "utf8")) as {
-      jobs: Record<string, { uses?: string; needs?: string | string[] }>;
-    };
-    expect(recipe.jobs["research"]).toBeUndefined();
-    expect(recipe.jobs["research-budget"]).toBeUndefined();
-    expect(recipe.jobs["writer"]?.needs).toEqual(["plan"]);
-  });
-
-  it("the setup agent researches a repair itself instead of reading a researcher's file", () => {
-    const role = readFileSync(join(TEMPLATES, "bsf/factory-setup-agent.md"), "utf8");
-    expect(role).not.toMatch(/read the researcher's file/);
-    expect(role).not.toMatch(/from_research/);
+  it("uses one setup session with a deterministic boot workflow", () => {
+    for (const workflow of ["factory-setup.yml", "factory-setup-journeys.yml", "factory-setup-recipe.yml", "factory-setup-pr.yml", "factory-setup-agent.md"]) {
+      expect(existsSync(join(WORKFLOWS, workflow)), workflow).toBe(false);
+    }
+    const boot = readFileSync(join(WORKFLOWS, "factory-setup-check.yml"), "utf8");
+    expect(boot).toContain("sandbox trial");
+    expect(boot).toContain("bash .factory/sandbox/verify.sh");
+    expect(boot).not.toMatch(/ANTHROPIC_API_KEY|FACTORY_APP_PRIVATE_KEY/);
+    expect(readFileSync(join(WORKFLOWS, "factory-journeys.yml"), "utf8")).toContain("bsf journeys queue");
   });
 });

@@ -23,7 +23,6 @@ import {
   type SandboxManifest,
 } from "../src/commands/sandbox.js";
 import { thinnerTest } from "../src/commands/boot-checks.js";
-import { detectTerminalApiError } from "../src/commands/setup-steps.js";
 import { assembleMine } from "../src/commands/mine-classify.js";
 import { validate } from "../src/lib/schema.js";
 
@@ -238,26 +237,6 @@ describe("thinnerTest compound multi-suite commands", () => {
   });
 });
 
-describe("detectTerminalApiError", () => {
-  it("detects Anthropic 400 usage limit errors from _agent-diag logs", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-api-err-"));
-    mkdirSync(join(dir, "_agent-diag"), { recursive: true });
-    writeFileSync(
-      join(dir, "_agent-diag/agent-stdio.log"),
-      '{"type":"result","result":"API Error: 400 You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}\n',
-    );
-    const err = detectTerminalApiError(dir);
-    expect(err).not.toBeNull();
-    expect(err).toContain("API Error: 400");
-    expect(err).toContain("2026-12-01");
-  });
-
-  it("returns null when no diagnostic error exists", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-api-ok-"));
-    expect(detectTerminalApiError(dir)).toBeNull();
-  });
-});
-
 describe("local-only mine-corrections message", () => {
   it("instructs writing classes.json without telling the user to set ANTHROPIC_API_KEY", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-mine-msg-"));
@@ -304,7 +283,6 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     expect(yml).toContain("bsf sandbox trial --candidate .factory/sandbox/manifest.json");
     expect(yml).toContain("--require-met");
     expect(yml).toContain("name: setup-boot-trial");
-    expect(yml).toContain("bsf setup boot");
   });
 
   it("SKILL.md and dashboard reflect local-first setup, grouped env names, and ~1 hour timescale", () => {

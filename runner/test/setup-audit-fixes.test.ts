@@ -240,11 +240,8 @@ describe("Canvas 1 — local setup CLI state machine & 2-strike circuit breaker"
 });
 
 describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
-  it("F-01 & F-04/F-05: factory-setup.yml has no push trigger and the setup check uses the branch recipe with no model", () => {
-    const setupYml = readFileSync(join(REPO, "templates/workflows/factory-setup.yml"), "utf8");
-    expect(setupYml).toContain("workflow_dispatch:");
-    expect(setupYml).not.toMatch(/^\s+push:/m);
-
+  it("the single setup boot checks the pinned branch recipe without a model", () => {
+    expect(existsSync(join(REPO, "templates/workflows/factory-setup.yml"))).toBe(false);
     const bootYml = readFileSync(join(REPO, "templates/workflows/factory-setup-check.yml"), "utf8");
     expect(bootYml).not.toContain("ANTHROPIC_API_KEY");
     expect(bootYml).toContain(".factory/bin");

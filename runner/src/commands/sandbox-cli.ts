@@ -181,3 +181,19 @@ export function trialPhasesCommand(path: string, write: (line: string, err: bool
   if ((t.healed ?? []).length > 0) write(`restored from the cache, then run for real after a failure: ${(t.healed ?? []).join(", ")}`, false);
   return 0;
 }
+
+export function bootDetail(trial: TrialReport): string {
+  const lines: string[] = [trial.summary.trim() === "" ? "the boot did not meet the finish line" : trial.summary.trim()];
+  lines.push(`The recipe claimed "${trial.claimed}" and the boot reached "${trial.reached}".`);
+  for (const step of trial.steps.filter((s) => !s.ok)) {
+    lines.push("", `The ${step.step} step failed${step.exit === null ? "" : ` (exit ${step.exit})`}: ${step.command ?? ""}`.trimEnd());
+    const tail = step.tail.trim();
+    if (tail !== "") lines.push(tail.split("\n").slice(-30).join("\n"));
+  }
+  if (trial.sign_in !== undefined && !trial.sign_in.ok) lines.push("", `Sign-in did not produce a session: ${trial.sign_in.detail}`);
+  for (const probe of (trial.probes ?? []).filter((p) => !p.ok)) {
+    const where = probe.path.trim() === "" ? "(no path was requested)" : probe.path;
+    lines.push("", `The check "${probe.dependency}" on ${where} did not pass: ${probe.detail}`);
+  }
+  return lines.join("\n");
+}

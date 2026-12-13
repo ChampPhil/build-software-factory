@@ -675,7 +675,6 @@ export async function runtimeResult(o: {
   const held: string[] = [];
   const broken: string[] = [];
   const unanswered: string[] = [];
-  const couldNot: { id: string; missing: string; why: string }[] = [];
   const violations: Violation[] = [];
   const passing: string[] = [];
   for (const part of asked.parts) {
@@ -686,7 +685,6 @@ export async function runtimeResult(o: {
       if (a === undefined || a.answer === "not_checked" || a.answer === "not_affected" || a.answer === "could_not_do") {
         ok = false;
         unanswered.push(g.id);
-        if (a?.answer === "could_not_do") couldNot.push({ id: g.id, missing: a.missing, why: a.why });
       } else if (a.answer === "broken") {
         ok = false;
         broken.push(g.id);

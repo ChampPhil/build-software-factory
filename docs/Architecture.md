@@ -103,7 +103,7 @@ Setup adds four things to the user's repo: a `.factory/` folder, factory workflo
 
 ## Runtime model
 
-Fifteen deterministic workflows run the factory, each a thin trigger file that calls `bsf`. Agents run in seven more: one **gh-aw workflow per role** (`factory-role-<role>.md`, compiled by `gh aw compile` into `factory-role-<role>.lock.yml`), started by `factory-run` (the verifier also by `factory-garden`, in audit mode), plus the setup agent (`factory-setup-agent.md`), started by `factory-setup`. The compiled roles ship with the skill, so a user needs gh-aw only for a non-default engine or network.
+GitHub workflows call the factory runner. The factory starts agents through compiled gh-aw role workflows. The nightly gardening audit also uses the verifier. The setup session runs from your coding agent, and GitHub runs its boot and journey checks. The compiled roles ship with the skill.
 
 | Workflow | Triggered by | Calls | What it does |
 | --- | --- | --- | --- |

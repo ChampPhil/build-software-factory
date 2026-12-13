@@ -18,9 +18,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SETUP_PR_CHECKS, isSetupChange, planGates, queuedPullNumber, zeroFloorWithTests } from "../src/commands/gates.js";
+import { SETUP_PR_CHECKS, isSetupChange, planGates, queuedPullNumber } from "../src/commands/gates.js";
 import { runCoverageGate } from "../src/commands/gates-run.js";
-import { coverageAfterSetup } from "../src/commands/setup-pr.js";
 
 /** The repository root, two folders above this test. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -156,14 +155,5 @@ describe("every check the factory reports on a pull request", () => {
       sources().some((f) => !f.endsWith(join("commands", "gates.ts")) && readFileSync(f, "utf8").includes(name)),
     );
     expect(used.sort()).toEqual(Object.keys(SETUP_PR_CHECKS).sort());
-  });
-});
-
-describe("the floor the setup pull request carries", () => {
-  it("is never the 0 the zero-floor check refuses for a repo with tests", () => {
-    const installed = { schema: "coverage/1", high_pct: 0, floor_pct: 0, tolerance_pts: 1, diff_min_pct: 80, skips: { count: 0, cap: 10 } };
-    const next = coverageAfterSetup(installed, 29.8) as { floor_pct: number };
-    expect(zeroFloorWithTests(installed.floor_pct, true)).not.toBeNull();
-    expect(zeroFloorWithTests(next.floor_pct, true)).toBeNull();
   });
 });

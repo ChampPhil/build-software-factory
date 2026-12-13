@@ -658,6 +658,7 @@ try {
     await signIn(page, base);
     await page.getByText("The sandbox").first().waitFor({ timeout: 15000 });
     await page.getByText(/adds 1 secret: STRIPE_KEY/).first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Approve and merge" }).first().waitFor({ timeout: 15000 });
     const home = await page.locator("main").innerText();
     check(/Waits for you/.test(home) && /Approve and merge/.test(home), "the Briefing shows an amendment waiting on the owner, with its actions");
 

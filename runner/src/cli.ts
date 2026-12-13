@@ -2,7 +2,6 @@
 import { execFileSync } from "node:child_process";
 import { branchPoint } from "./lib/branch-point.js";
 import { runSettings } from "./commands/settings-run.js";
-import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub, rateLimited } from "./lib/github.js";
 import { GUARDRAILS_PATH, listFromText, loadGuardrails } from "./lib/guardrails.js";
@@ -436,15 +435,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf upgrade merge --assets DIR [--dry-run]
       Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
       a setting you chose stays. The setup skill's installer calls it on an update.
-  bsf journeys look
+  bsf journeys look | queue
   bsf guardrails require-zero [--file PATH]
-  bsf setup ready --trusted DIR
-  bsf setup start [--amend TEXT]
-  bsf setup plan --step journeys|recipe [--amend TEXT]
-  bsf setup submit --dir DIR
-  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]
   bsf setup boot
-  bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
   bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH] [--keep-secrets-off-workspace]
@@ -474,8 +467,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Run a candidate manifest: the tier it actually reaches, its sign-in, and each dependency's probe.
   bsf sandbox freeze --rounds CANDIDATE:TRIAL[,...] --out PATH
       Write the manifest from the best measured round, at the tier it reached, with what it proved.
-  bsf sandbox land --pr N --main PATH --candidate PATH   (AMEND in the environment)
-      Merge a sandbox amendment when it is safe to, and verify again the changes it was for.
   bsf dashboard-link --repo owner/name
       Print the link that opens the shared dashboard on that repository, with
       the repository already filled in at sign-in. Exits non-zero, saying why,
@@ -4122,7 +4113,7 @@ async function practiceCommand(second: string | undefined, rest: readonly string
  * second: the subcommand. Only `look` is accepted.
  */
 async function journeysCommand(second: string | undefined): Promise<number> {
-  if (second !== "look") die("usage: bsf journeys look");
+  if (second !== "look" && second !== "queue") die("usage: bsf journeys look | queue");
   const { lookForGap, pagesSinceJourneyList, readJourneysFile } = await import("./commands/journeys.js");
   const gap = lookForGap(readJourneysFile(process.cwd()), pagesSinceJourneyList(process.cwd()));
   if (gap === null) {
@@ -4132,6 +4123,11 @@ async function journeysCommand(second: string | undefined): Promise<number> {
   }
   process.stdout.write(`gap: ${gap}\n`);
   setOutput("gap", gap);
+  if (second === "queue") {
+    const { queueJourney } = await import("./commands/journey-queue.js");
+    const result = await queueJourney(new GitHub({ repo: requireRepo() }), gap, nowIso());
+    process.stdout.write(`${result.item === null ? "" : `${result.item}: `}${result.reason}\n`);
+  }
   return 0;
 }
 
@@ -4580,7 +4576,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     // the next round reads what failed and tries again.
     setOutput("met", String(trialMet(r)));
     if (args["require-met"] === true && !trialMet(r)) {
-      const { bootDetail } = await import("./commands/setup-steps.js");
+      const { bootDetail } = await import("./commands/sandbox-cli.js");
       process.stderr.write(`${bootDetail(r)}\n`);
       return 1;
     }
@@ -4606,71 +4602,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     setOutput("chosen", String(chosen + 1));
     return 0;
   }
-  if (second === "land") {
-    // `bsf sandbox land --pr N --main PATH --candidate PATH`, with the
-    // amendment request in AMEND: merge the amendment when it is safe to,
-    // and verify again the changes that were stuck on the old sandbox.
-    const pr = Number(args["pr"]);
-    const mainPath = args["main"];
-    const candidatePath = args["candidate"];
-    if (!Number.isInteger(pr) || pr <= 0 || typeof candidatePath !== "string") {
-      die("usage: bsf sandbox land --pr N --main PATH --candidate PATH");
-    }
-    const amendRaw = process.env["AMEND"] ?? "";
-    if (amendRaw.trim() === "") {
-      process.stdout.write("first setup: a person reviews it\n");
-      return 0;
-    }
-    const candidate = loadManifestAt(candidatePath);
-    if (candidate.kind !== "ok") die(`the amended manifest is not valid: ${candidate.kind}`);
-    const main = typeof mainPath === "string" ? loadManifestAt(mainPath) : ({ kind: "missing" } as const);
-    // Without the policy the sandbox's repairs are reviewed by a person, never merged by themselves.
-    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(ifBroken("the repository's policy", null, "Sandbox repairs wait for a person to review them."));
-    let amend: import("./commands/sandbox-land.js").AmendRequest;
-    try {
-      amend = JSON.parse(amendRaw) as import("./commands/sandbox-land.js").AmendRequest;
-    } catch (e) {
-      die(`AMEND is not JSON: ${(e as Error).message}`);
-    }
-    const gh = new GitHub({ repo: requireRepo() });
-    const { FactoryStore } = await import("./lib/store.js");
-    const { landAmendment } = await import("./commands/sandbox-land.js");
-    const store = new FactoryStore(gh);
-    const now = nowIso();
-    const r = await landAmendment({
-      gh,
-      store,
-      ledger: await store.ledger(now),
-      pr,
-      input: {
-        ...(() => {
-          const { sandboxSettings } = settingsLib;
-          const root = trustedRoot() ?? process.cwd();
-          let yaml: string | null = null;
-          try {
-            yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
-          } catch {
-            yaml = null;
-          }
-          const s = sandboxSettings(yaml);
-          return {
-            mode: s.amendmentsAutoMerge && policy !== null ? (policy.sandbox_repairs ?? "automatic") : ("reviewed" as const),
-            openNetwork: s.openNetwork,
-            secretsGuard: s.secretsGuard,
-          };
-        })(),
-        main: main.kind === "ok" ? main.manifest : null,
-        candidate: candidate.manifest,
-      },
-      amend: { reports: Array.isArray(amend.reports) ? amend.reports : [] },
-      verifyLabel: typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify",
-      now,
-      log: (l) => process.stdout.write(`${l}\n`),
-    });
-    setOutput("merged", String(r.merged));
-    return 0;
-  }
-  die("usage: bsf sandbox start | check | trial | freeze | land");
+  die("usage: bsf sandbox start | check | trial | freeze");
 }
 
 async function modelsCommand(): Promise<number> {

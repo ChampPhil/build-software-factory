@@ -9,8 +9,6 @@ import { REPORT_DIRS } from "../lib/agent-dirs.js";
 import { checkBreakdownDir, changedSince } from "./breakdown.js";
 import { checkBriefDir } from "./brief.js";
 import { filesOf, type PrReport } from "./pr-report.js";
-import { checkRound, type Focus } from "./setup-round.js";
-import { sandboxCheck } from "./sandbox-check.js";
 import { inadequacyProblems } from "./sandbox.js";
 import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
@@ -20,7 +18,6 @@ import { checkSurfaces, isCatchAll, type DraftSurface } from "../lib/picture.js"
 import { GUARDRAILS_PATH, listFromText, unsyncedProofs, type GuardrailList } from "../lib/guardrails.js";
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
-import type { Journey } from "./setup-shapes.js";
 
 /**
  * Every JSON file an agent writes, in one table.
@@ -321,25 +318,6 @@ function pipelineOf(root: string): string {
   return "product_work";
 }
 
-/** The setup round's own check (what `bsf setup submit` runs), without counting an attempt. */
-function setupRules(_doc: unknown, ctx: Ctx): readonly string[] {
-  const dir = dirname(ctx.abs);
-  const briefPath = join(dir, "amend.json");
-  if (!existsSync(briefPath)) return [];
-  const read = readJson(briefPath);
-  if ("bad" in read) return [];
-  const brief = read.doc as { focus?: unknown; journeys?: unknown; skipped_sign_in?: unknown };
-  const focus = brief.focus as Focus | undefined;
-  if (focus === undefined) return [];
-  const result = checkRound(focus, dir, {
-    root: process.cwd(),
-    saved: Array.isArray(brief.journeys) ? (brief.journeys as Journey[]) : [],
-    skippedSignIn: Array.isArray(brief.skipped_sign_in) ? (brief.skipped_sign_in as string[]) : [],
-  });
-  // The report is checked on its own, with its exact shape; do not say it twice.
-  return result.ok ? [] : result.problems.filter((p) => !p.startsWith("report/report.json"));
-}
-
 /** The table. Order is the order problems are printed in. */
 export const REGISTRY: readonly OutputSpec[] = [
   {
@@ -427,21 +405,6 @@ export const REGISTRY: readonly OutputSpec[] = [
       }
       return out;
     },
-  },
-  {
-    id: "sandbox-manifest",
-    about: "the sandbox, as a complete hypothesis",
-    spots: { setup: { path: "setup/manifest.json" } },
-    schema: "sandbox",
-    shape: "the sandbox manifest described in the setup agent's instructions",
-    rules: (_doc, ctx) => (existsSync(ctx.abs) ? sandboxCheck({ file: ctx.abs }).problems : []),
-  },
-  {
-    id: "setup-round",
-    about: "the setup round's other files: the journey list, one new journey, the recipe's journeys",
-    spots: { setup: { path: "setup/journeys.json", also: ["setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
-    shape: "the file the amend's focus asks for: journeys.json, new-journey.json or recipe-journeys.json",
-    rules: setupRules,
   },
   {
     id: "walkthrough",

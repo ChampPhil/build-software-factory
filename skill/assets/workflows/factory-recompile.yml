@@ -16,7 +16,6 @@ on:
     paths:
       - ".factory/sandbox/research-domains.txt"
       - ".github/workflows/factory-role-*.md"
-      - ".github/workflows/factory-setup-agent.md"
   workflow_dispatch:
 
 permissions:

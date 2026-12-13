@@ -21,6 +21,5 @@ does not declare, or declares anything it does not provide.
 | `factory-role-scorer` | · | · | · | · |
 | `factory-role-verifier-host` | yes | yes | yes | · |
 | `factory-role-verifier` | yes | yes | yes | · |
-| `factory-setup-agent` | · | · | · | · |
 
 The builder triages the agreed work, writes the spec and builds in one session.

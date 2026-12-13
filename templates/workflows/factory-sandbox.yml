@@ -134,8 +134,10 @@ jobs:
             -f status=completed -f conclusion=success \
             -f 'output[title]=The changed sandbox booted from scratch' \
             -f 'output[summary]=The recipe matches the trial, and its applicable runtime checks passed.' >/dev/null
-          jq --arg run "$run_url" -r '("A fresh sandbox boot passed with these changes. [Trial and evidence](" + $run + ").\n"), (.[] | "- " + (.why | gsub("[\r\n]+"; " ")))' \
-            <<< "$BSF_SANDBOX_REPAIR" > "$RUNNER_TEMP/sandbox-pr.md"
+          jq --arg run "$run_url" -r '
+            "### Key things to focus on\n",
+            ("- **What this amendment changes** - " + ([.[].why | gsub("[\r\n]+"; " ")] | join(". ")) + ". [Trial and evidence](" + $run + ")")
+          ' <<< "$BSF_SANDBOX_REPAIR" > "$RUNNER_TEMP/sandbox-pr.md"
           pr=$(gh pr create --base "$BASE" --head "$branch" --title 'Repair the shared sandbox settings' \
             --body-file "$RUNNER_TEMP/sandbox-pr.md" --label 'factory:sandbox')
           echo "number=${pr##*/}" >> "$GITHUB_OUTPUT"

@@ -71,7 +71,7 @@ describe("the registry of agent outputs", () => {
       triage: [],
       scorer: ["factory-role-scorer.md"],
       picture: ["factory-role-picture.md"],
-      setup: ["factory-setup-agent.md"],
+      setup: [],
       walkthrough: [],
     };
     const lost: string[] = [];
