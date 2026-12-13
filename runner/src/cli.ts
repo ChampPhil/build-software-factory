@@ -446,7 +446,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH]
+  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH] [--keep-secrets-off-workspace]
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
@@ -4182,7 +4182,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
       ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
-      ...(args["serve"] === true && host ? { keepSecretsOffWorkspace: true } : {}),
+      ...((args["serve"] === true && host) || args["keep-secrets-off-workspace"] === true ? { keepSecretsOffWorkspace: true } : {}),
     });
     process.stdout.write(
       `sandbox up: tier ${r.tier}; services ${r.services.join(", ") || "none"}; ` +

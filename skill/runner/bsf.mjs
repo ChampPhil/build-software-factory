@@ -26742,7 +26742,7 @@ function parseDotenv(text2) {
   return out;
 }
 function assertTestCredentials(values) {
-  const live = Object.entries(values).filter(([, value]) => /^(?:sk|pk|rk)_live_[a-z\d]/i.test(value.trim())).map(([name]) => name);
+  const live = Object.entries(values).filter(([, value]) => /^(?:(?:sk|pk|rk)_live_|sk-ant-api)[a-z\d-]/i.test(value.trim())).map(([name]) => name);
   if (live.length > 0) throw new Error(`Use test credentials for the sandbox. These settings have a live key format: ${live.join(", ")}.`);
 }
 function sandboxEnv(manifest, secretBlob) {
@@ -26753,11 +26753,12 @@ function sandboxEnv(manifest, secretBlob) {
   for (const v of manifest.env) {
     if (v.value !== void 0) env[v.name] = v.value;
     else if (v.secret !== void 0) {
-      const s = secrets[v.secret];
+      const s = Object.hasOwn(secrets, v.secret) ? secrets[v.secret] : void 0;
       if (s === void 0) missing.push(`${v.name} (from ${v.secret} in FACTORY_SANDBOX_ENV)`);
       else env[v.name] = s;
     }
   }
+  assertTestCredentials(env);
   return { env, missing };
 }
 function toEnvFile(env) {
@@ -89270,7 +89271,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH]
+  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH] [--keep-secrets-off-workspace]
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
@@ -92430,7 +92431,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
       ...process.env["FACTORY_SANDBOX_ENV"] === void 0 ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] },
-      ...args["serve"] === true && host ? { keepSecretsOffWorkspace: true } : {}
+      ...args["serve"] === true && host || args["keep-secrets-off-workspace"] === true ? { keepSecretsOffWorkspace: true } : {}
     });
     process.stdout.write(
       `sandbox up: tier ${r.tier}; services ${r.services.join(", ") || "none"}; ${r.envNames.length} variable(s) in ${r.envFile}

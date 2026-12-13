@@ -274,7 +274,7 @@ export function parseDotenv(text: string): Record<string, string> {
 
 /** Reject recognizable live payment and identity key formats without returning their values. */
 export function assertTestCredentials(values: Readonly<Record<string, string>>): void {
-  const live = Object.entries(values).filter(([, value]) => /^(?:sk|pk|rk)_live_[a-z\d]/i.test(value.trim())).map(([name]) => name);
+  const live = Object.entries(values).filter(([, value]) => /^(?:(?:sk|pk|rk)_live_|sk-ant-api)[a-z\d-]/i.test(value.trim())).map(([name]) => name);
   if (live.length > 0) throw new Error(`Use test credentials for the sandbox. These settings have a live key format: ${live.join(", ")}.`);
 }
 
@@ -297,11 +297,12 @@ export function sandboxEnv(
   for (const v of manifest.env) {
     if (v.value !== undefined) env[v.name] = v.value;
     else if (v.secret !== undefined) {
-      const s = secrets[v.secret];
+      const s = Object.hasOwn(secrets, v.secret) ? secrets[v.secret] : undefined;
       if (s === undefined) missing.push(`${v.name} (from ${v.secret} in FACTORY_SANDBOX_ENV)`);
       else env[v.name] = s;
     }
   }
+  assertTestCredentials(env);
   return { env, missing };
 }
 

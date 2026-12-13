@@ -73,6 +73,9 @@ describe("the sandbox's environment is closed", () => {
     const m = { ...base, env: [{ name: "STRIPE_KEY", kind: "test_mode", secret: "STRIPE_TEST", why: "w" }] };
     expect(sandboxEnv(m, "STRIPE_TEST=sk_test_1\n").env).toEqual({ STRIPE_KEY: "sk_test_1" });
     expect(sandboxEnv(m, undefined).missing).toEqual(["STRIPE_KEY (from STRIPE_TEST in FACTORY_SANDBOX_ENV)"]);
+    expect(() => sandboxEnv(m, "STRIPE_TEST=sk_live_example")).toThrow(/live key format: STRIPE_TEST/);
+    const literal = { ...m, env: [{ name: "STRIPE_KEY", kind: "test_mode", value: "sk_live_example", why: "w" }] };
+    expect(() => sandboxEnv(literal, undefined)).toThrow(/live key format: STRIPE_KEY/);
   });
 
   it("fails an install that fails", async () => {
