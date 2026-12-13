@@ -1,6 +1,7 @@
+import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type { SandboxManifest } from "../src/commands/sandbox.js";
-import { checkSettings, controlHandler, restartApp } from "../src/commands/sandbox-settings.js";
+import { checkSettings, controlHandler, restartApp, serveControl, type RestartReport } from "../src/commands/sandbox-settings.js";
 
 const manifest = {
   tier: 2,
@@ -108,5 +109,39 @@ describe("controlHandler", () => {
     release({ ok: true, message: "ok", names: ["CAP"] });
     expect((await first).status).toBe(200);
     expect(restart.mock.calls[0]?.[0].settings).toEqual({ CAP: "1" });
+  });
+});
+
+describe("sandbox control server", () => {
+  it("waits for a recipe edit before running a verification command", async () => {
+    let finishEdit!: (response: { status: number; body: RestartReport }) => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const editReply = new Promise<{ status: number; body: RestartReport }>((resolve) => { finishEdit = resolve; });
+    const ok = { status: 200, body: { ok: true, message: "Started", names: [] } };
+    const server = serveControl(0, async () => ok, async () => ({
+      status: 200, body: { ok: true, exitCode: 0, message: "Checked", output: "" },
+    }), undefined, async () => {
+      markStarted();
+      return await editReply;
+    });
+    await once(server, "listening");
+    try {
+      const address = server.address();
+      if (address === null || typeof address === "string") throw new Error("The sandbox control server did not open a TCP port.");
+      const post = (path: string) => fetch(`http://127.0.0.1:${address.port}/${path}`, { method: "POST", body: "{}" });
+      const editing = post("edit");
+      await started;
+      const rejected = await post("run");
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ ok: false, exitCode: null, output: "" });
+      finishEdit(ok);
+      expect((await editing).status).toBe(200);
+      expect((await post("run")).status).toBe(200);
+    } finally {
+      finishEdit(ok);
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)));
+    }
   });
 });

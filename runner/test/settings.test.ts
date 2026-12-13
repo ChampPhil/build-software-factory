@@ -91,7 +91,7 @@ describe("judging a change to factory.yaml", () => {
 
   it("flags a key outside the list, however small the edit", () => {
     for (const [from, to] of [
-      ["spec: claude-opus-5-5", "spec: some-cheap-model"],
+      ["builder: claude-sonnet-5-5", "builder: some-cheap-model"],
       ["max_runs: 5", "max_runs: 50"],
       ["merge_queue: auto", "merge_queue: off"],
       ["test_check: null", "test_check: always-green"],

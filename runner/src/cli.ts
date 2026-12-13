@@ -4445,56 +4445,41 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return trialPhasesCommand(args["trial"], (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
   }
   if (second === "report") {
-    // `bsf sandbox report --from PATH [--work-item ID]`: what started an
-    // amendment, from two sources. One: a role wrote PATH itself, saying in
-    // words the sandbox could not exercise what its change needs. Two: this
-    // same run made a free in-run edit labelled `sandbox_is_wrong` (`bsf
-    // sandbox edit`) — every run would need the same fix, not just this one
-    // — read back here from this job's own runner before it ends. Either
-    // way this is the one way the sandbox changes after setup: it starts
-    // factory-setup in amend mode, once per need, and the amendment arrives
-    // as a PR a person reviews.
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    const { inadequacyProblems } = await import("./commands/sandbox.js");
-    type InadequacyReport = import("./commands/sandbox.js").InadequacyReport;
-    let proseReport: InadequacyReport | null = null;
-    if (existsSync(from)) {
-      let report: unknown;
-      try {
-        report = JSON.parse(readFileSync(from, "utf8"));
-      } catch (e) {
-        die(`${from}: ${(e as Error).message}`);
-      }
-      const problems = inadequacyProblems(report);
-      if (problems.length > 0) die(`the sandbox report was rejected:\n  - ${problems.join("\n  - ")}`);
-      proseReport = report as InadequacyReport;
-    }
     const { readEdits } = await import("./commands/sandbox-settings.js");
-    const { reportsFromStep, recordReport, sweepReports } = await import("./commands/sandbox-reports.js");
     const { tmpdir: reportTmpdir } = await import("node:os");
-    // The same directory `bsf sandbox control` records edits beside, on this job's own runner.
     const editLogDir = join(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
-    // GITHUB_WORKFLOW is the running role's own declared name ("Builder", "Verifier (host access)", ...);
-    // GitHub Actions sets it, so no compiled workflow needs a flag added just to say which role this is.
-    const role = (process.env["GITHUB_WORKFLOW"] ?? "").toLowerCase().replace(/\s*\(host access\)\s*$/, "").trim() || "agent";
     const edits = readEdits(editLogDir);
-    const recipe = edits.flatMap((e) => e.label === "sandbox_is_wrong" && e.recipe !== undefined ? [e.recipe] : []);
+    const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== undefined ? [edit.recipe] : []);
     if (recipe.length > 0) {
-      await new GitHub({ repo: requireRepo() }).dispatchWorkflow("factory-sandbox.yml", undefined, { edits: JSON.stringify(recipe) });
+      const gh = new GitHub({ repo: requireRepo() });
+      await gh.dispatchWorkflow("factory-sandbox.yml", undefined, { edits: JSON.stringify(recipe) });
       process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
-    }
-    const reports = reportsFromStep({ proseReport, edits: edits.filter((e) => e.recipe === undefined), role });
-    if (reports.length === 0) {
-      process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;
     }
+    if (!existsSync(from)) {
+      process.stdout.write("No shared sandbox edit or unresolved problem was recorded.\n");
+      return 0;
+    }
+
+    const { inadequacyProblems } = await import("./commands/sandbox.js");
+    type InadequacyReport = import("./commands/sandbox.js").InadequacyReport;
+    let report: unknown;
+    try {
+      report = JSON.parse(readFileSync(from, "utf8"));
+    } catch (error) {
+      die(`${from}: ${(error as Error).message}`);
+    }
+    const problems = inadequacyProblems(report);
+    if (problems.length > 0) die(`the sandbox report was rejected:\n  - ${problems.join("\n  - ")}`);
+    const { recordReport, sweepReports } = await import("./commands/sandbox-reports.js");
     const gh = new GitHub({ repo: requireRepo() });
     const { FactoryStore } = await import("./lib/store.js");
     const store = new FactoryStore(gh);
     const now = nowIso();
     const workItem = typeof args["work-item"] === "string" ? args["work-item"] : undefined;
-    for (const r of reports) await recordReport(store, r, workItem, now);
+    await recordReport(store, report as InadequacyReport, workItem, now);
     const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
     process.stdout.write(`${sweep.why}\n`);
     return 0;

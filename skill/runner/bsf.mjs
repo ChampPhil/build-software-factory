@@ -26845,6 +26845,9 @@ ${r.stderr}` };
   return { ok: out.result.ok, status: out.result.status, text: out.result.text, note: out.trouble === null ? null : networkNote(out.trouble, out.tries) };
 }
 function dockerRunArgs(svc) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/.test(svc.image)) {
+    throw new Error("A sandbox service needs a valid container image reference.");
+  }
   const targetPort = svc.container_port ?? svc.port;
   const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
   for (const extra of svc.extra_ports ?? []) {
@@ -27989,19 +27992,9 @@ __export(sandbox_reports_exports, {
   recordReport: () => recordReport,
   releaseReports: () => releaseReports,
   reportState: () => reportState,
-  reportsFromStep: () => reportsFromStep,
   reportsHolding: () => reportsHolding,
   sweepReports: () => sweepReports
 });
-function reportsFromStep(opts) {
-  const out = [];
-  if (opts.proseReport !== null) out.push(opts.proseReport);
-  for (const edit of opts.edits) {
-    if (edit.label !== "sandbox_is_wrong") continue;
-    out.push({ role: opts.role, needs: edit.names.join(", "), paths: [], why: edit.why });
-  }
-  return out;
-}
 async function recordReport(store, r, workItem, now) {
   const key = inadequacyKey(r);
   const path5 = `${REPORTS}${key}.json`;
@@ -84623,6 +84616,11 @@ function checkSettings(m, pairs, secretBlob) {
     else if (Object.hasOwn(settings, key)) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
+  try {
+    assertTestCredentials(settings);
+  } catch (error) {
+    problems.push(error.message);
+  }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
 }
 function checkEdit(m, req, secretBlob) {
@@ -84864,6 +84862,7 @@ function askAppLog(url2, lines, timeoutMs = 3e4) {
   });
 }
 function serveControl(port, handle, run5, appLog, edit) {
+  let active = false;
   const server = createServer2((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -84895,15 +84894,24 @@ function serveControl(port, handle, run5, appLog, edit) {
         res.end(r.text ?? "");
         return;
       }
-      if (isRun) {
-        run5(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));
+      const failed = (message) => isRun ? { ok: false, exitCode: null, message, output: "" } : { ok: false, message, names: [] };
+      if (active) {
+        send(409, failed("The sandbox is busy. Wait for the running command or edit to finish."));
         return;
       }
-      if (isEdit) {
-        edit(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the edit failed on the runner", names: [] }));
-        return;
-      }
-      handle(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the restart failed on the runner", names: [] }));
+      active = true;
+      const action = isRun ? run5 : isEdit ? edit : handle;
+      const failure = isRun ? "The command failed to run." : isEdit ? "The edit failed on the runner." : "The restart failed on the runner.";
+      void Promise.resolve().then(() => action(body)).then(
+        (reply) => {
+          active = false;
+          send(reply.status, reply.body);
+        },
+        () => {
+          active = false;
+          send(500, failed(failure));
+        }
+      );
     });
   });
   server.listen(port, "0.0.0.0");
@@ -92687,42 +92695,38 @@ async function sandboxCommandCli(second, args, third, fourth) {
   if (second === "report") {
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
-    let proseReport = null;
-    if (existsSync72(from)) {
-      let report;
-      try {
-        report = JSON.parse(readFileSync79(from, "utf8"));
-      } catch (e) {
-        die(`${from}: ${e.message}`);
-      }
-      const problems = inadequacyProblems2(report);
-      if (problems.length > 0) die(`the sandbox report was rejected:
-  - ${problems.join("\n  - ")}`);
-      proseReport = report;
-    }
     const { readEdits: readEdits2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
-    const { reportsFromStep: reportsFromStep2, recordReport: recordReport2, sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
     const { tmpdir: reportTmpdir } = await import("node:os");
     const editLogDir = join84(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
-    const role = (process.env["GITHUB_WORKFLOW"] ?? "").toLowerCase().replace(/\s*\(host access\)\s*$/, "").trim() || "agent";
     const edits = readEdits2(editLogDir);
-    const recipe = edits.flatMap((e) => e.label === "sandbox_is_wrong" && e.recipe !== void 0 ? [e.recipe] : []);
+    const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== void 0 ? [edit.recipe] : []);
     if (recipe.length > 0) {
-      await new GitHub({ repo: requireRepo() }).dispatchWorkflow("factory-sandbox.yml", void 0, { edits: JSON.stringify(recipe) });
+      const gh2 = new GitHub({ repo: requireRepo() });
+      await gh2.dispatchWorkflow("factory-sandbox.yml", void 0, { edits: JSON.stringify(recipe) });
       process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
-    }
-    const reports = reportsFromStep2({ proseReport, edits: edits.filter((e) => e.recipe === void 0), role });
-    if (reports.length === 0) {
-      process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;
     }
+    if (!existsSync72(from)) {
+      process.stdout.write("No shared sandbox edit or unresolved problem was recorded.\n");
+      return 0;
+    }
+    const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    let report;
+    try {
+      report = JSON.parse(readFileSync79(from, "utf8"));
+    } catch (error) {
+      die(`${from}: ${error.message}`);
+    }
+    const problems = inadequacyProblems2(report);
+    if (problems.length > 0) die(`the sandbox report was rejected:
+  - ${problems.join("\n  - ")}`);
+    const { recordReport: recordReport2, sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
     const gh = new GitHub({ repo: requireRepo() });
     const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const store = new FactoryStore4(gh);
     const now = nowIso();
     const workItem = typeof args["work-item"] === "string" ? args["work-item"] : void 0;
-    for (const r of reports) await recordReport2(store, r, workItem, now);
+    await recordReport2(store, report, workItem, now);
     const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
     process.stdout.write(`${sweep2.why}
 `);

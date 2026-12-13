@@ -474,6 +474,7 @@ export function serveControl(
   appLog?: ReturnType<typeof appLogHandler>,
   edit?: ReturnType<typeof editHandler>,
 ): ReturnType<typeof createServer> {
+  let active = false;
   const server = createServer((req, res) => {
     const send = (status: number, body: RestartReport | RunReport) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -505,15 +506,30 @@ export function serveControl(
         res.end(r.text ?? "");
         return;
       }
-      if (isRun) {
-        run(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));
+      // Running a check against the app and changing its recipe must never
+      // overlap. A check may otherwise measure a mix of two sandboxes.
+      const failed = (message: string): RestartReport | RunReport => isRun
+        ? { ok: false, exitCode: null, message, output: "" }
+        : { ok: false, message, names: [] };
+      if (active) {
+        send(409, failed("The sandbox is busy. Wait for the running command or edit to finish."));
         return;
       }
-      if (isEdit) {
-        edit(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the edit failed on the runner", names: [] }));
-        return;
-      }
-      handle(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the restart failed on the runner", names: [] }));
+      active = true;
+      const action = isRun ? run : isEdit ? edit : handle;
+      const failure = isRun ? "The command failed to run."
+        : isEdit ? "The edit failed on the runner."
+          : "The restart failed on the runner.";
+      void Promise.resolve().then(() => action(body)).then(
+        (reply) => {
+          active = false;
+          send(reply.status, reply.body);
+        },
+        () => {
+          active = false;
+          send(500, failed(failure));
+        },
+      );
     });
   });
   server.listen(port, "0.0.0.0");

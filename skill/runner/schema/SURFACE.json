@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-12",
+  "frozen_at": "2026-12-13",
   "schema_major": 3,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
@@ -936,8 +936,6 @@
           "builder",
           "hardener",
           "scorer",
-          "spec",
-          "triage",
           "verifier"
         ],
         "additionalProperties": false

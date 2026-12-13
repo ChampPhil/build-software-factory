@@ -463,6 +463,11 @@ export async function runServiceContainer(
  * @returns Argument list to pass to `docker`.
  */
 export function dockerRunArgs(svc: SandboxManifest["services"][number]): string[] {
+  // Docker parses arguments before IMAGE as options. Keep recipe data in the
+  // image position from being interpreted as runner privileges or mounts.
+  if (!/^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/.test(svc.image)) {
+    throw new Error("A sandbox service needs a valid container image reference.");
+  }
   const targetPort = svc.container_port ?? svc.port;
   const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
   for (const extra of svc.extra_ports ?? []) {

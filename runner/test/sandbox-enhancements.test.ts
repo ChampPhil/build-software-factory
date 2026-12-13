@@ -38,6 +38,13 @@ const BASE_MANIFEST: SandboxManifest = {
 };
 
 describe("dockerRunArgs and schema services[].command / entrypoint", () => {
+  it("rejects values that cannot occupy the Docker image position", () => {
+    const service = { name: "test-db", image: "postgres:16", port: 5432, why: "Use a test database" };
+    expect(dockerRunArgs(service)).toContain(service.image);
+    expect(() => dockerRunArgs({ ...service, image: "-invalid" })).toThrow(/container image reference/);
+    expect(() => dockerRunArgs({ ...service, image: "unexpected separator" })).toThrow(/container image reference/);
+  });
+
   it("passes optional entrypoint and command arguments to docker run", () => {
     const args = dockerRunArgs({
       name: "minio",
