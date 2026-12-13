@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { sandboxControlAuthorized, sandboxControlHeaders, sandboxControlTokenFile } from "../lib/sandbox-control.js";
 import { readPortsRecord } from "../lib/ports.js";
+import { applyServiceEdits, serviceEdits, type ServiceEdits } from "./sandbox-recipe-edits.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, REDACT_FILE, startedSecretValues, stopApp, shellBase, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, replaceSandboxServices, REDACT_FILE, startedSecretValues, stopApp, shellBase, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -114,7 +115,7 @@ export type EditLabel = "for_this_check" | "sandbox_is_wrong";
  * secret, by name — `NAME=SECRET_NAME`. The value never travels in the
  * request: the runner looks `SECRET_NAME` up itself.
  */
-export interface EditRequest {
+export interface EditRequest extends ServiceEdits {
   readonly label: EditLabel;
   /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for the amendment's PR. */
   readonly why: string;
@@ -125,7 +126,7 @@ export interface EditRequest {
 
 /** An edit, checked. Carries only names: a value is resolved on the runner and never printed. */
 export type EditCheck =
-  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[] }
+  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[]; readonly serviceChange: ServiceEdits }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 const MAX_EDITS = MAX_SETTINGS;
@@ -151,9 +152,22 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   const set = Array.isArray(r["set"]) ? (r["set"] as unknown[]) : [];
   const secretAs = Array.isArray(r["secret_as"]) ? (r["secret_as"] as unknown[]) : [];
   const unset = Array.isArray(r["unset"]) ? (r["unset"] as unknown[]) : [];
-  const count = set.length + secretAs.length + unset.length;
+  let serviceChange: ServiceEdits = {};
+  try {
+    serviceChange = serviceEdits(m, r["services"], r["remove_services"]);
+    for (const service of serviceChange.services ?? []) {
+      assertTestCredentials(service.env ?? {});
+      const text = JSON.stringify(service);
+      if (redactValues(text, Object.values(parseDotenv(secretBlob ?? ""))) !== text) {
+        throw new Error("Keep stored test credential values out of service recipes.");
+      }
+    }
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  const count = set.length + secretAs.length + unset.length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
+  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service");
   if (count > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
@@ -203,7 +217,7 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   } catch (error) {
     problems.push((error as Error).message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove, serviceChange };
 }
 
 /** What a restart did. Never carries a value. */
@@ -324,14 +338,14 @@ export function controlHandler(ctx: {
 export const EDITS_FILE = "edits.json";
 
 /** One free in-run sandbox edit, as recorded for the run record. Never carries a value. */
-export interface SharedEnvEdit {
+export interface SharedRecipeEdit extends ServiceEdits {
   readonly why: string;
   readonly unset: readonly string[];
   readonly secret_as: readonly string[];
 }
 
 export interface RecordedEdit {
-  readonly recipe?: SharedEnvEdit;
+  readonly recipe?: SharedRecipeEdit;
   readonly at: string;
   readonly label: EditLabel;
   readonly why: string;
@@ -363,16 +377,7 @@ export function readEdits(logDir: string): readonly RecordedEdit[] {
   }
 }
 
-/**
- * `bsf sandbox edit`: a free edit to this run's own sandbox — a setting, or a
- * variable pointed at a stored secret by name. Applies at once, for this run
- * only, and is recorded in the run's edit log with its label and reason;
- * never a value. A `sandbox_is_wrong` edit is read back once the run ends
- * (`bsf sandbox report`, in the role's own post-steps), and starts an
- * amendment the same way a role's own prose report of an inadequate sandbox
- * does: `factory-setup` runs once more, in amend mode, to carry the fix into
- * the shared recipe.
- */
+/** Apply edits to this runner, and record successful shared edits for a fresh trial. */
 export function editHandler(ctx: {
   readonly manifest: SandboxManifest;
   readonly workspace: string;
@@ -381,28 +386,66 @@ export function editHandler(ctx: {
   readonly logDir: string;
   readonly secretBlob?: string;
   readonly restart?: typeof restartApp;
+  readonly replaceServices?: typeof replaceSandboxServices;
   readonly now?: () => string;
 }): (body: unknown) => Promise<{ readonly status: number; readonly body: RestartReport }> {
   let busy = false;
+  let services = ctx.manifest.services;
+  const replace = ctx.replaceServices ?? replaceSandboxServices;
+  const restart = ctx.restart ?? restartApp;
   return async (body) => {
-    const checked = checkEdit(ctx.manifest, body, ctx.secretBlob);
+    const checked = checkEdit({ ...ctx.manifest, services }, body, ctx.secretBlob);
     if (!checked.ok) return { status: 400, body: { ok: false, message: `not edited: ${checked.problems.join("; ")}`, names: [] } };
     if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
     busy = true;
     try {
-      const report = await (ctx.restart ?? restartApp)({
-        manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, settings: checked.settings, infoFile: ctx.infoFile,
-        unset: checked.unset, settingsAlreadyChecked: true, logDir: ctx.logDir,
+      const nextServices = applyServiceEdits(services, checked.serviceChange);
+      const serviceNames = [
+        ...(checked.serviceChange.services ?? []).map((service) => service.name),
+        ...(checked.serviceChange.remove_services ?? []),
+      ];
+      const hidden = [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)];
+      if (nextServices !== services) {
+        try {
+          await replace(services, nextServices);
+        } catch (error) {
+          const message = redactValues((error as Error).message, [
+            ...hidden, ...nextServices.flatMap((service) => Object.values(service.env ?? {})),
+          ]);
+          return { status: 502, body: { ok: false, message, names: serviceNames } };
+        }
+      }
+      const app = {
+        manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, infoFile: ctx.infoFile,
+        settingsAlreadyChecked: true, logDir: ctx.logDir,
         ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
-      });
+      };
+      let report: RestartReport = {
+        ok: true,
+        message: serviceNames.length > 0 ? "The sandbox services were updated for this run." : "The sandbox settings were updated for this run.",
+        names: [...checked.names, ...serviceNames],
+      };
+      if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
+        try {
+          report = await restart({ ...app, settings: checked.settings, unset: checked.unset });
+        } catch (error) {
+          report = { ok: false, message: redactValues((error as Error).message, hidden), names: checked.names };
+        }
+        if (!report.ok && nextServices !== services) {
+          await replace(nextServices, services);
+          const restored = await restart({ ...app, settings: {} });
+          return { status: 502, body: { ...report, message: restored.ok ? "The edit failed. The previous sandbox is running again." : "The edit failed, and the previous app did not start." } };
+        }
+      }
       const r = body as { label: EditLabel; why: string };
       if (report.ok) {
+        services = nextServices;
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
-        const why = redactValues(r.why, [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)]);
+        const why = redactValues(r.why, hidden);
         const shared = body as { secret_as?: readonly string[] };
-        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [] } : undefined;
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: checked.names, ...(recipe === undefined ? {} : { recipe }) });
+        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange } : undefined;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: [...checked.names, ...serviceNames], ...(recipe === undefined ? {} : { recipe }) });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
@@ -411,10 +454,6 @@ export function editHandler(ctx: {
   };
 }
 
-/**
- * The runner's side of `bsf sandbox run`: one command at a time, named in the
- * manifest, never one the agent sends.
- */
 export function runHandler(ctx: {
   readonly manifest: SandboxManifest;
   readonly workspace: string;

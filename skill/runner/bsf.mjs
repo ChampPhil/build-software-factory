@@ -26641,6 +26641,7 @@ __export(sandbox_exports, {
   provenCount: () => provenCount,
   reachedTier: () => reachedTier,
   redactValues: () => redactValues,
+  replaceSandboxServices: () => replaceSandboxServices,
   runServiceContainer: () => runServiceContainer,
   sandboxEnv: () => sandboxEnv,
   screenshotPlan: () => screenshotPlan,
@@ -26651,6 +26652,7 @@ __export(sandbox_exports, {
   servesOnHost: () => servesOnHost,
   shellBase: () => shellBase,
   startSandbox: () => startSandbox,
+  startSandboxService: () => startSandboxService,
   startedSecretValues: () => startedSecretValues,
   stopApp: () => stopApp,
   stopServing: () => stopServing,
@@ -26873,6 +26875,35 @@ function stripHostSecrets(m, env) {
   }
   return out;
 }
+async function startSandboxService(svc, log) {
+  const args = dockerRunArgs(svc);
+  clearContainer(`bsf-${svc.name}`);
+  log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
+  const started = await runServiceContainer(svc, args, log);
+  if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `
+${started.note}`}`);
+  if (!await waitForServiceReady(svc, 9e4)) throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
+}
+async function replaceSandboxServices(before, after, tools = {
+  start: startSandboxService,
+  clear: clearContainer
+}) {
+  const diff = (left, right) => left.filter((service) => !right.some((other) => JSON.stringify(other) === JSON.stringify(service)));
+  const remove = diff(before, after);
+  const add2 = diff(after, before);
+  for (const service of remove) tools.clear(`bsf-${service.name}`);
+  try {
+    for (const service of add2) await tools.start(service, () => void 0);
+  } catch (error) {
+    for (const service of add2) tools.clear(`bsf-${service.name}`);
+    try {
+      for (const service of remove) await tools.start(service, () => void 0);
+    } catch {
+      throw new Error("The new service could not start, and the previous service could not be restored.");
+    }
+    throw error;
+  }
+}
 async function startSandbox(opts) {
   const log = opts.log ?? ((l) => process.stdout.write(`${l}
 `));
@@ -26886,17 +26917,7 @@ async function startSandbox(opts) {
   const { env, missing } = sandboxEnv(m, opts.secretBlob);
   if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
   if (m.services.length > 0) livePhase(`Sandbox: starting ${m.services.map((s) => s.name).join(", ")}`);
-  for (const svc of m.services) {
-    clearContainer(`bsf-${svc.name}`);
-    const args = dockerRunArgs(svc);
-    log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
-    const started = await runServiceContainer(svc, args, log);
-    if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `
-${started.note}`}`);
-    if (!await waitForServiceReady(svc, 9e4)) {
-      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
-    }
-  }
+  for (const svc of m.services) await startSandboxService(svc, log);
   const stubDir = join23(process.env["RUNNER_TEMP"] ?? tmpdir5(), "bsf-stubs");
   const interception = applyInterception(stubDir, m.stubs ?? [], log);
   if (interception !== null) Object.assign(env, interception.env);
@@ -84490,6 +84511,56 @@ var init_sandbox_control = __esm({
   }
 });
 
+// src/commands/sandbox-recipe-edits.ts
+function serviceEdits(manifest, add2, remove) {
+  if (add2 === void 0 && remove === void 0) return {};
+  if (add2 !== void 0 && !Array.isArray(add2) || remove !== void 0 && !Array.isArray(remove)) {
+    throw new Error("Service edits need lists of service recipes and service names to remove.");
+  }
+  const additions = add2 ?? [];
+  const removals = remove ?? [];
+  if (additions.length + removals.length > 20) throw new Error("Edit at most 20 services at a time.");
+  const names2 = /* @__PURE__ */ new Set();
+  for (const name of removals) {
+    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each service to remove once, by its name.");
+    names2.add(name);
+  }
+  for (const service of additions) {
+    if (service === null || typeof service !== "object" || Array.isArray(service)) throw new Error("Give each service as a recipe.");
+    const { name, image } = service;
+    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each edited service a unique name.");
+    if (typeof image !== "string" || !IMAGE2.test(image)) throw new Error("Give each edited service a valid container image reference.");
+    names2.add(name);
+  }
+  const changes = { services: additions, remove_services: removals };
+  const candidate = { ...manifest, services: applyServiceEdits(manifest.services, changes) };
+  assertValid("sandbox", candidate);
+  const ports = /* @__PURE__ */ new Set();
+  for (const service of candidate.services) {
+    for (const port of /* @__PURE__ */ new Set([service.port, ...service.extra_ports ?? []])) {
+      if (ports.has(port)) throw new Error("Two sandbox services cannot use the same host port.");
+      ports.add(port);
+    }
+  }
+  return changes;
+}
+function applyServiceEdits(services, changes) {
+  if (changes.services === void 0 && changes.remove_services === void 0) return services;
+  const next = new Map(services.map((service) => [service.name, service]));
+  for (const name of changes.remove_services ?? []) next.delete(name);
+  for (const service of changes.services ?? []) next.set(service.name, service);
+  return [...next.values()];
+}
+var NAME, IMAGE2;
+var init_sandbox_recipe_edits = __esm({
+  "src/commands/sandbox-recipe-edits.ts"() {
+    "use strict";
+    init_schema();
+    NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+    IMAGE2 = /^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/;
+  }
+});
+
 // src/commands/sandbox-exec.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync70, lstatSync as lstatSync3, realpathSync as realpathSync4 } from "node:fs";
@@ -84536,15 +84607,15 @@ function sandboxExec(workspace, command, env) {
   }
   const runtimeFile = ".factory/sandbox/.runtime.env";
   if (existsSync70(join82(root, runtimeFile))) args.push("--mount", `type=bind,source=/dev/null,target=/workspace/${runtimeFile},readonly`);
-  args.push("--entrypoint", "/bin/bash", IMAGE2, "--noprofile", "--norc", "-ec", COMMAND, "sandbox", command);
+  args.push("--entrypoint", "/bin/bash", IMAGE3, "--noprofile", "--norc", "-ec", COMMAND, "sandbox", command);
   const stdin = Object.entries(env).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !value.includes("\0")).map(([key, value]) => `${key}=${value}\0`).join("");
   return { name, args, stdin };
 }
-var IMAGE2, TOOLS, COMMAND;
+var IMAGE3, TOOLS, COMMAND;
 var init_sandbox_exec = __esm({
   "src/commands/sandbox-exec.ts"() {
     "use strict";
-    IMAGE2 = "ubuntu:24.04";
+    IMAGE3 = "ubuntu:24.04";
     TOOLS = "/opt/hostedtoolcache";
     COMMAND = [
       'mkdir -p "$HOME"',
@@ -84761,9 +84832,22 @@ function checkEdit(m, req, secretBlob) {
   const set = Array.isArray(r["set"]) ? r["set"] : [];
   const secretAs = Array.isArray(r["secret_as"]) ? r["secret_as"] : [];
   const unset = Array.isArray(r["unset"]) ? r["unset"] : [];
-  const count2 = set.length + secretAs.length + unset.length;
+  let serviceChange = {};
+  try {
+    serviceChange = serviceEdits(m, r["services"], r["remove_services"]);
+    for (const service of serviceChange.services ?? []) {
+      assertTestCredentials(service.env ?? {});
+      const text2 = JSON.stringify(service);
+      if (redactValues(text2, Object.values(parseDotenv(secretBlob ?? ""))) !== text2) {
+        throw new Error("Keep stored test credential values out of service recipes.");
+      }
+    }
+  } catch (error) {
+    problems.push(error.message);
+  }
+  const count2 = set.length + secretAs.length + unset.length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
+  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service");
   if (count2 > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count2} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
@@ -84813,7 +84897,7 @@ function checkEdit(m, req, secretBlob) {
   } catch (error) {
     problems.push(error.message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove, serviceChange };
 }
 async function restartApp(opts) {
   const m = opts.manifest;
@@ -84912,31 +84996,67 @@ function readEdits(logDir) {
 }
 function editHandler(ctx) {
   let busy = false;
+  let services = ctx.manifest.services;
+  const replace = ctx.replaceServices ?? replaceSandboxServices;
+  const restart = ctx.restart ?? restartApp;
   return async (body) => {
-    const checked = checkEdit(ctx.manifest, body, ctx.secretBlob);
+    const checked = checkEdit({ ...ctx.manifest, services }, body, ctx.secretBlob);
     if (!checked.ok) return { status: 400, body: { ok: false, message: `not edited: ${checked.problems.join("; ")}`, names: [] } };
     if (busy) return { status: 409, body: { ok: false, message: "an edit is already running; wait for it to finish", names: [] } };
     busy = true;
     try {
-      const report = await (ctx.restart ?? restartApp)({
+      const nextServices = applyServiceEdits(services, checked.serviceChange);
+      const serviceNames = [
+        ...(checked.serviceChange.services ?? []).map((service) => service.name),
+        ...checked.serviceChange.remove_services ?? []
+      ];
+      const hidden = [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)];
+      if (nextServices !== services) {
+        try {
+          await replace(services, nextServices);
+        } catch (error) {
+          const message = redactValues(error.message, [
+            ...hidden,
+            ...nextServices.flatMap((service) => Object.values(service.env ?? {}))
+          ]);
+          return { status: 502, body: { ok: false, message, names: serviceNames } };
+        }
+      }
+      const app = {
         manifest: ctx.manifest,
         workspace: ctx.workspace,
         env: ctx.env,
-        settings: checked.settings,
         infoFile: ctx.infoFile,
-        unset: checked.unset,
         settingsAlreadyChecked: true,
         logDir: ctx.logDir,
         ...ctx.secretBlob === void 0 ? {} : { secretBlob: ctx.secretBlob }
-      });
+      };
+      let report = {
+        ok: true,
+        message: serviceNames.length > 0 ? "The sandbox services were updated for this run." : "The sandbox settings were updated for this run.",
+        names: [...checked.names, ...serviceNames]
+      };
+      if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
+        try {
+          report = await restart({ ...app, settings: checked.settings, unset: checked.unset });
+        } catch (error) {
+          report = { ok: false, message: redactValues(error.message, hidden), names: checked.names };
+        }
+        if (!report.ok && nextServices !== services) {
+          await replace(nextServices, services);
+          const restored = await restart({ ...app, settings: {} });
+          return { status: 502, body: { ...report, message: restored.ok ? "The edit failed. The previous sandbox is running again." : "The edit failed, and the previous app did not start." } };
+        }
+      }
       const r = body;
       if (report.ok) {
+        services = nextServices;
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
-        const why2 = redactValues(r.why, [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)]);
+        const why2 = redactValues(r.why, hidden);
         const shared = body;
-        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [] } : void 0;
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: checked.names, ...recipe === void 0 ? {} : { recipe } });
+        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange } : void 0;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: [...checked.names, ...serviceNames], ...recipe === void 0 ? {} : { recipe } });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
@@ -85127,6 +85247,7 @@ var init_sandbox_settings = __esm({
     init_ways();
     init_sandbox_control();
     init_ports();
+    init_sandbox_recipe_edits();
     init_sandbox_run();
     init_sandbox();
     CONTROL_PORT = 8795;
@@ -85298,19 +85419,23 @@ var init_browser_session = __esm({
 // src/commands/sandbox-repair.ts
 var sandbox_repair_exports = {};
 __export(sandbox_repair_exports, {
-  applyEnvRepair: () => applyEnvRepair
+  applySandboxRepair: () => applySandboxRepair
 });
-function applyEnvRepair(manifest, edits) {
+function applySandboxRepair(manifest, edits) {
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
+  let services = manifest.services;
   const env = new Map(manifest.env.map((v) => [v.name, v]));
   for (const edit of edits) {
-    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as"].includes(key))) {
-      throw new Error("A sandbox edit can only carry a reason, names to remove, and secret references.");
+    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services"].includes(key))) {
+      throw new Error("Use setting names, test credential references, or service edits in a shared repair.");
     }
-    const { why: why2, unset, secret_as: aliases } = edit;
+    const { why: why2, unset, secret_as: aliases, services: add2, remove_services: remove } = edit;
     if (typeof why2 !== "string" || why2.trim() === "" || why2.length > 300 || !Array.isArray(unset) || !Array.isArray(aliases) || unset.length + aliases.length > 20) {
       throw new Error("Each sandbox edit must give a reason and at most 20 setting names or references.");
     }
+    const serviceChange = serviceEdits({ ...manifest, services }, add2, remove);
+    for (const service of serviceChange.services ?? []) assertTestCredentials(service.env ?? {});
+    services = applyServiceEdits(services, serviceChange);
     for (const name of unset) {
       if (typeof name !== "string" || nameProblem(name) !== null) throw new Error("The edit cannot remove a reserved or invalid name.");
       env.delete(name);
@@ -85325,7 +85450,7 @@ function applyEnvRepair(manifest, edits) {
       env.set(name, { name, secret, kind: "test_mode", why: why2.replace(/\s+/g, " ").trim() });
     }
   }
-  const candidate = { ...manifest, env: [...env.values()] };
+  const candidate = { ...manifest, services, env: [...env.values()] };
   assertValid("sandbox", candidate);
   return candidate;
 }
@@ -85333,6 +85458,8 @@ var init_sandbox_repair = __esm({
   "src/commands/sandbox-repair.ts"() {
     "use strict";
     init_schema();
+    init_sandbox_recipe_edits();
+    init_sandbox();
     init_sandbox_settings();
   }
 });
@@ -89446,7 +89573,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
       Sign in with a real browser and print the cookies in the sign-in format.
-  bsf sandbox apply-env-repair
+  bsf sandbox apply-repair
   bsf sandbox report --trial PATH
       A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]
@@ -92703,10 +92830,21 @@ async function sandboxCommandCli(second, args, third, fourth) {
     }
     const label = args["label"];
     const why2 = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...');
     if (typeof why2 !== "string" || why2.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit: askEdit2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
-    const report = await askEdit2(controlUrl2(), { label, why: why2, set, unset, secret_as: secretAs });
+    const services = typeof args["services"] === "string" ? JSON.parse(readFileSync80(args["services"], "utf8")) : void 0;
+    const removeServices = [];
+    for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--remove-service") removeServices.push(argv[i + 1]);
+    const report = await askEdit2(controlUrl2(), {
+      label,
+      why: why2,
+      set,
+      unset,
+      secret_as: secretAs,
+      ...services === void 0 ? {} : { services },
+      ...removeServices.length === 0 ? {} : { remove_services: removeServices }
+    });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}
 `);
     return report.ok ? 0 : 1;
@@ -92824,14 +92962,14 @@ async function sandboxCommandCli(second, args, third, fourth) {
 `);
     return 0;
   }
-  if (second === "apply-env-repair") {
-    const { applyEnvRepair: applyEnvRepair2 } = await Promise.resolve().then(() => (init_sandbox_repair(), sandbox_repair_exports));
+  if (second === "apply-repair") {
+    const { applySandboxRepair: applySandboxRepair2 } = await Promise.resolve().then(() => (init_sandbox_repair(), sandbox_repair_exports));
     const input = process.env["BSF_SANDBOX_REPAIR"];
     if (input === void 0) die("No shared sandbox edit was supplied.");
     const path5 = join86(process.cwd(), ".factory/sandbox/manifest.json");
     const manifest = loadManifestAt(path5);
     if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
-    const repaired = applyEnvRepair2(manifest.manifest, JSON.parse(input));
+    const repaired = applySandboxRepair2(manifest.manifest, JSON.parse(input));
     if (JSON.stringify(repaired) !== JSON.stringify(manifest.manifest)) writeFileSync45(path5, JSON.stringify(repaired, null, 2) + "\n");
     return 0;
   }

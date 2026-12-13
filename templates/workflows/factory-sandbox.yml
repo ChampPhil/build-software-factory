@@ -29,7 +29,7 @@ jobs:
       - name: Apply the shared edit
         env:
           BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
-        run: .factory/bin/bsf sandbox apply-env-repair
+        run: .factory/bin/bsf sandbox apply-repair
       - name: Put the runner on PATH
         run: echo "$GITHUB_WORKSPACE/.factory/bin" >> "$GITHUB_PATH"
       - name: Boot a fresh sandbox
@@ -98,7 +98,7 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          .factory/bin/bsf sandbox apply-env-repair
+          .factory/bin/bsf sandbox apply-repair
           file=.factory/sandbox/manifest.json
           if git diff --quiet -- "$file"; then exit 0; fi
           gh auth setup-git

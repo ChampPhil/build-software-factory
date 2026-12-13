@@ -464,7 +464,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
       Sign in with a real browser and print the cookies in the sign-in format.
-  bsf sandbox apply-env-repair
+  bsf sandbox apply-repair
   bsf sandbox report --trial PATH
       A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]
@@ -4295,7 +4295,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return await new Promise<number>(() => undefined);
   }
   if (second === "edit") {
-    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...`:
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...`:
     // a free change to this run's own sandbox. Applies at once, for this run
     // only, and is recorded with its label and reason, never a value. A
     // sandbox_is_wrong edit is carried into the shared recipe once this run
@@ -4311,10 +4311,17 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const label = args["label"];
     const why = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME]...');
     if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
-    const report = await askEdit(controlUrl(), { label, why, set, unset, secret_as: secretAs });
+    const services = typeof args["services"] === "string" ? JSON.parse(readFileSync(args["services"], "utf8")) as import("./commands/sandbox.js").SandboxManifest["services"] : undefined;
+    const removeServices: string[] = [];
+    for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--remove-service") removeServices.push(argv[i + 1] as string);
+    const report = await askEdit(controlUrl(), {
+      label, why, set, unset, secret_as: secretAs,
+      ...(services === undefined ? {} : { services }),
+      ...(removeServices.length === 0 ? {} : { remove_services: removeServices }),
+    });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
     return report.ok ? 0 : 1;
   }
@@ -4434,14 +4441,14 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     process.stdout.write(`dry run passed: ${served.url ?? "no app to serve"}\n`);
     return 0;
   }
-  if (second === "apply-env-repair") {
-    const { applyEnvRepair } = await import("./commands/sandbox-repair.js");
+  if (second === "apply-repair") {
+    const { applySandboxRepair } = await import("./commands/sandbox-repair.js");
     const input = process.env["BSF_SANDBOX_REPAIR"];
     if (input === undefined) die("No shared sandbox edit was supplied.");
     const path = join(process.cwd(), ".factory/sandbox/manifest.json");
     const manifest = loadManifestAt(path);
     if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
-    const repaired = applyEnvRepair(manifest.manifest, JSON.parse(input));
+    const repaired = applySandboxRepair(manifest.manifest, JSON.parse(input));
     if (JSON.stringify(repaired) !== JSON.stringify(manifest.manifest)) writeFileSync(path, JSON.stringify(repaired, null, 2) + "\n");
     return 0;
   }

@@ -1,9 +1,11 @@
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyEnvRepair } from "../src/commands/sandbox-repair.js";
-import { appLogFor, type SandboxManifest } from "../src/commands/sandbox.js";
+import { applySandboxRepair } from "../src/commands/sandbox-repair.js";
+import { appLogFor, clearContainer, replaceSandboxServices, type SandboxManifest } from "../src/commands/sandbox.js";
 import { checkEdit, editHandler, readEdits, recordEdit, restartApp, type RecordedEdit } from "../src/commands/sandbox-settings.js";
 
 const manifest = {
@@ -184,15 +186,94 @@ describe("editHandler", () => {
   });
 });
 
+const repairRecipe = { egress: [], stubs: [], capabilities: { exercised: [], not_exercised: [] }, episode: [{ attempt: 1, tried: "Load the recipe", observed: "The recipe is valid" }], frozen_at: "2026-12-12T00:00:00Z", schema: "sandbox/1", tier: "static", commands: { install: null, build: null, run: null, test: null }, services: [], env: [{ name: "OBSOLETE", kind: "self", value: "1", why: "Old flag" }] } as unknown as SandboxManifest;
+
 describe("a shared environment edit", () => {
-  const recipe = { egress: [], stubs: [], capabilities: { exercised: [], not_exercised: [] }, episode: [{ attempt: 1, tried: "Load the recipe", observed: "The recipe is valid" }], frozen_at: "2026-12-12T00:00:00Z", schema: "sandbox/1", tier: "static", commands: { install: null, build: null, run: null, test: null }, services: [], env: [{ name: "OBSOLETE", kind: "self", value: "1", why: "Old flag" }] } as unknown as SandboxManifest;
+  const recipe = repairRecipe;
   it("removes the old flag and preserves only a reference to the stored credential", () => {
-    const result = applyEnvRepair(recipe, [{ why: "Run the app in test mode", unset: ["OBSOLETE"], secret_as: ["APP_KEY=STORED_TEST_KEY"] }]);
+    const result = applySandboxRepair(recipe, [{ why: "Run the app in test mode", unset: ["OBSOLETE"], secret_as: ["APP_KEY=STORED_TEST_KEY"] }]);
     expect(result.env).toEqual([{ name: "APP_KEY", kind: "test_mode", secret: "STORED_TEST_KEY", why: "Run the app in test mode" }]);
     expect(result.commands).toBe(recipe.commands);
   });
   it("rejects literal values and settings reserved for the runner", () => {
-    expect(() => applyEnvRepair(recipe, [{ why: "bad", unset: [], secret_as: [], set: ["X=value"] }])).toThrow();
-    expect(() => applyEnvRepair(recipe, [{ why: "bad", unset: ["NODE_OPTIONS"], secret_as: [] }])).toThrow();
+    expect(() => applySandboxRepair(recipe, [{ why: "bad", unset: [], secret_as: [], set: ["X=value"] }])).toThrow();
+    expect(() => applySandboxRepair(recipe, [{ why: "bad", unset: ["NODE_OPTIONS"], secret_as: [] }])).toThrow();
   });
 });
+
+describe("sandbox service edits", () => {
+  const db = { name: "db", image: "postgres:16", port: 55432, container_port: 5432, why: "Use a disposable database" };
+  const edited = { ...db, port: 55433 };
+
+  it("records and replays the same service recipe after a successful run-local replacement", async () => {
+    const logDir = mkdtempSync(join(tmpdir(), "bsf-service-repair-"));
+    const replaceServices = vi.fn().mockResolvedValue(undefined);
+    const manifest = { ...repairRecipe, services: [db] };
+    const edit = editHandler({ manifest, workspace: logDir, env: {}, infoFile: join(logDir, "app.json"), logDir, replaceServices });
+    const response = await edit({ label: "sandbox_is_wrong", why: "Use a free port", services: [edited] });
+    expect(response.status).toBe(200);
+    expect(replaceServices).toHaveBeenCalledWith([db], [edited]);
+    const recorded = readEdits(logDir)[0];
+    expect(recorded?.names).toEqual(["db"]);
+    expect(applySandboxRepair(manifest, [recorded?.recipe]).services).toEqual([edited]);
+    await edit({ label: "for_this_check", why: "Exercise the app without its database", remove_services: ["db"] });
+    expect(replaceServices).toHaveBeenLastCalledWith([edited], []);
+    expect(readEdits(logDir)[1]?.recipe).toBeUndefined();
+  });
+
+  it("restores the previous services if a replacement does not start", async () => {
+    const start = vi.fn().mockRejectedValueOnce(new Error("startup failed")).mockResolvedValueOnce(undefined);
+    const clear = vi.fn();
+    await expect(replaceSandboxServices([db], [edited], { start, clear })).rejects.toThrow("startup failed");
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls.map(([service]) => service)).toEqual([edited, db]);
+  });
+
+  it("refuses port collisions and image options before running a service", () => {
+    const manifest = { ...repairRecipe, services: [db] };
+    expect(checkEdit(manifest, {
+      label: "for_this_check", why: "A separate database",
+      services: [{ ...db, name: "second" }],
+    }).ok).toBe(false);
+    expect(checkEdit(manifest, {
+      label: "for_this_check", why: "A separate database",
+      services: [{ ...edited, name: "second", image: "-invalid" }],
+    }).ok).toBe(false);
+  });
+
+  it("refuses to carry stored test credentials in a service record", () => {
+    const result = checkEdit(repairRecipe, {
+      label: "sandbox_is_wrong", why: "Start a database",
+      services: [{ ...db, env: { DATABASE_PASSWORD: "db-secret-value" } }],
+    }, SECRETS);
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("db-secret-value");
+  });
+});
+
+it.runIf(process.env["BSF_SANDBOX_CORPUS"] === "1")("adds and removes a container on the runner through a sandbox edit", async () => {
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const address = probe.address();
+  if (address === null || typeof address === "string") throw new Error("Expected a TCP port.");
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  const logDir = mkdtempSync(join(tmpdir(), "bsf-service-fixture-"));
+  const edit = editHandler({
+    manifest: { ...repairRecipe, services: [] }, workspace: logDir, env: {}, infoFile: join(logDir, "app.json"), logDir,
+  });
+  const service = { name: "edit-fixture", image: "alpine:3.20", port: address.port, container_port: 8080,
+    why: "This test app needs a file service", command: ["httpd", "-f", "-p", "8080", "-h", "/etc"] };
+  try {
+    const added = await edit({ label: "for_this_check", why: "Serve a file from the fixture", services: [service] });
+    expect(added.body.message).toMatch(/updated/);
+    expect(added.status).toBe(200);
+    const reply = await fetch(`http://127.0.0.1:${address.port}/alpine-release`);
+    expect(reply.status).toBe(200);
+    expect(await reply.text()).toMatch(/^3\.20/);
+    const removed = await edit({ label: "for_this_check", why: "Check the app without its service", remove_services: [service.name] });
+    expect(removed.status).toBe(200);
+    await expect(fetch(`http://127.0.0.1:${address.port}/alpine-release`, { signal: AbortSignal.timeout(3000) })).rejects.toThrow();
+  } finally {
+    clearContainer(`bsf-${service.name}`);
+  }
+}, 130_000);

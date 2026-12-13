@@ -512,6 +512,42 @@ export function stripHostSecrets(
   return out;
 }
 
+/** Start a service using the same image, bindings and readiness checks as setup. */
+export async function startSandboxService(svc: SandboxManifest["services"][number], log: (line: string) => void): Promise<void> {
+  const args = dockerRunArgs(svc);
+  clearContainer(`bsf-${svc.name}`);
+  log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
+  const started = await runServiceContainer(svc, args, log);
+  if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `\n${started.note}`}`);
+  if (!(await waitForServiceReady(svc, 90_000))) throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
+}
+
+/** Replace only changed services and put the previous recipes back if a new service fails. */
+export async function replaceSandboxServices(
+  before: SandboxManifest["services"],
+  after: SandboxManifest["services"],
+  tools: { start: typeof startSandboxService; clear: typeof clearContainer } = {
+    start: startSandboxService, clear: clearContainer,
+  },
+): Promise<void> {
+  const diff = (left: SandboxManifest["services"], right: SandboxManifest["services"]) =>
+    left.filter((service) => !right.some((other) => JSON.stringify(other) === JSON.stringify(service)));
+  const remove = diff(before, after);
+  const add = diff(after, before);
+  for (const service of remove) tools.clear(`bsf-${service.name}`);
+  try {
+    for (const service of add) await tools.start(service, () => undefined);
+  } catch (error) {
+    for (const service of add) tools.clear(`bsf-${service.name}`);
+    try {
+      for (const service of remove) await tools.start(service, () => undefined);
+    } catch {
+      throw new Error("The new service could not start, and the previous service could not be restored.");
+    }
+    throw error;
+  }
+}
+
 export async function startSandbox(opts: {
   readonly root: string;
   readonly workspace: string;
@@ -536,16 +572,7 @@ export async function startSandbox(opts: {
   if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
 
   if (m.services.length > 0) livePhase(`Sandbox: starting ${m.services.map((s) => s.name).join(", ")}`);
-  for (const svc of m.services) {
-    clearContainer(`bsf-${svc.name}`);
-    const args = dockerRunArgs(svc);
-    log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
-    const started = await runServiceContainer(svc, args, log);
-    if (!started.ok) throw new Error(`${svc.name} did not start: ${tailOf(started.text)}${started.note === null ? "" : `\n${started.note}`}`);
-    if (!(await waitForServiceReady(svc, 90_000))) {
-      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
-    }
-  }
+  for (const svc of m.services) await startSandboxService(svc, log);
 
   // Stubs that answer at a third party's own address: names, trust, front.
   const stubDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-stubs");
