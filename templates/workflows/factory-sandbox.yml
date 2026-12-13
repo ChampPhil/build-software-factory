@@ -30,10 +30,41 @@ jobs:
         env:
           BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
         run: .factory/bin/bsf sandbox apply-env-repair
-      - name: Boot a fresh sandbox and run its checks
+      - name: Put the runner on PATH
+        run: echo "$GITHUB_WORKSPACE/.factory/bin" >> "$GITHUB_PATH"
+      - name: Boot a fresh sandbox
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-        run: .factory/bin/bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/sandbox-trial.json" --require-met
+        run: bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/sandbox-trial.json" --require-met
+      - name: Find the runtime checks this recipe must pass
+        id: runtime
+        env:
+          BSF_SETUP_PROOF: ${{ runner.temp }}/sandbox-walkthrough
+        run: |
+          set -euo pipefail
+          bsf sandbox walkthrough-check --template --file "$BSF_SETUP_PROOF/report.json"
+          required=$(jq '(.runtime_checks // []) | length > 0' "$BSF_SETUP_PROOF/report.json")
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          if [ "$required" = true ] && [ ! -f .factory/sandbox/verify.sh ]; then
+            echo "The sandbox has runtime rules. Add a sandbox verification script before it can repair its shared recipe."
+            exit 1
+          fi
+      - name: Start the changed recipe for the runtime checks
+        if: steps.runtime.outputs.required == 'true'
+        env:
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+          BSF_SETUP_APP: ${{ runner.temp }}/sandbox-app/app.json
+        run: |
+          printf '127.0.0.1 host.docker.internal\n' | sudo tee -a /etc/hosts >/dev/null
+          bsf sandbox start --serve --always-host --info-file "$BSF_SETUP_APP"
+      - name: Run and validate the existing runtime checks
+        if: steps.runtime.outputs.required == 'true'
+        env:
+          BSF_SETUP_APP: ${{ runner.temp }}/sandbox-app/app.json
+          BSF_SETUP_PROOF: ${{ runner.temp }}/sandbox-walkthrough
+        run: |
+          bash .factory/sandbox/verify.sh
+          bsf sandbox walkthrough-check --file "$BSF_SETUP_PROOF/report.json"
   publish:
     needs: trial
     runs-on: ubuntu-latest

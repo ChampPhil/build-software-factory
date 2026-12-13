@@ -422,6 +422,23 @@ describe("trigger workflows", () => {
     expect(doc.jobs["spec"]).toBeUndefined();
   });
 
+  it("requires existing runtime checks before publishing a shared sandbox repair", () => {
+    const workflow = load("factory-sandbox.yml") as {
+      jobs: Record<string, { needs?: string; steps: { id?: string; if?: string; run?: string; env?: Record<string, string> }[] }>;
+    };
+    const trial = workflow.jobs["trial"]!.steps;
+    const runtime = trial.findIndex((step) => step.id === "runtime");
+    const verify = trial.findIndex((step) => step.run?.includes("bash .factory/sandbox/verify.sh"));
+    expect(runtime).toBeGreaterThan(-1);
+    expect(verify).toBeGreaterThan(runtime);
+    expect(trial[runtime]?.run).toContain(".runtime_checks");
+    expect(trial[runtime]?.run).toContain("exit 1");
+    expect(trial[verify]?.if).toContain("steps.runtime.outputs.required");
+    expect(trial[verify]?.run).toContain("bsf sandbox walkthrough-check");
+    expect(trial[verify]?.env).not.toHaveProperty("FACTORY_SANDBOX_ENV");
+    expect(workflow.jobs["publish"]?.needs).toBe("trial");
+  });
+
   it("factory-gates runs on merge_group, for repos with the native merge queue", () => {
     const on = load("factory-gates.yml")["on"] as Record<string, unknown>;
     expect(on).toHaveProperty("merge_group");
