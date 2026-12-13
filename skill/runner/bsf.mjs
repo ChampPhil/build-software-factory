@@ -37641,7 +37641,8 @@ __export(schedule_hardening_exports, {
   recentFactoryPushes: () => recentFactoryPushes,
   recentPrComments: () => recentPrComments,
   scheduleHardening: () => scheduleHardening,
-  scheduledBody: () => scheduledBody
+  scheduledBody: () => scheduledBody,
+  scheduledIssues: () => scheduledIssues
 });
 import { createHash as createHash11 } from "node:crypto";
 function capturedSince(runs, hookSaid, since2) {
@@ -37703,6 +37704,24 @@ async function recentFactoryPushes(gh, since2) {
   }
   return captures;
 }
+async function scheduledIssues(gh, policy, previous) {
+  const label = encodeURIComponent(policy.trust.harden_label ?? "factory:harden");
+  const issues = await gh.get(`repos/${gh.repo}/issues?state=open&labels=${label}&per_page=100`, { paginate: true });
+  const captured = [];
+  const fingerprints = {};
+  for (const issue of issues) {
+    const author = issue.user;
+    if (issue.pull_request !== void 0 || author == null || author.type === "Bot") continue;
+    const association = await effectiveAssociation(gh, author.login, issue.author_association, policy.trust.associations);
+    if (!isTrustedActor(policy, author.login, association)) continue;
+    const text2 = redact([issue.title, issue.body ?? ""].join("\n\n").trim());
+    const fingerprint2 = createHash11("sha256").update(text2).digest("hex");
+    fingerprints[issue.number] = fingerprint2;
+    if (previous[issue.number] === fingerprint2) continue;
+    captured.push({ at: issue.updated_at, by: author.login, kind: "hardening request", text: text2, url: issue.html_url });
+  }
+  return { captured, fingerprints };
+}
 async function scheduleHardening(o) {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
@@ -37714,13 +37733,14 @@ async function scheduleHardening(o) {
   const hookSaid = await readHookSaid(store);
   const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
   const since2 = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
-  const [comments, pushes] = o.includeRepositoryComments === true ? await Promise.all([
-    recentPrComments(o.gh, since2),
-    recentFactoryPushes(o.gh, since2).catch(() => [])
-  ]) : [[], []];
+  const [comments, pushes, issues] = await Promise.all([
+    o.includeRepositoryComments === true ? recentPrComments(o.gh, since2) : [],
+    o.includeRepositoryComments === true ? recentFactoryPushes(o.gh, since2).catch(() => []) : [],
+    o.policy === void 0 ? { captured: [], fingerprints: state?.issues ?? {} } : scheduledIssues(o.gh, o.policy, state?.issues ?? {})
+  ]);
   const seen = /* @__PURE__ */ new Set();
-  const fresh = [...captured, ...comments, ...pushes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
-    if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
+  const chronological = [...captured, ...comments, ...pushes].filter((entry) => state === null || Date.parse(entry.at) > Date.parse(state.through)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const fresh = [...issues.captured, ...chronological].filter((entry) => {
     const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -37729,7 +37749,7 @@ async function scheduleHardening(o) {
   if (fresh.length === 0) return { filed: null, why: "nothing new was captured" };
   const id = workItemId(Date.parse(o.now) || Date.now());
   const ledger = await store.ledger(o.now);
-  const through = fresh[fresh.length - 1].at;
+  const through = chronological.at(-1)?.at ?? since2;
   const fp = `sha256:${createHash11("sha256").update(`scheduled-hardening
 ${fresh.map((c) => `${c.at}|${c.by}|${c.text}`).join("\n")}`).digest("hex")}`;
   const item = {
@@ -37759,7 +37779,7 @@ ${fresh.map((c) => `${c.at}|${c.by}|${c.text}`).join("\n")}`).digest("hex")}`;
   await store.put([
     { path: workItemPath(id), content: json(item) },
     { path: LEDGER, content: json(nextLedger) },
-    { path: SCHEDULE_STATE, content: json({ schema: "hardening-schedule/1", last_filed_at: o.now, through }) }
+    { path: SCHEDULE_STATE, content: json({ schema: "hardening-schedule/1", last_filed_at: o.now, through, issues: issues.fingerprints }) }
   ], `hardening: scheduled review of ${fresh.length} captured statement(s)`);
   return { filed: id, why: `${fresh.length} captured` };
 }
@@ -37769,6 +37789,8 @@ var init_schedule_hardening = __esm({
     "use strict";
     init_ids();
     init_store();
+    init_github();
+    init_policy();
     init_rollup();
     init_mine();
     SCHEDULE_STATE = "schedule/hardening.json";
@@ -37885,6 +37907,7 @@ async function runRollupCommand(opts) {
         runs,
         force: opts.forceHardening === true,
         includeRepositoryComments: opts.includeHardeningComments === true,
+        ...opts.hardeningPolicy === void 0 ? {} : { policy: opts.hardeningPolicy },
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status))
       });
       if (filed.filed !== null) {
@@ -89705,6 +89728,7 @@ async function rollupCommand(args) {
     health: await measuredHealth(gh, cfg),
     forceHardening: args["force-hardening"] === true,
     includeHardeningComments: true,
+    hardeningPolicy: await loadPolicy(loader),
     ...args["plan"] === true ? { plan: true } : {}
   });
   process.stdout.write(

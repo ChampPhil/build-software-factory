@@ -2596,6 +2596,7 @@ async function rollupCommand(args: Args): Promise<number> {
     health: await measuredHealth(gh, cfg),
     forceHardening: args["force-hardening"] === true,
     includeHardeningComments: true,
+    hardeningPolicy: await loadPolicy(loader),
     ...(args["plan"] === true ? { plan: true } : {}),
   });
 

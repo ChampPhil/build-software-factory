@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { workItemId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, workItemPath, readHookSaid, type Ledger, type HookSaidRecord } from "../lib/store.js";
-import type { GitHub } from "../lib/github.js";
+import { effectiveAssociation, type GitHub } from "../lib/github.js";
+import type { Association, Policy } from "../lib/types.js";
+import { isTrustedActor } from "./policy.js";
 import { hardeningBreaker, type RunSummary } from "./rollup.js";
 import { redact } from "./mine.js";
 
@@ -15,7 +17,7 @@ import { redact } from "./mine.js";
  * push on a factory PR) and `hooks/said.json` on the data ref (written by the
  * correction hook on someone's own machine, which only ever records — it never
  * opens a run or a PR itself). This reads both, and files at most ONE
- * hardening item for everything new across both. It files nothing when
+ * hardening item for the corrections, PR feedback, pushes and explicit hardening requests. It files nothing when
  * nothing is new, when hardening already has an open item, when the breaker
  * has tripped, or when two days have not passed.
  */
@@ -26,6 +28,8 @@ interface State {
   readonly schema: "hardening-schedule/1";
   readonly last_filed_at: string;
   readonly through: string;
+  /** The latest text reviewed for each explicit issue that is still open. */
+  readonly issues?: Readonly<Record<string, string>>;
 }
 
 export interface Captured {
@@ -131,6 +135,39 @@ export async function recentFactoryPushes(gh: GitHub, since: string): Promise<re
   return captures;
 }
 
+interface HardeningIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly body?: string | null;
+  readonly html_url: string;
+  readonly updated_at: string;
+  readonly author_association: string;
+  readonly user?: { readonly login: string; readonly type?: string } | null;
+  readonly pull_request?: unknown;
+}
+
+/** Include trusted open requests even if they predate the review cursor. */
+export async function scheduledIssues(
+  gh: GitHub, policy: Policy, previous: Readonly<Record<string, string>>,
+): Promise<{ readonly captured: Captured[]; readonly fingerprints: Record<string, string> }> {
+  const label = encodeURIComponent(policy.trust.harden_label ?? "factory:harden");
+  const issues = await gh.get<HardeningIssue[]>(`repos/${gh.repo}/issues?state=open&labels=${label}&per_page=100`, { paginate: true });
+  const captured: Captured[] = [];
+  const fingerprints: Record<string, string> = {};
+  for (const issue of issues) {
+    const author = issue.user;
+    if (issue.pull_request !== undefined || author == null || author.type === "Bot") continue;
+    const association = await effectiveAssociation(gh, author.login, issue.author_association, policy.trust.associations);
+    if (!isTrustedActor(policy, author.login, association as Association)) continue;
+    const text = redact([issue.title, issue.body ?? ""].join("\n\n").trim());
+    const fingerprint = createHash("sha256").update(text).digest("hex");
+    fingerprints[issue.number] = fingerprint;
+    if (previous[issue.number] === fingerprint) continue;
+    captured.push({ at: issue.updated_at, by: author.login, kind: "hardening request", text, url: issue.html_url });
+  }
+  return { captured, fingerprints };
+}
+
 export interface ScheduleResult {
   readonly filed: string | null;
   readonly why: string;
@@ -144,6 +181,7 @@ export async function scheduleHardening(o: {
   /** "Run now" on the dashboard skips the wait. */
   readonly force?: boolean;
   readonly includeRepositoryComments?: boolean;
+  readonly policy?: Policy;
 }): Promise<ScheduleResult> {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
@@ -156,15 +194,16 @@ export async function scheduleHardening(o: {
   const hookSaid = await readHookSaid(store);
   const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
   const since = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
-  const [comments, pushes] = o.includeRepositoryComments === true
-    ? await Promise.all([
-        recentPrComments(o.gh, since),
-        recentFactoryPushes(o.gh, since).catch(() => []),
-      ])
-    : [[], []];
+  const [comments, pushes, issues] = await Promise.all([
+    o.includeRepositoryComments === true ? recentPrComments(o.gh, since) : [],
+    o.includeRepositoryComments === true ? recentFactoryPushes(o.gh, since).catch(() => []) : [],
+    o.policy === undefined ? { captured: [], fingerprints: state?.issues ?? {} } : scheduledIssues(o.gh, o.policy, state?.issues ?? {}),
+  ]);
   const seen = new Set<string>();
-  const fresh = [...captured, ...comments, ...pushes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
-    if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
+  const chronological = [...captured, ...comments, ...pushes]
+    .filter((entry) => state === null || Date.parse(entry.at) > Date.parse(state.through))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const fresh = [...issues.captured, ...chronological].filter((entry) => {
     const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -174,7 +213,7 @@ export async function scheduleHardening(o: {
 
   const id = workItemId(Date.parse(o.now) || Date.now());
   const ledger = await store.ledger(o.now);
-  const through = fresh[fresh.length - 1]!.at;
+  const through = chronological.at(-1)?.at ?? since;
   const fp = `sha256:${createHash("sha256").update(`scheduled-hardening\n${fresh.map((c) => `${c.at}|${c.by}|${c.text}`).join("\n")}`).digest("hex")}`;
   const item = {
     schema: "work-item/1" as const, id, created_at: o.now,
@@ -191,7 +230,7 @@ export async function scheduleHardening(o: {
   await store.put([
     { path: workItemPath(id), content: json(item) },
     { path: LEDGER, content: json(nextLedger) },
-    { path: SCHEDULE_STATE, content: json({ schema: "hardening-schedule/1", last_filed_at: o.now, through } satisfies State) },
+    { path: SCHEDULE_STATE, content: json({ schema: "hardening-schedule/1", last_filed_at: o.now, through, issues: issues.fingerprints } satisfies State) },
   ], `hardening: scheduled review of ${fresh.length} captured statement(s)`);
   return { filed: id, why: `${fresh.length} captured` };
 }
