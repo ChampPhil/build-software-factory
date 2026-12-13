@@ -450,7 +450,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
-  bsf sandbox run test|build|coverage|check NAME
+  bsf sandbox run test|build|coverage|check NAME|command TEXT
       Run one of the sandbox's own commands on the runner, where the network is open, and print what it printed with secrets replaced. It never runs a command you type.
   bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
       Judge the Stage 2 walkthrough from what was recorded: the app's responses
@@ -4319,15 +4319,18 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return report.ok ? 0 : 1;
   }
   if (second === "run") {
-    // `bsf sandbox run test|build|coverage|check NAME`: one of the manifest's own
-    // commands, run on the runner beside the app (open network), with secrets redacted.
+    // Run a declared check or an isolated command beside the app.
     const wanted = third;
-    const check = fourth;
-    if (wanted !== "test" && wanted !== "build" && wanted !== "coverage" && wanted !== "check") die("usage: bsf sandbox run test|build|coverage|check NAME");
-    if (wanted === "check" && check === undefined) die("usage: bsf sandbox run check NAME");
+    const argument = fourth;
     const { askRun } = await import("./commands/sandbox-run.js");
+    type RunRequest = import("./commands/sandbox-run.js").RunRequest;
+    let request: RunRequest;
+    if (wanted === "check" && argument !== undefined) request = { name: wanted, check: argument };
+    else if (wanted === "command" && argument !== undefined) request = { name: wanted, command: argument };
+    else if (wanted === "test" || wanted === "build" || wanted === "coverage") request = { name: wanted };
+    else die("usage: bsf sandbox run test|build|coverage|check NAME|command TEXT");
     const { controlUrl } = await import("./commands/sandbox-settings.js");
-    const report = await askRun(controlUrl(), wanted === "check" ? { name: "check", check: check as string } : { name: wanted });
+    const report = await askRun(controlUrl(), request);
     if (report.output !== "") process.stdout.write(report.output.endsWith("\n") ? report.output : `${report.output}\n`);
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
     return report.ok ? 0 : (report.exitCode ?? 1) || 1;

@@ -309,7 +309,7 @@ jobs:
           BSF_SANDBOX_CORPUS: "1"
         run: |
           npm run build
-          npx vitest run test/sandbox-corpus.test.ts \
+          npx vitest run test/sandbox-corpus.test.ts test/sandbox-run.test.ts \
             --reporter=default --reporter=json --outputFile=/tmp/corpus.json
       - name: every corpus test must have actually run
         if: always()
