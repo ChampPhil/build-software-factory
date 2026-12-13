@@ -1,7 +1,7 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke } from "../lib/factory-fault.js";
-import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, parseGuardrails, type GuardrailList } from "../lib/guardrails.js";
+import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, newGuardrailChecks, parseGuardrails, type GuardrailList } from "../lib/guardrails.js";
 import type { GitHub } from "../lib/github.js";
 import { selectProse } from "./gates-prose.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
