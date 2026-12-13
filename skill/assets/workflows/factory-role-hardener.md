@@ -21,9 +21,8 @@ on:
         required: true
         type: string
       budget_key:
-        description: Where this step's budget hold is kept; the caller settles it with the same key
-        required: false
-        default: ''
+        description: Unique key for the measured spend
+        required: true
         type: string
       work_item:
         required: true
@@ -120,6 +119,8 @@ tools:
   bash: [":*"]
   edit:
 
+imports:
+  - .github/bsf/budget-accounting.md
 safe-outputs:
   # gh-aw opens no repository issue about a run: the factory reports a failed or
   # unfinished step on the request itself, from the agent's own outputs. Each
@@ -240,7 +241,7 @@ pre-agent-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-hardener-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       PIPELINE: ${{ inputs.pipeline }}
       WORK_ITEM: ${{ inputs.work_item }}
       MODEL: ${{ inputs.model }}
@@ -345,7 +346,7 @@ post-steps:
     if: always()
     shell: bash
     env:
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-hardener-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ inputs.pipeline }}
@@ -355,7 +356,7 @@ post-steps:
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:
-      name: budget-${{ inputs.budget_key || format('{0}-{1}-x', github.run_id, github.run_attempt) }}
+      name: budget-${{ inputs.budget_key }}
       path: /tmp/gh-aw/bsf-budget/measure.json
       if-no-files-found: ignore
   # Write access, only after the agent has exited, for the steps that store

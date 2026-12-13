@@ -1,6 +1,6 @@
 # Budget
 
-The factory has a monthly budget in dollars, default **$35**. Every pipeline draws on the same pool; there is no separate slice for gardening or reviews. Product work and fixing a merge conflict, since a person is waiting on them, may keep going past the plain budget, up to a grace percentage of it (default 110%); everything else stops at 100%. Both numbers are set from the dashboard's Factory page. Actions minutes are a second meter, and GitHub's own spending limit is what stops them.
+The factory has a monthly budget in dollars, default **$35**. Every pipeline draws on the same pool; there is no separate slice for gardening or reviews. Product work may keep going past the plain budget, up to a grace percentage of it (default 110%); everything else stops at 100%. Both numbers are set from the dashboard's Factory page. Actions minutes are a second meter, and GitHub's own spending limit is what stops them.
 
 **The factory does not spend past it.** Nothing is estimated: gh-aw stops each
 agent at the money it was given, Anthropic's usage says what it spent, and the
@@ -10,9 +10,9 @@ running, and the keys already charged.
 
 **Before an agent step** (`bsf budget reserve`, run before the agent starts)
 the step is given an **allowance**: everything this month's budget has left
-(its grace percentage included, for product work and conflict fixes), less
+(its grace percentage included, for product work), less
 what running steps already hold and a small cap for the step's
-threat-detection check, and capped by `limits.max_step_usd` if you set one. A
+threat-detection check, limited by the per-request cap, and capped by `limits.max_step_usd` if you set one. A
 step is given what is left, not a slice divided by how many steps might run
 at once, so the first step to ask is the one that gets it; a second step
 asking before the first settles waits. The role
@@ -26,9 +26,8 @@ each model request (`token-usage.jsonl`). The same figure is shown on the live
 meter, charged to the budget and kept on the run. Only if that record is
 missing is the cost worked out from token counts at Anthropic's list prices
 (`runner/src/lib/prices.ts`, including Haiku's higher price for prompts over
-100,000 tokens). `factory-budget-settle`, which every following agent step
-waits for, adds the threat-detection run's cost and replaces the allowance with
-the charge. Whatever cannot be measured is charged its allowance, never zero,
+100,000 tokens). The role records its own charge after threat detection, adding
+the cost of that check before it publishes the result. Whatever cannot be measured is charged its allowance, never zero,
 and an allowance nobody settles (a cancelled run) is charged by the rollup
 after four hours.
 
@@ -43,8 +42,7 @@ same before claiming its item. Queued work then stays queued until the month
 turns or the budget is raised.
 
 **One pool, with a grace for urgent work.** Every pipeline spends against the
-same monthly total. Once it is spent, everything stops — except product work
-and conflict fixes, which may keep going up to `budget.product_work_hard_stop_pct`
+same monthly total. Once it is spent, product work may keep going up to `budget.product_work_hard_stop_pct`
 of it (110% by default), since that is work a person is waiting on. Setup is
 charged against the total too, but only once, when the repository is first
 set up.

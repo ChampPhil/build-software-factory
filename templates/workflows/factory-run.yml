@@ -202,19 +202,6 @@ jobs:
       protected_files_policy: ${{ needs.plan.outputs.protected_files_policy }}
     secrets: inherit
 
-  # Charge hardener's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  hardener-budget:
-    needs: hardener
-    if: always() && needs.hardener.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-hardener
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   build:
     needs: plan
     if: needs.plan.outputs.proceed == 'true' && needs.plan.outputs.needs_hardener != 'true' && needs.plan.outputs.host_access != 'true'
@@ -245,19 +232,6 @@ jobs:
   # address), so the app runs there and the agent can look at it. Weaker
   # isolation, which is why it is a separate workflow and never the default.
 
-  # Charge build's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  build-budget:
-    needs: build
-    if: always() && needs.build.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-build
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   build-host:
     needs: plan
     if: needs.plan.outputs.proceed == 'true' && needs.plan.outputs.needs_hardener != 'true' && needs.plan.outputs.host_access == 'true'
@@ -287,21 +261,8 @@ jobs:
   # factory-gates on the branch as a separate workflow. This job waits only for
   # the gate *results*, which are keyed by commit, and decides what happens next.
 
-  # Charge build-host's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  build-host-budget:
-    needs: build-host
-    if: always() && needs.build-host.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-build-host
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
   after-gates:
-    needs: [plan, hardener, build, build-host, hardener-budget, build-budget, build-host-budget]
+    needs: [plan, hardener, build, build-host]
     if: always() && needs.plan.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -417,16 +378,11 @@ jobs:
   # a job that always runs is what makes that impossible. Idempotent, so it
   # costs nothing on a run that went fine.
   announce:
-    # Every role's budget hold has to be settled before this runs, like any
-    # other job that follows a role: the hold is released by the `-budget` job.
     needs:
       - plan
       - hardener
-      - hardener-budget
       - build
-      - build-budget
       - build-host
-      - build-host-budget
       - after-gates
     if: always() && inputs.work_item != ''
     runs-on: ubuntu-latest

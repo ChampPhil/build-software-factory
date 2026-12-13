@@ -192,27 +192,3 @@ jobs:
       since: ${{ needs.due.outputs.picture_since }}
     secrets: inherit
 
-  picture-budget:
-    needs: picture
-    if: always() && needs.picture.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-picture
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # Charge score's budget hold with what gh-aw measured, before the next
-  # agent step can start.
-  score-budget:
-    needs: score
-    if: always() && needs.score.result != 'skipped'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-score
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-

@@ -26,7 +26,6 @@ const SECTIONS = [
 const RUNNABLE = new Set(["factory-audit.yml", "factory-conflicts.yml", "factory-garden.yml", "factory-merge.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-sync.yml"]);
 const WHAT: Readonly<Record<string, string>> = {
   "factory-audit.yml": "Checks merges that skipped the gates",
-  "factory-budget-settle.yml": "Settles what each run spent",
   "factory-conflicts.yml": "Rebuilds pull requests that conflict with main",
   "factory-drop.yml": "Drops requests you stop",
   "factory-garden.yml": "Nightly tidying",

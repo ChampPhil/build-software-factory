@@ -116,22 +116,6 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
 
-  writer-budget:
-    needs: writer
-    if: always()
-    permissions:
-      contents: read
-    uses: ./.github/workflows/factory-budget-settle.yml
-    with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-writer
-      ran: ${{ needs.writer.result == 'skipped' && 'false' || 'true' }}
-    secrets:
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-
-  # Save as soon as the writer has finished. Settling the budget is a nested
-  # reusable workflow; when that job never gets a runner, GitHub marks every
-  # job that needs it failed without running it, and a valid round is thrown
-  # away. An unsettled hold is still charged by the four-hour rollup.
   finish:
     name: Save the journey list and start the recipe
     needs: [writer]

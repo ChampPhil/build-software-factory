@@ -27,9 +27,8 @@ on:
         required: true
         type: string
       budget_key:
-        description: Where this step's budget hold is kept; the caller settles it with the same key
-        required: false
-        default: ''
+        description: Unique key for the measured spend
+        required: true
         type: string
       round:
         description: Which design round this is, 1..3
@@ -107,6 +106,8 @@ network:
 # who can start factory-setup reach it. Threat detection inspects what the
 # agent produced before anything downstream acts on it: the trial and the
 # setup PR wait for this whole workflow, detection included, to succeed.
+imports:
+  - .github/bsf/budget-accounting.md
 safe-outputs:
   # gh-aw opens no repository issue about a run: the factory reports a failed or
   # unfinished step on the request itself, from the agent's own outputs. Each
@@ -236,7 +237,7 @@ pre-agent-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-setup-{2}', github.run_id, github.run_attempt, inputs.round) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       PIPELINE: ${{ contains(inputs.amend, 'one-journey') && 'sandbox_upkeep' || 'setup' }}
       MODEL: ${{ inputs.model }}
     run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role setup --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
@@ -284,7 +285,7 @@ post-steps:
     if: always()
     shell: bash
     env:
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-setup-{2}', github.run_id, github.run_attempt, inputs.round) }}
+      BUDGET_KEY: ${{ inputs.budget_key }}
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ contains(inputs.amend, 'one-journey') && 'sandbox_upkeep' || 'setup' }}
@@ -294,7 +295,7 @@ post-steps:
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:
-      name: budget-${{ inputs.budget_key || format('{0}-{1}-x', github.run_id, github.run_attempt) }}
+      name: budget-${{ inputs.budget_key }}
       path: /tmp/gh-aw/bsf-budget/measure.json
       if-no-files-found: ignore
   - name: Copy writer error diagnostics for finishStep

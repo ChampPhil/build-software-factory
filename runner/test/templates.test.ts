@@ -444,7 +444,7 @@ describe("trigger workflows", () => {
 
   it("there is one trigger workflow per row of doc 07's table", () => {
     const expected = [
-      "factory-audit.yml", "factory-budget-settle.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
+      "factory-audit.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml", "factory-sandbox.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
@@ -960,30 +960,27 @@ describe("the budget in the workflows", () => {
     }
   });
 
-  it("every role call is settled with the same key, before the next agent step", () => {
+  it("records spend inside each reusable role with the caller's key", () => {
+    const checked = new Set<string>();
     for (const f of readdirSync(WORKFLOWS).filter((x) => x.endsWith(".yml"))) {
       const wf = parseYaml(readFileSync(join(WORKFLOWS, f), "utf8")) as {
-        jobs: Record<string, { uses?: string; needs?: string | string[]; with?: Record<string, string> }>;
+        jobs: Record<string, { uses?: string; with?: Record<string, string> }>;
       };
       for (const [id, job] of Object.entries(wf.jobs ?? {})) {
-        if (!/factory-(role-|setup-agent)/.test(job.uses ?? "")) continue;
-        const key = job.with?.["budget_key"];
-        expect(key, `${f}:${id} passes no budget_key`).toBe(`\${{ github.run_id }}-\${{ github.run_attempt }}-${id}`);
-        const settle = wf.jobs[`${id}-budget`];
-        expect(settle?.uses, `${f}:${id} is never settled`).toBe("./.github/workflows/factory-budget-settle.yml");
-        expect(settle!.with!["key"], f).toBe(key);
-        for (const [other, j] of Object.entries(wf.jobs)) {
-          const needs = ([] as string[]).concat(j.needs ?? []);
-          // Finish saves the round; it is not the next agent. If it also needed
-          // settle, a nested settle job that never got a runner made GitHub
-          // fail finish without running it, and a valid round was thrown away.
-          if (other !== `${id}-budget` && other !== "finish" && needs.includes(id)) {
-            expect(needs, `${f}:${other} starts before ${id}'s hold is settled`).toContain(`${id}-budget`);
-          }
-        }
+        const role = job.uses?.split("/").pop();
+        if (role === undefined || !/^factory-(role-|setup-agent)/.test(role)) continue;
+        expect(job.with?.["budget_key"], `${f}:${id}`).toBe(`\${{ github.run_id }}-\${{ github.run_attempt }}-${id}`);
+        if (checked.has(role)) continue;
+        checked.add(role);
+        const lock = readFileSync(join(ROOT, "templates/compiled", role), "utf8");
+        const publish = lock.slice(lock.indexOf("\n  safe_outputs:\n"));
+        expect(publish, role).toContain('bsf budget settle --key "$KEY"');
+        expect(publish, role).toContain("KEY: ${{ inputs.budget_key }}");
+        expect(publish, role).toContain("DETECTION_AIC: ${{ needs.detection.outputs.aic }}");
       }
     }
   });
+
   it("a boot replaces the stubs folder instead of copying into it (an amendment's new stubs must land at the path the manifest names)", () => {
     const steps = readFileSync(join(ROOT, "runner/src/commands/setup-steps.ts"), "utf8");
     expect(steps).toMatch(/rmSync\(home, \{ recursive: true, force: true \}\)/);

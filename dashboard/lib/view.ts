@@ -174,7 +174,6 @@ export const stepName = (s: string): string => STEP[s] ?? s;
 /** What each factory workflow is called to a person; the file names are for the runner. */
 const WORKFLOW: Readonly<Record<string, string>> = {
   audit: "Audit",
-  "budget-settle": "Settle spend",
   conflicts: "Fix conflicts",
   drop: "Drop a request",
   garden: "Nightly tidy",
@@ -195,8 +194,7 @@ const WORKFLOW: Readonly<Record<string, string>> = {
 /**
  * The plain-English name of a factory workflow, from its run name or its file path.
  *
- * `factory-budget-settle`, `factory-budget-settle.yml` and `.github/workflows/factory-budget-settle.yml`
- * all become "Settle spend". Anything unknown is kept as a readable version of its own name.
+ * Anything unknown is kept as a readable version of its own name.
  *
  * raw: the workflow's name or path as GitHub reports it.
  */
