@@ -37889,6 +37889,7 @@ __export(schedule_hardening_exports, {
   SCHEDULE_EVERY_MS: () => SCHEDULE_EVERY_MS,
   SCHEDULE_STATE: () => SCHEDULE_STATE,
   capturedSince: () => capturedSince,
+  recentFactoryPushes: () => recentFactoryPushes,
   recentPrComments: () => recentPrComments,
   scheduleHardening: () => scheduleHardening,
   scheduledBody: () => scheduledBody
@@ -37932,6 +37933,27 @@ async function recentPrComments(gh, since2) {
     return [{ at, by: user.login, kind: "pull request comment", text: redact(body), url: url2 }];
   });
 }
+async function recentFactoryPushes(gh, since2) {
+  const events = await gh.get(`repos/${gh.repo}/events?per_page=100`, { paginate: true });
+  const pushes = events.filter(
+    ({ type, created_at, actor, payload }) => type === "PushEvent" && Date.parse(created_at) > Date.parse(since2) && !actor.login.endsWith("[bot]") && /^refs\/heads\/factory[/-]/.test(payload.ref ?? "") && /^[0-9a-f]{40}$/.test(payload.head ?? "") && !/^0+$/.test(payload.head ?? "")
+  );
+  const captures = [];
+  for (const { created_at: at, actor, payload } of pushes) {
+    const head = payload.head;
+    const before = payload.before ?? "";
+    const compare = /^[0-9a-f]{40}$/.test(before) && !/^0+$/.test(before);
+    const branch = payload.ref.slice("refs/heads/".length);
+    const base = `repos/${gh.repo}`;
+    const push = await (compare ? gh.get(`${base}/compare/${before}...${head}`) : gh.get(`${base}/commits/${head}`).then((commit) => ({ commits: [commit], files: commit.files }))).catch(() => null);
+    const messages = push?.commits?.map(({ commit }) => commit.message.split("\n", 1)[0] ?? "").filter(Boolean) ?? [];
+    const files2 = push?.files?.slice(0, 12).map(({ filename }) => filename) ?? [];
+    const text2 = redact([`Pushed to ${branch}.`, ...messages, ...files2.length === 0 ? [] : [`Files changed: ${files2.join(", ")}`]].join(" ")).slice(0, 1e3);
+    const url2 = `https://github.com/${gh.repo}/${compare ? `compare/${before}...${head}` : `commit/${head}`}`;
+    captures.push({ at, by: actor.login, kind: "human push", text: text2, url: url2 });
+  }
+  return captures;
+}
 async function scheduleHardening(o) {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
@@ -37943,9 +37965,12 @@ async function scheduleHardening(o) {
   const hookSaid = await readHookSaid(store);
   const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
   const since2 = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
-  const comments = o.includeRepositoryComments === true ? await recentPrComments(o.gh, since2) : [];
+  const [comments, pushes] = o.includeRepositoryComments === true ? await Promise.all([
+    recentPrComments(o.gh, since2),
+    recentFactoryPushes(o.gh, since2).catch(() => [])
+  ]) : [[], []];
   const seen = /* @__PURE__ */ new Set();
-  const fresh = [...captured, ...comments].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
+  const fresh = [...captured, ...comments, ...pushes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
     if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
     const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
     if (seen.has(key)) return false;
@@ -89264,6 +89289,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
       Sign in with a real browser and print the cookies in the sign-in format.
+  bsf sandbox apply-env-repair
   bsf sandbox report --trial PATH
       A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]

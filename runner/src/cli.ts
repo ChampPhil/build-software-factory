@@ -464,6 +464,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
       Sign in with a real browser and print the cookies in the sign-in format.
+  bsf sandbox apply-env-repair
   bsf sandbox report --trial PATH
       A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]

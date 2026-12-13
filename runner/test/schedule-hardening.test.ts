@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { capturedSince, recentPrComments, scheduledBody } from "../src/commands/schedule-hardening.js";
+import { capturedSince, recentFactoryPushes, recentPrComments, scheduledBody } from "../src/commands/schedule-hardening.js";
 import type { GitHub } from "../src/lib/github.js";
 import type { HookSaidRecord } from "../src/lib/store.js";
 
@@ -50,4 +50,31 @@ it("reads human comments from pull requests outside factory runs", async () => {
   const expected = { body: "Check the empty state as well.", html_url: "https://github.com/o/r/pull/102#issuecomment-5", updated_at: since, user: { login: "p", type: "User" } };
   const gh = { repo: "o/r", get: async (path: string) => path.includes("/issues/comments") ? [expected, { ...expected, html_url: "https://github.com/o/r/issues/103#issuecomment-6" }] : [{ ...expected, user: { login: "factory[bot]", type: "Bot" } }] } as unknown as GitHub;
   expect(await recentPrComments(gh, since)).toEqual([{ at: since, by: "p", kind: "pull request comment", text: expected.body, url: expected.html_url }]);
+});
+
+it("reads human pushes to factory branches before any pull request exists", async () => {
+  const since = "2026-12-03T10:00:00Z";
+  const at = "2026-12-03T11:00:00Z";
+  const before = "a".repeat(40);
+  const head = "b".repeat(40);
+  const event = { type: "PushEvent", created_at: at, actor: { login: "p" }, payload: { ref: "refs/heads/factory/fix-logs", before, head } };
+  const comparisons: string[] = [];
+  const gh = {
+    repo: "o/r",
+    get: async (path: string) => {
+      if (path.includes("/events?")) return [
+        event, { ...event, created_at: since },
+        { ...event, actor: { login: "factory[bot]" } },
+        { ...event, payload: { ...event.payload, ref: "refs/heads/main" } },
+      ];
+      comparisons.push(path);
+      return { commits: [{ commit: { message: "Keep failures in the logs\nDetails" } }], files: [{ filename: "src/log.ts" }] };
+    },
+  } as unknown as GitHub;
+  expect(await recentFactoryPushes(gh, since)).toEqual([{
+    at, by: "p", kind: "human push",
+    text: "Pushed to factory/fix-logs. Keep failures in the logs Files changed: src/log.ts",
+    url: `https://github.com/o/r/compare/${before}...${head}`,
+  }]);
+  expect(comparisons).toEqual([`repos/o/r/compare/${before}...${head}`]);
 });

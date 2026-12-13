@@ -39,6 +39,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.trial.outputs.base }}
+          persist-credentials: false
+      - name: Check the credentials needed to publish the tested edit
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: .factory/bin/bsf credentials check --need app
       - name: Mint a repository token to publish the tested edit
         id: token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
@@ -50,10 +59,6 @@ jobs:
           permission-checks: read
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.trial.outputs.base }}
-          token: ${{ steps.token.outputs.token }}
       - name: Publish the same recipe that passed its trial
         id: pr
         env:
@@ -65,6 +70,7 @@ jobs:
           .factory/bin/bsf sandbox apply-env-repair
           file=.factory/sandbox/manifest.json
           if git diff --quiet -- "$file"; then exit 0; fi
+          gh auth setup-git
           if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$(git rev-parse HEAD)" ]; then
             echo "The default branch changed during the trial. A fresh trial is needed."
             exit 1

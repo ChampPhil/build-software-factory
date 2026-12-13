@@ -90,6 +90,47 @@ export async function recentPrComments(gh: GitHub, since: string): Promise<reado
   });
 }
 
+interface RepositoryEvent {
+  readonly type: string;
+  readonly created_at: string;
+  readonly actor: { readonly login: string };
+  readonly payload: { readonly ref?: string; readonly before?: string; readonly head?: string };
+}
+
+interface ComparedPush {
+  readonly commits?: readonly { readonly commit: { readonly message: string } }[];
+  readonly files?: readonly { readonly filename: string }[];
+}
+
+/** Read pushes on factory branches, including branches that have no open pull request. */
+export async function recentFactoryPushes(gh: GitHub, since: string): Promise<readonly Captured[]> {
+  const events = await gh.get<RepositoryEvent[]>(`repos/${gh.repo}/events?per_page=100`, { paginate: true });
+  const pushes = events.filter(({ type, created_at, actor, payload }) =>
+    type === "PushEvent" && Date.parse(created_at) > Date.parse(since) &&
+    !actor.login.endsWith("[bot]") && /^refs\/heads\/factory[/-]/.test(payload.ref ?? "") &&
+    /^[0-9a-f]{40}$/.test(payload.head ?? "") && !/^0+$/.test(payload.head ?? ""),
+  );
+  const captures: Captured[] = [];
+  for (const { created_at: at, actor, payload } of pushes) {
+    const head = payload.head!;
+    const before = payload.before ?? "";
+    const compare = /^[0-9a-f]{40}$/.test(before) && !/^0+$/.test(before);
+    const branch = payload.ref!.slice("refs/heads/".length);
+    const base = `repos/${gh.repo}`;
+    const push = await (compare
+      ? gh.get<ComparedPush>(`${base}/compare/${before}...${head}`)
+      : gh.get<{ commit: { message: string }; files?: ComparedPush["files"] }>(`${base}/commits/${head}`)
+          .then((commit) => ({ commits: [commit], files: commit.files })))
+      .catch(() => null);
+    const messages = push?.commits?.map(({ commit }) => commit.message.split("\n", 1)[0] ?? "").filter(Boolean) ?? [];
+    const files = push?.files?.slice(0, 12).map(({ filename }) => filename) ?? [];
+    const text = redact([`Pushed to ${branch}.`, ...messages, ...(files.length === 0 ? [] : [`Files changed: ${files.join(", ")}`])].join(" ")).slice(0, 1_000);
+    const url = `https://github.com/${gh.repo}/${compare ? `compare/${before}...${head}` : `commit/${head}`}`;
+    captures.push({ at, by: actor.login, kind: "human push", text, url });
+  }
+  return captures;
+}
+
 export interface ScheduleResult {
   readonly filed: string | null;
   readonly why: string;
@@ -115,9 +156,14 @@ export async function scheduleHardening(o: {
   const hookSaid = await readHookSaid(store);
   const captured = capturedSince(o.runs, hookSaid, state?.through ?? null);
   const since = state?.through ?? new Date(Date.parse(o.now) - SCHEDULE_EVERY_MS).toISOString();
-  const comments = o.includeRepositoryComments === true ? await recentPrComments(o.gh, since) : [];
+  const [comments, pushes] = o.includeRepositoryComments === true
+    ? await Promise.all([
+        recentPrComments(o.gh, since),
+        recentFactoryPushes(o.gh, since).catch(() => []),
+      ])
+    : [[], []];
   const seen = new Set<string>();
-  const fresh = [...captured, ...comments].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
+  const fresh = [...captured, ...comments, ...pushes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).filter((entry) => {
     if (state !== null && Date.parse(entry.at) <= Date.parse(state.through)) return false;
     const key = entry.url ?? `${entry.at}|${entry.by}|${entry.text}`;
     if (seen.has(key)) return false;

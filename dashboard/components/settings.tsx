@@ -20,7 +20,7 @@ const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   merging: "Merging…",
 };
 
-const ORDER = ["monthly_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_secrets_guard", "gardening_hour"];
+const ORDER = ["monthly_budget", "per_item_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_secrets_guard", "gardening_hour"];
 
 /**
  * The settings a person may change, each with its own control. Saving opens a
