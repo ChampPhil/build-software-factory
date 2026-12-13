@@ -84542,6 +84542,7 @@ __export(sandbox_settings_exports, {
   controlHandler: () => controlHandler,
   controlUrl: () => controlUrl,
   editHandler: () => editHandler,
+  nameProblem: () => nameProblem,
   readEdits: () => readEdits,
   recordEdit: () => recordEdit,
   restartApp: () => restartApp,
@@ -84606,6 +84607,7 @@ function checkEdit(m, req, secretBlob) {
   const secretAs = Array.isArray(r["secret_as"]) ? r["secret_as"] : [];
   const unset = Array.isArray(r["unset"]) ? r["unset"] : [];
   const count2 = set.length + secretAs.length + unset.length;
+  if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
   if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
   if (count2 > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count2} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
@@ -84764,7 +84766,9 @@ function editHandler(ctx) {
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why2 = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: checked.names });
+        const shared = body;
+        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [] } : void 0;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: checked.names, ...recipe === void 0 ? {} : { recipe } });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {
@@ -85090,6 +85094,48 @@ var init_browser_session = __esm({
       const page = await context2.newPage();
       return { page, cookies: () => context2.cookies(), close: () => browser.close() };
     };
+  }
+});
+
+// src/commands/sandbox-repair.ts
+var sandbox_repair_exports = {};
+__export(sandbox_repair_exports, {
+  applyEnvRepair: () => applyEnvRepair
+});
+function applyEnvRepair(manifest, edits) {
+  if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
+  const env = new Map(manifest.env.map((v) => [v.name, v]));
+  for (const edit of edits) {
+    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as"].includes(key))) {
+      throw new Error("A sandbox edit can only carry a reason, names to remove, and secret references.");
+    }
+    const { why: why2, unset, secret_as: aliases } = edit;
+    if (typeof why2 !== "string" || why2.trim() === "" || why2.length > 300 || !Array.isArray(unset) || !Array.isArray(aliases) || unset.length + aliases.length > 20) {
+      throw new Error("Each sandbox edit must give a reason and at most 20 setting names or references.");
+    }
+    for (const name of unset) {
+      if (typeof name !== "string" || nameProblem(name) !== null) throw new Error("The edit cannot remove a reserved or invalid name.");
+      env.delete(name);
+    }
+    for (const alias of aliases) {
+      const parsed = typeof alias === "string" ? /^([A-Za-z_]\w*)=([A-Za-z_]\w*)$/.exec(alias) : null;
+      const name = parsed?.[1];
+      const secret = parsed?.[2];
+      if (name === void 0 || secret === void 0 || nameProblem(name) !== null || nameProblem(secret) !== null) {
+        throw new Error("The edit must refer to a stored test credential using valid names.");
+      }
+      env.set(name, { name, secret, kind: "test_mode", why: why2.replace(/\s+/g, " ").trim() });
+    }
+  }
+  const candidate = { ...manifest, env: [...env.values()] };
+  assertValid("sandbox", candidate);
+  return candidate;
+}
+var init_sandbox_repair = __esm({
+  "src/commands/sandbox-repair.ts"() {
+    "use strict";
+    init_schema();
+    init_sandbox_settings();
   }
 });
 
@@ -88751,6 +88797,7 @@ var COMMAND_NEEDS = {
   // Applying only reads a release folder and writes this checkout, so it is given no token at all.
   "upgrade merge": LOCAL("it reads a release folder and writes this checkout's settings; it never calls GitHub"),
   "upgrade apply": LOCAL("it reads a release folder and writes this checkout; it never calls GitHub, so it is given no token"),
+  "sandbox apply-env-repair": LOCAL("it updates the sandbox manifest from a validated edit"),
   "sandbox report": { needs: [{ ...GITHUB_TOKEN_NEED, unlessFlag: "trial" }] },
   "sandbox trial": LOCAL("it runs the candidate sandbox on the machine it is on"),
   "sandbox secrets": ON_GITHUB,
@@ -92562,6 +92609,17 @@ async function sandboxCommandCli(second, args, third, fourth) {
 `);
     return 0;
   }
+  if (second === "apply-env-repair") {
+    const { applyEnvRepair: applyEnvRepair2 } = await Promise.resolve().then(() => (init_sandbox_repair(), sandbox_repair_exports));
+    const input = process.env["BSF_SANDBOX_REPAIR"];
+    if (input === void 0) die("No shared sandbox edit was supplied.");
+    const path5 = join84(process.cwd(), ".factory/sandbox/manifest.json");
+    const manifest = loadManifestAt(path5);
+    if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
+    const repaired = applyEnvRepair2(manifest.manifest, JSON.parse(input));
+    if (JSON.stringify(repaired) !== JSON.stringify(manifest.manifest)) writeFileSync45(path5, JSON.stringify(repaired, null, 2) + "\n");
+    return 0;
+  }
   if (second === "report" && typeof args["trial"] === "string") {
     const { trialPhasesCommand: trialPhasesCommand2 } = await Promise.resolve().then(() => (init_sandbox_cli(), sandbox_cli_exports));
     return trialPhasesCommand2(args["trial"], (line, err) => (err ? process.stderr : process.stdout).write(`${line}
@@ -92589,7 +92647,13 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { tmpdir: reportTmpdir } = await import("node:os");
     const editLogDir = join84(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
     const role = (process.env["GITHUB_WORKFLOW"] ?? "").toLowerCase().replace(/\s*\(host access\)\s*$/, "").trim() || "agent";
-    const reports = reportsFromStep2({ proseReport, edits: readEdits2(editLogDir), role });
+    const edits = readEdits2(editLogDir);
+    const recipe = edits.flatMap((e) => e.label === "sandbox_is_wrong" && e.recipe !== void 0 ? [e.recipe] : []);
+    if (recipe.length > 0) {
+      await new GitHub({ repo: requireRepo() }).dispatchWorkflow("factory-sandbox.yml", void 0, { edits: JSON.stringify(recipe) });
+      process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
+    }
+    const reports = reportsFromStep2({ proseReport, edits: edits.filter((e) => e.recipe === void 0), role });
     if (reports.length === 0) {
       process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;

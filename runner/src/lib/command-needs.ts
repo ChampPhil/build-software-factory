@@ -182,6 +182,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   // Applying only reads a release folder and writes this checkout, so it is given no token at all.
   "upgrade merge": LOCAL("it reads a release folder and writes this checkout's settings; it never calls GitHub"),
   "upgrade apply": LOCAL("it reads a release folder and writes this checkout; it never calls GitHub, so it is given no token"),
+  "sandbox apply-env-repair": LOCAL("it updates the sandbox manifest from a validated edit"),
   "sandbox report": { needs: [{ ...GITHUB_TOKEN_NEED, unlessFlag: "trial" }] },
   "sandbox trial": LOCAL("it runs the candidate sandbox on the machine it is on"),
   "sandbox secrets": ON_GITHUB,

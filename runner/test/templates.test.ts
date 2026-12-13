@@ -446,7 +446,7 @@ describe("trigger workflows", () => {
     const expected = [
       "factory-audit.yml", "factory-budget-settle.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
-      "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
+      "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml", "factory-sandbox.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
       "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];

@@ -58,7 +58,7 @@ function secretNamesOf(m: SandboxManifest, secretBlob?: string): Set<string> {
  * and the runner's own namespaces and what loads code before anything else
  * runs: setting either would change the runner, not the sandbox.
  */
-function nameProblem(key: string): string | null {
+export function nameProblem(key: string): string | null {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "a name may only use letters, digits and underscores, and cannot start with a digit";
   if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
   return null;
@@ -145,6 +145,7 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   const secretAs = Array.isArray(r["secret_as"]) ? (r["secret_as"] as unknown[]) : [];
   const unset = Array.isArray(r["unset"]) ? (r["unset"] as unknown[]) : [];
   const count = set.length + secretAs.length + unset.length;
+  if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
   if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name");
   if (count > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
@@ -301,7 +302,14 @@ export function controlHandler(ctx: {
 export const EDITS_FILE = "edits.json";
 
 /** One free in-run sandbox edit, as recorded for the run record. Never carries a value. */
+export interface SharedEnvEdit {
+  readonly why: string;
+  readonly unset: readonly string[];
+  readonly secret_as: readonly string[];
+}
+
 export interface RecordedEdit {
+  readonly recipe?: SharedEnvEdit;
   readonly at: string;
   readonly label: EditLabel;
   readonly why: string;
@@ -370,7 +378,9 @@ export function editHandler(ctx: {
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
-        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: checked.names });
+        const shared = body as { secret_as?: readonly string[] };
+        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [] } : undefined;
+        recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: checked.names, ...(recipe === undefined ? {} : { recipe }) });
       }
       return { status: report.ok ? 200 : 502, body: report };
     } finally {

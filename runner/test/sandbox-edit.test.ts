@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { applyEnvRepair } from "../src/commands/sandbox-repair.js";
 import type { SandboxManifest } from "../src/commands/sandbox.js";
 import { checkEdit, editHandler, readEdits, recordEdit, type RecordedEdit } from "../src/commands/sandbox-settings.js";
 
@@ -159,5 +160,18 @@ describe("editHandler", () => {
     expect(second.status).toBe(409);
     release({ ok: true, message: "ok", names: ["CAP"] });
     expect((await first).status).toBe(200);
+  });
+});
+
+describe("a shared environment edit", () => {
+  const recipe = { egress: [], stubs: [], capabilities: { exercised: [], not_exercised: [] }, episode: [{ attempt: 1, tried: "Load the recipe", observed: "The recipe is valid" }], frozen_at: "2026-12-12T00:00:00Z", schema: "sandbox/1", tier: "static", commands: { install: null, build: null, run: null, test: null }, services: [], env: [{ name: "OBSOLETE", kind: "self", value: "1", why: "Old flag" }] } as unknown as SandboxManifest;
+  it("removes the old flag and preserves only a reference to the stored credential", () => {
+    const result = applyEnvRepair(recipe, [{ why: "Run the app in test mode", unset: ["OBSOLETE"], secret_as: ["APP_KEY=STORED_TEST_KEY"] }]);
+    expect(result.env).toEqual([{ name: "APP_KEY", kind: "test_mode", secret: "STORED_TEST_KEY", why: "Run the app in test mode" }]);
+    expect(result.commands).toBe(recipe.commands);
+  });
+  it("rejects literal values and settings reserved for the runner", () => {
+    expect(() => applyEnvRepair(recipe, [{ why: "bad", unset: [], secret_as: [], set: ["X=value"] }])).toThrow();
+    expect(() => applyEnvRepair(recipe, [{ why: "bad", unset: ["NODE_OPTIONS"], secret_as: [] }])).toThrow();
   });
 });

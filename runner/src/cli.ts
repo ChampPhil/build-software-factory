@@ -4421,6 +4421,17 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     process.stdout.write(`dry run passed: ${served.url ?? "no app to serve"}\n`);
     return 0;
   }
+  if (second === "apply-env-repair") {
+    const { applyEnvRepair } = await import("./commands/sandbox-repair.js");
+    const input = process.env["BSF_SANDBOX_REPAIR"];
+    if (input === undefined) die("No shared sandbox edit was supplied.");
+    const path = join(process.cwd(), ".factory/sandbox/manifest.json");
+    const manifest = loadManifestAt(path);
+    if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
+    const repaired = applyEnvRepair(manifest.manifest, JSON.parse(input));
+    if (JSON.stringify(repaired) !== JSON.stringify(manifest.manifest)) writeFileSync(path, JSON.stringify(repaired, null, 2) + "\n");
+    return 0;
+  }
   if (second === "report" && typeof args["trial"] === "string") {
     // `bsf sandbox report --trial PATH`: a trial's summary and where its time went.
     const { trialPhasesCommand } = await import("./commands/sandbox-cli.js");
@@ -4460,7 +4471,13 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     // GITHUB_WORKFLOW is the running role's own declared name ("Builder", "Verifier (host access)", ...);
     // GitHub Actions sets it, so no compiled workflow needs a flag added just to say which role this is.
     const role = (process.env["GITHUB_WORKFLOW"] ?? "").toLowerCase().replace(/\s*\(host access\)\s*$/, "").trim() || "agent";
-    const reports = reportsFromStep({ proseReport, edits: readEdits(editLogDir), role });
+    const edits = readEdits(editLogDir);
+    const recipe = edits.flatMap((e) => e.label === "sandbox_is_wrong" && e.recipe !== undefined ? [e.recipe] : []);
+    if (recipe.length > 0) {
+      await new GitHub({ repo: requireRepo() }).dispatchWorkflow("factory-sandbox.yml", undefined, { edits: JSON.stringify(recipe) });
+      process.stdout.write("The shared sandbox workflow will check the edit in a fresh boot.\n");
+    }
+    const reports = reportsFromStep({ proseReport, edits: edits.filter((e) => e.recipe === undefined), role });
     if (reports.length === 0) {
       process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;

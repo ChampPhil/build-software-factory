@@ -1,0 +1,105 @@
+name: factory-sandbox
+on:
+  workflow_dispatch:
+    inputs:
+      edits:
+        description: Successful sandbox edits carrying names and reasons
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: factory-sandbox
+  queue: max
+  cancel-in-progress: false
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Pin the default branch
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Apply the shared edit
+        env:
+          BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
+        run: .factory/bin/bsf sandbox apply-env-repair
+      - name: Boot a fresh sandbox and run its checks
+        env:
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: .factory/bin/bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/sandbox-trial.json" --require-met
+  publish:
+    needs: trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Mint a repository token to publish the tested edit
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.trial.outputs.base }}
+          token: ${{ steps.token.outputs.token }}
+      - name: Publish the same recipe that passed its trial
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BSF_SANDBOX_REPAIR: ${{ inputs.edits }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          .factory/bin/bsf sandbox apply-env-repair
+          file=.factory/sandbox/manifest.json
+          if git diff --quiet -- "$file"; then exit 0; fi
+          if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$(git rev-parse HEAD)" ]; then
+            echo "The default branch changed during the trial. A fresh trial is needed."
+            exit 1
+          fi
+          branch="factory/sandbox-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git add -- "$file"
+          git -c user.name=factory -c user.email=factory@users.noreply.github.com commit -m 'Repair the shared sandbox settings'
+          git push origin "$branch"
+          jq -r '"A fresh sandbox boot passed with these changes.\n", (.[] | "- " + (.why | gsub("[\r\n]+"; " ")))' \
+            <<< "$BSF_SANDBOX_REPAIR" > "$RUNNER_TEMP/sandbox-pr.md"
+          pr=$(gh pr create --base "$BASE" --head "$branch" --title 'Repair the shared sandbox settings' \
+            --body-file "$RUNNER_TEMP/sandbox-pr.md" --label 'factory:sandbox')
+          echo "number=${pr##*/}" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Merge the tested recipe after factory checks pass
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100")
+            if jq -e '[.check_runs[] | select(.conclusion == "success") | .name] | contains(["factory/gates", "factory/policy"])' <<< "$checks" >/dev/null; then
+              gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+              exit 0
+            fi
+            if jq -e 'any(.check_runs[]; (.name == "factory/gates" or .name == "factory/policy") and (.conclusion == "failure" or .conclusion == "cancelled"))' <<< "$checks" >/dev/null; then
+              echo "A required factory check did not pass. The sandbox was not changed."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "The factory checks did not report in 30 minutes. The sandbox was not changed."
+          exit 1
+
