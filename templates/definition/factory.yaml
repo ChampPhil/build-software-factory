@@ -22,8 +22,6 @@ models:
   # Talks each request through with the person who asked, searches the code
   # for every place the request touches, and writes the promises it is built to.
   brainstorm: claude-opus-5-5
-  triage: claude-haiku-5-5
-  spec: claude-opus-5-5
   builder: claude-sonnet-5-5
   # Checks every promise on the running app. A judge as strong as the builder.
   verifier: claude-sonnet-5-5

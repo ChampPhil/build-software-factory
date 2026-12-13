@@ -138,7 +138,7 @@ describe("the default branch is read, never guessed", () => {
 });
 
 describe("strict mode and the firewall program", () => {
-  const roles = ["builder", "builder-host", "verifier", "verifier-host"].map((r) => `factory-role-${r}`).concat("factory-setup-walkthrough");
+  const roles = ["builder", "builder-host", "verifier", "verifier-host"].map((r) => `factory-role-${r}`);
 
   it("every role workflow is strict", () => {
     for (const r of roles) {

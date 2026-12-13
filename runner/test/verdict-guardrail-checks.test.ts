@@ -56,6 +56,7 @@ function store(o: { list?: string | null; head?: string | null; broken?: boolean
       if (o.broken === true || o.noPull === true) throw new Error("rate limited");
       return { number: 7, head: { sha: "headsha" }, base: { ref: "main", sha: "basesha" } };
     },
+    pullFiles: async () => [{ filename: "src/api.ts", status: "modified" }, { filename: "src/old.ts", status: "removed" }, { filename: "README.md", status: "modified" }],
     get: async () => ({ merge_base_commit: { sha: "branchpoint" } }),
   };
   return { gh, data: { read: async () => null } } as unknown as FactoryStore;
@@ -123,10 +124,32 @@ describe("promisesOf with guardrail checks", () => {
     expect(checks(p)[0]).toContain("Export works");
   });
 
-  it("holds the change to its other promises when the pull request's own list cannot be read", async () => {
-    const p = await promisesOf(store({ noPull: true }), item);
-    expect(checks(p)).toHaveLength(2);
-    expect(fresh(p)).toEqual([]);
+  it("cannot judge the change when its guardrail obligations cannot be read", async () => {
+    await expect(promisesOf(store({ noPull: true }), item)).rejects.toThrow("rate limited");
+  });
+
+  it("checks each changed file against the written rules from base and head", async () => {
+    const rule = [
+      "  - id: public-client",
+      "    kind: prose",
+      "    title: Use the public client",
+      "    rule: Use the public client for requests.",
+      '    scope: ["src/**"]',
+      "    why: Keep request handling consistent.",
+      "    bad: Make a direct request.",
+      "    good: Use the public client.",
+      "    origin: hardening",
+      "    status: active",
+      "",
+    ].join("\n");
+    const p = await promisesOf(store({ list: LIST + rule, head: LIST + rule.replace("public-client", "updated-client") }), {
+      id: "wi_2", pr: 7, pipeline: "hardening",
+    });
+    expect(p).toContain(TESTS_STILL_RUN);
+    expect(p.filter((promise) => promise.startsWith("Written rule: "))).toEqual([
+      "Written rule: src/api.ts must follow public-client. Use the public client for requests.",
+      "Written rule: src/api.ts must follow updated-client. Use the public client for requests.",
+    ]);
   });
 });
 

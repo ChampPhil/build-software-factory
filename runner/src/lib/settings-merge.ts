@@ -112,9 +112,11 @@ export function mergeSettings(installed: string, defaults: string, past: PastDef
   let rewrite = false;
   // These settings have no meaning in the rewritten factory. Removing them
   // during the update keeps the definition valid and the monthly cap intact.
-  for (const path of ["budget.shares", "models.acceptance", "models.guardrail_finder"]) {
+  const retired = new Map<string, unknown>();
+  for (const path of ["budget.shares", "models.acceptance", "models.guardrail_finder", "models.triage", "models.spec"]) {
     const keys = path.split(".");
     if (!doc.hasIn(keys) || want.has(path) || [...want.keys()].some((key) => key.startsWith(`${path}.`))) continue;
+    retired.set(path, doc.getIn(keys));
     doc.deleteIn(keys);
     rewrite = true;
   }
@@ -163,6 +165,12 @@ export function mergeSettings(installed: string, defaults: string, past: PastDef
         const chosen = kept.find((k) => k.path === `models.${stand}`);
         if (chosen !== undefined) {
           value = chosen.value;
+          break;
+        }
+        const oldPath = "models." + stand;
+        const old = retired.get(oldPath);
+        if (typeof old === "string" && !(past[oldPath] ?? []).some((defaultValue) => same(defaultValue, old))) {
+          value = old;
           break;
         }
         stand = STAND_INS[stand];

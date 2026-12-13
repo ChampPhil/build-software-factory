@@ -110,6 +110,7 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
     ...(open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
     notExercised: manifest.notExercised,
     runtimeChecks: expectedRuntimeChecks(loadGuardrails(process.cwd())),
+    expectedJourneys: finishLineJourneys(readJourneysFile(process.cwd()) ?? ""),
     screenshotRequired: manifest.screenshotRequired,
     hasAddress: manifest.hasAddress,
   };

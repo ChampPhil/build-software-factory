@@ -62,6 +62,7 @@ export interface StaticGateInput {
    * a configured check that could not run, same as a tool that is missing.
    */
   readonly prose?: ProseAI;
+  readonly proseInVerifier?: boolean;
 }
 
 export interface StaticGateResult {
@@ -348,7 +349,7 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   // touches. Only a change the rules cover owes a reading; with nothing
   // covered there is nothing to read, and this stays null.
   let proseRules: ProseGateResult | null = null;
-  if (input.guardrailsAfter !== undefined) {
+  if (input.guardrailsAfter !== undefined && input.proseInVerifier !== true) {
     const owed = selectProse(input.guardrailsAfter, input.changedFiles);
     if (owed.length > 0) {
       proseRules = input.prose === undefined

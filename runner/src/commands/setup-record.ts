@@ -64,7 +64,7 @@ export const STEP_WORKFLOW: Readonly<Record<SetupStep, string>> = {
   start: "factory-setup.yml",
   journeys: "factory-setup-journeys.yml",
   recipe: "factory-setup-recipe.yml",
-  boot: "factory-setup-boot.yml",
+  boot: "factory-setup-check.yml",
   pr: "factory-setup-pr.yml",
 };
 

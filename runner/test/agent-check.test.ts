@@ -72,7 +72,7 @@ describe("the registry of agent outputs", () => {
       scorer: ["factory-role-scorer.md"],
       picture: ["factory-role-picture.md"],
       setup: ["factory-setup-agent.md"],
-      walkthrough: ["factory-setup-walkthrough.md"],
+      walkthrough: [],
     };
     const lost: string[] = [];
     for (const spec of REGISTRY) {

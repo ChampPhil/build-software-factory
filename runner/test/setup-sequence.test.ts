@@ -237,7 +237,7 @@ describe("the whole setup sequence, with bad writer answers, no model and no Git
       "recipe-journeys.json": `${JSON.stringify(recipeJourneys(), null, 2)}\n`,
     });
     expect(await finishStep(world, "recipe", recipeDir, "", "success")).toBe(0);
-    expect(dispatches.at(-1)).toBe("factory-setup-boot.yml");
+    expect(dispatches.at(-1)).toBe("factory-setup-check.yml");
 
     expect(await bootStep(world)).toBe(1);
     expect(readRecord(store.get(SETUP_RECORD_PATH), "now").last_failure?.code).toBe("boot-missed");

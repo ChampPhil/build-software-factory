@@ -574,40 +574,24 @@ export async function startSandbox(opts: {
   // The roles are told to follow how-to-use.md. A repository without one gets a default made from this recipe.
   if (ensureHowToUse(opts.workspace, m, excludeFromGit)) log(`wrote a default ${HOW_TO_USE_PATH}: the repository has none`);
 
+  const secrets = secretValuesOf(m, env, opts.secretBlob);
+  const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secrets);
   if (m.commands.install !== null) {
-    // Only the manifest's variables, plus what a shell needs to find tools.
-    // Nothing else from the runner's environment, so a missed variable is
-    // absent rather than inherited. The last trial's install is restored
-    // from the command cache when its inputs are unchanged.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? [], secretValuesOf(m, env, opts.secretBlob));
+    // The last trial's install is restored when its inputs are unchanged.
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
-    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
+    if (!r.ok) throw new Error("install failed (exit " + (r.exit ?? "signal") + ")");
   }
 
-  // Every boot loads the seed into this run's private data. The recipe's
-  // seed command is what makes the next boot fresh. Scratch notes, if a
-  // later step adds them, are not applied here.
-  if (m.commands.warm_up) {
-    log(`warming up: ${m.commands.warm_up}`);
-    livePhase("Sandbox: warming up");
-    const warmed = spawnSync("bash", ["-c", m.commands.warm_up], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit",
-    });
-    if (warmed.status !== 0) throw new Error(`warm_up failed (exit ${warmed.status ?? "signal"}): ${m.commands.warm_up}`);
-  }
-  if (m.commands.seed) {
-    log(`seeding: ${m.commands.seed}`);
-    livePhase("Sandbox: loading the seed data");
-    const seeded = spawnSync("bash", ["-c", m.commands.seed], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit",
-    });
-    if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
+  // Seed and warm-up write to this run's data and must execute on every boot.
+  // Use the same output filter as install even when the command fails.
+  for (const [step, command] of [["warm_up", m.commands.warm_up], ["seed", m.commands.seed]] as const) {
+    if (!command) continue;
+    livePhase(step === "seed" ? "Sandbox: loading the seed data" : "Sandbox: warming up");
+    const result = await runner.run("seed", command, { cacheable: false, retry: false });
+    if (result.tail !== "") log(result.tail);
+    if (!result.ok) throw new Error(step + " failed (exit " + (result.exit ?? "signal") + ")");
   }
 
   return {

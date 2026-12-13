@@ -1,8 +1,9 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
-import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
-import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, type GuardrailList } from "../lib/guardrails.js";
+import { factoryBroke } from "../lib/factory-fault.js";
+import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, parseGuardrails, type GuardrailList } from "../lib/guardrails.js";
 import type { GitHub } from "../lib/github.js";
+import { selectProse } from "./gates-prose.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
 
@@ -62,7 +63,8 @@ export async function promisesOf(
   item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
 ): Promise<readonly string[]> {
   const own = await ownPromises(store, item);
-  return own.length === 0 ? own : [...own, TESTS_STILL_RUN, ...(await guardrailChecksOf(store, item))];
+  if (own.length === 0 && (item.pr == null || item.pipeline === "product_work" || item.pipeline === undefined)) return own;
+  return [...own, TESTS_STILL_RUN, ...(await guardrailChecksOf(store, item))];
 }
 
 /**
@@ -73,45 +75,47 @@ export async function promisesOf(
  * ones the change can affect is the verifier's call, not a guess from file
  * names. On top of those, each check the pull request adds or changes (its list
  * against its copy at the branch point) is owed as a new check. When there is
- * no pull request yet, there are none. A read that fails says so and adds
- * none: the other promises are still held to.
+ * no pull request yet, there are none. An unreadable list stops verification.
  */
 async function guardrailChecksOf(store: FactoryStore, item: { readonly pr?: number | null }): Promise<readonly string[]> {
   if (typeof item.pr !== "number") return [];
   const pr = item.pr;
-  let owed: readonly string[];
-  let fresh: readonly { readonly id: string; readonly promise: string }[] = [];
-  try {
-    const gh = store.gh;
-    const branch = await gh.defaultBranch();
-    const list = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, branch));
-    try {
-      fresh = await newChecksOn(store, pr, branch);
-    } catch (err) {
-      ifBroken("the guardrail checks this pull request adds or changes", undefined, "Its existing checks are still asked for.")(err);
-    }
-    owed = everyRuntimeCheck(list, new Set(fresh.map((f) => f.id)));
-  } catch (err) {
-    return ifBroken("the repository's guardrail checks", [], "The change is held to its other promises only.")(err);
+  const gh = store.gh;
+  const branch = await gh.defaultBranch();
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, branch) ?? "");
+  const pull = await gh.pull(pr);
+  const after = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, pull.head.sha) ?? "");
+  const fresh = await newChecksOn(store, pull, branch, after);
+  const owed = everyRuntimeCheck(before, new Set(fresh.map((f) => f.id)));
+
+  let written: readonly string[] = [];
+  if ([...activeOf(before), ...activeOf(after)].some((rule) => rule.kind === "prose")) {
+    const files = (await gh.pullFiles(pr)).filter((f) => f.status !== "removed").map((f) => f.filename);
+    written = [...new Set([before, after].flatMap((list) =>
+      selectProse(list, files).flatMap(({ path, rules }) => rules.map((rule) => writtenRulePromise(path, rule))),
+    ))];
   }
-  return [...owed, ...fresh.map((f) => f.promise)];
+  return [...owed, ...fresh.map((f) => f.promise), ...written];
+}
+
+/** A written rule and the file the verifier must read against it. */
+function writtenRulePromise(path: string, rule: { readonly id: string; readonly rule: string }): string {
+  return "Written rule: " + path + " must follow " + rule.id + ". " + rule.rule.replace(/\s+/g, " ").trim();
 }
 
 /**
  * The checks a pull request adds or changes: its guardrail list against the list where its branch left the default branch.
  * A branch point that cannot be found is replaced by where the pull request was opened from.
  */
-async function newChecksOn(store: FactoryStore, pr: number, branch: string): Promise<readonly { readonly id: string; readonly promise: string }[]> {
+async function newChecksOn(store: FactoryStore, pull: Awaited<ReturnType<GitHub["pull"]>>, branch: string, after: GuardrailList): Promise<readonly { readonly id: string; readonly promise: string }[]> {
   const gh = store.gh;
-  const pull = await gh.pull(pr);
   const head = pull.head.sha;
   const cmp = await gh
     .get<{ merge_base_commit?: { sha?: string } }>(`repos/${gh.repo}/compare/${encodeURIComponent(branch)}...${head}`)
     .catch(() => null);
   const point = cmp?.merge_base_commit?.sha ?? pull.base.sha ?? branch;
-  const after = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, head));
   if (activeOf(after).every((g) => g.kind !== "runtime")) return [];
-  const before = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, point));
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, point) ?? "");
   return newGuardrailChecks(before, after);
 }
 

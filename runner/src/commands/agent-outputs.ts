@@ -180,6 +180,12 @@ function answerKindProblems(answers: readonly PromiseAnswer[], ctx: Ctx): string
     return report;
   };
   for (const a of answers) {
+    if (a.promise.startsWith("Written rule: ")) {
+      if (a.answer !== "holds" && a.answer !== "broken") {
+        out.push("Read the changed file against the written rule and answer holds or broken: " + a.promise);
+      }
+      continue;
+    }
     const fresh = isNewGuardrailCheck(a.promise);
     const guard = isGuardrailCheck(a.promise) || fresh;
     if (a.answer === "not_checked" && guard) {

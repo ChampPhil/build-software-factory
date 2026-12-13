@@ -288,7 +288,13 @@ jobs:
           # Reads this change against the written rules (prose guardrails);
           # unused, and no cost, when none of them cover a file it touches.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: bsf gates static --report-check factory/gate-static
+          PROSE_IN_VERIFIER: ${{ needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.work_item != '' }}
+        run: |
+          if [ "$PROSE_IN_VERIFIER" = "true" ]; then
+            bsf gates static --report-check factory/gate-static --prose-in-verifier
+          else
+            bsf gates static --report-check factory/gate-static
+          fi
 
   # The proofs: formal guardrails, each a property a checking program proves.
   # Only the proofs this change can affect run (their covered code or their own

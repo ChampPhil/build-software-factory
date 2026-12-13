@@ -282,6 +282,7 @@ function measuredBootSeconds(root) {
  * workflow is not there or names no cap.
  */
 function bootCapUsd(root) {
+  if (existsSync(join(root, ".github", "workflows", "factory-setup-check.yml"))) return 0;
   for (const name of ["factory-setup-walkthrough.md", "factory-setup-walkthrough.lock.yml"]) {
     const file = join(root, ".github", "workflows", name);
     if (!existsSync(file)) continue;

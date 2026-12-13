@@ -83,7 +83,7 @@ Do not dispatch cloud `factory-setup.yml`, `factory-setup-journeys.yml`,
 or `factory-setup-recipe.yml` for initial setup —
 `factory-setup-recipe.yml` is kept only for post-setup unattended amendments.
 
-The deterministic GitHub boot (`factory-setup-boot.yml`) starts only after
+The deterministic GitHub boot (`factory-setup-check.yml`) starts only after
 the Anthropic secret exists, the GitHub App is installed on this repository,
 and the development environment is saved. A bootstrap pull request merging
 must not start a cloud setup run. You may run fast local static, syntax,
@@ -232,8 +232,8 @@ an early one.
    not chase refused hosts in the firewall log, which then holds only the
    agent's own commands.
 
-   Only when the owner turned the open network off do the walkthrough and
-   the builder's browser run inside the firewall, which rejects a match-all
+   Only when the owner turned the open network off does the builder's
+   browser run inside the firewall, which rejects a match-all
    domain. Then a host the app calls from inside it, and that was not
    replaced with a local stub, goes in the manifest's `egress` array as a
    hostname, and a host the walkthrough's firewall refused that should stay
@@ -246,12 +246,13 @@ an early one.
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).
 
-4. **Autonomous repair across both boot stages.** `factory-setup-boot.yml`
-   runs Stage 1 (`boot`, deterministic zero-LLM `bsf sandbox trial`) and —
-   once Stage 1 passes at `renders` — Stage 2 (`walkthrough`, Claude +
-   Playwright running on the exact `serveOnHost` + `session.json` verifier
-   path to click through every finish-line journey in Chromium and verify
-   per-journey screenshots via `bsf sandbox walkthrough-check`). If either
+4. **Boot and verify.** Write .factory/sandbox/verify.sh in this setup
+   session. Read BSF_SETUP_APP for the app URL and the path to signed-in test
+   state. Use the repo's test tools to drive each journey and runtime rule.
+   Fill in BSF_SETUP_PROOF/report.json and save the proof beside it. Keep
+   credentials and browser state out of the proof. The workflow checks the
+   report against the declared journeys, runtime rules, and app responses.
+   If either
    stage (or any check or workflow) fails, read what `bsf setup boot`
    printed and the files it downloaded into `.factory/setup/boots/<run-id>/`:
    `trial.json` (phases, both attempts of a failing step, the sign-in

@@ -447,7 +447,7 @@ describe("trigger workflows", () => {
       "factory-audit.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml", "factory-sandbox.yml",
-      "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
+      "factory-setup-check.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
       "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
@@ -785,7 +785,7 @@ describe("installer and the harness", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-doctor-"));
     execFileSync("git", ["init", "-q", dir]);
     execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
-    execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+    execFileSync("git", ["-C", dir, "add", "-A"], { encoding: "utf8" });
     expect(execBitProblems(dir)).toEqual([]);
   });
 
@@ -872,7 +872,7 @@ describe("the budget in the workflows", () => {
       expect(Number(m![2]), `${f}: --detection-cap differs`).toBe(det["max-ai-credits"]);
       // The hold comes before the sandbox starts or anything is fetched.
       const steps = doc["pre-agent-steps"] as { name: string }[];
-      const hold = steps.findIndex((s) => s.name === "Hold this step's budget");
+      const hold = steps.findIndex((s) => s.name === "Read the balance before starting the model");
       const sandbox = steps.findIndex((s) => s.name === "Start the sandbox");
       if (sandbox >= 0) expect(hold, f).toBeLessThan(sandbox);
     }
@@ -908,7 +908,6 @@ describe("the budget in the workflows", () => {
     const { DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
       // gh-aw has no per-run cap the walkthrough could reserve against: it is setup's own bounded step.
-      if (f === "factory-setup-walkthrough.md") continue;
       const doc = fm(f);
       const env = (doc["engine"] as { env: Record<string, string> }).env;
       expect(env["GH_AW_MAX_AI_CREDITS"], f).toBe("${{ env.BSF_ALLOWANCE_CREDITS || '1' }}");
@@ -1044,7 +1043,7 @@ describe("gh-aw files no repository issue about a factory run", () => {
   // Verifier run 47591362161 opened "[aw] Verifier (host access): reported
   // incomplete result" for a result the request already showed.
   it("turns every issue gh-aw would open off, in every role, and keeps the signal", () => {
-    expect(roles.length).toBeGreaterThanOrEqual(10);
+    expect(roles.length).toBeGreaterThanOrEqual(9);
     for (const f of roles) {
       const text = readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n");
       const front = parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as { "safe-outputs": Record<string, unknown> };

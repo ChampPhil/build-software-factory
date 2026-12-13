@@ -1298,7 +1298,8 @@ async function gatesStatic(args: Args): Promise<number> {
   const beforeLoader = new RefLoader(base);
 
   const policy = await loadPolicy(disk);
-  const prose = await proseGateAI();
+  const proseInVerifier = args["prose-in-verifier"] === true;
+  const prose = proseInVerifier ? undefined : await proseGateAI();
   const result = await runStaticGate({
     root,
     policy,
@@ -1309,6 +1310,7 @@ async function gatesStatic(args: Args): Promise<number> {
     changedFiles: changedFilesSince(base),
     declared: await declaredChecks(),
     proseBase: base,
+    proseInVerifier,
     guardrailsBefore: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
     guardrailsAfter: listFromText(await disk.read(GUARDRAILS_PATH)),
     ...(prose === undefined ? {} : { prose }),
@@ -4664,7 +4666,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
 async function modelsCommand(): Promise<number> {
   const cfg = await factoryConfig();
   const models = cfg.models ?? {};
-  const roles = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
+  const roles = ["builder", "verifier", "hardener", "scorer"];
   const missing = roles.filter((r) => typeof models[r] !== "string" || models[r] === "");
   if (missing.length > 0) {
     process.stderr.write(`bsf: the factory's settings have no model for: ${missing.join(", ")}\n`);

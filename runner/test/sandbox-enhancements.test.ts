@@ -291,8 +291,8 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     }
   });
 
-  it("factory-setup-boot.yml supports direct branch ref boot with --require-met and artifact upload", () => {
-    const yml = readFileSync(join(ROOT, "templates/workflows/factory-setup-boot.yml"), "utf8");
+  it("factory-setup-check.yml supports direct branch ref boot with --require-met and artifact upload", () => {
+    const yml = readFileSync(join(ROOT, "templates/workflows/factory-setup-check.yml"), "utf8");
     expect(yml).toContain("ref:");
     expect(yml).toContain("bsf sandbox trial --candidate .factory/sandbox/manifest.json");
     expect(yml).toContain("--require-met");
@@ -379,7 +379,6 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     for (const file of [
       "templates/workflows/factory-role-builder-host.md",
       "templates/workflows/factory-role-verifier-host.md",
-      "templates/workflows/factory-setup-walkthrough.md",
     ]) {
       const raw = readFileSync(join(ROOT, file), "utf8");
       expect(raw).toContain("8793");

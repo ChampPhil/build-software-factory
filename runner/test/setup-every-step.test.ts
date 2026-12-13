@@ -753,7 +753,7 @@ describe("every setup step, on the synthetic status page", () => {
     expect(sentBack.code).toBe(1);
     expect(sentBack.lines[0]).toMatch(/The round is accepted\. Its breakdowns fall short/);
     expect(await finishStep(box.world, "recipe", recipeDir, "", "success")).toBe(0);
-    expect(box.dispatches.at(-1)).toBe("factory-setup-boot.yml");
+    expect(box.dispatches.at(-1)).toBe("factory-setup-check.yml");
     expect(saved(gitClient, "manifest.json")).toMatch(/NEXT_PUBLIC_SOME_KEY/);
     expect(saved(gitClient, "context/journeys.md")).toMatch(/See the status page/);
 
@@ -779,7 +779,7 @@ describe("every setup step, on the synthetic status page", () => {
     expect(await bootStep(box.world)).toBe(0);
     expect(record(box).stage).toBe("settings");
     expect(box.said.at(-1)).toMatch(/NEXT_PUBLIC_SOME_KEY/);
-    expect(box.dispatches.at(-1)).toBe("factory-setup-boot.yml");
+    expect(box.dispatches.at(-1)).toBe("factory-setup-check.yml");
 
     box.trials.push(cannedTrial("ok"));
     expect(await bootStep(box.world)).toBe(0);
@@ -891,7 +891,7 @@ describe("every setup step, on the synthetic status page", () => {
     const dir = join(work, "rounds", "amend");
     writeRound(dir, { "manifest.json": `${JSON.stringify(manifest(9), null, 2)}\n` });
     expect(await finishStep(box.world, "recipe", dir, "", "success")).toBe(0);
-    expect(box.dispatches.at(-1)).toBe("factory-setup-boot.yml");
+    expect(box.dispatches.at(-1)).toBe("factory-setup-check.yml");
     box.trials.push(cannedTrial("ok"));
     expect(await bootStep(box.world)).toBe(0);
     expect(await prStep(box.world)).toBe(0);
@@ -957,7 +957,7 @@ describe("every setup step, on the synthetic status page", () => {
       "factory-setup.yml": "bsf setup ready --trusted .factory-trusted",
       "factory-setup-journeys.yml": "bsf setup plan --step journeys",
       "factory-setup-recipe.yml": "bsf setup plan --step recipe",
-      "factory-setup-boot.yml": "bsf setup boot",
+      "factory-setup-check.yml": "bsf setup boot",
       "factory-setup-pr.yml": "bsf setup pr",
     };
     for (const [file, command] of Object.entries(owned)) {

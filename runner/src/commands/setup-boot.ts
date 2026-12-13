@@ -36,10 +36,12 @@ import {
   type BootStage,
 } from "./setup-state.js";
 import { loadGuardrails } from "../lib/guardrails.js";
+import { finishLineJourneys } from "./env-state.js";
+import { readJourneysFile } from "./journeys.js";
 import { checkWalkthroughFile, expectedRuntimeChecks, readRequestLog, type WalkthroughCheckResult } from "./walkthrough.js";
 
 /** The workflow a boot dispatches. */
-export const BOOT_WORKFLOW = "factory-setup-boot.yml";
+export const BOOT_WORKFLOW = "factory-setup-check.yml";
 
 /** Where downloaded boots live, relative to the repo root. Git-excluded. */
 export const BOOTS_DIR = ".factory/setup/boots";
@@ -85,29 +87,6 @@ export function realBootWorld(root: string): BootWorld {
     now: () => new Date(),
     log: (line, err) => (err === true ? process.stderr : process.stdout).write(`${line}\n`),
   };
-}
-
-/**
- * The last walkthrough's verdict on each journey, as the small JSON the next
- * walkthrough is given, or null when no boot has walked through yet. Verdicts
- * used to flip between boots with nothing in the app changed; with the last
- * verdict in hand, the walkthrough has to say what changed when it differs.
- *
- * root: the checkout, whose boot folders keep each run's files.
- * boots: every recorded boot, oldest first.
- */
-export function previousVerdicts(root: string, boots: readonly BootRecord[]): string | null {
-  for (const b of [...boots].reverse()) {
-    if (b.cancelled) continue;
-    const journeys = readBootFiles(join(root, BOOTS_DIR, b.runId), root).walkthrough?.report?.journeys;
-    if (journeys === undefined || journeys.length === 0) continue;
-    const cut = (s: string | null | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-    return JSON.stringify({
-      run: b.runId,
-      journeys: journeys.slice(0, 40).map((j) => ({ name: cut(j.name, 120), ok: j.ok, observed: cut(j.ok ? j.observed : (j.error ?? j.observed), 300) })),
-    });
-  }
-  return null;
 }
 
 /** What a boot's files say about how far it got. */
@@ -233,6 +212,7 @@ export function readBootFiles(dir: string, root: string): BootFiles {
       ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
       runtimeChecks: expectedRuntimeChecks(loadGuardrails(root)),
+      expectedJourneys: finishLineJourneys(readJourneysFile(root) ?? ""),
       screenshotRequired: manifest.screenshotRequired,
       hasAddress: manifest.hasAddress,
     });
@@ -256,7 +236,7 @@ export function bootReading(files: BootFiles, stage: "boot" | "walkthrough"): Bo
 }
 
 /**
- * Choose what to dispatch for `--stage auto`: the walkthrough alone when Stage 1 last passed and nothing but the walkthrough workflow changed since.
+ * Choose what to dispatch for `--stage auto`: the walkthrough alone when Stage 1 last passed and nothing but the journey check script changed since.
  *
  * boots: recorded boots.
  * changedSince: the files changed between a commit and HEAD.
@@ -266,7 +246,7 @@ export function autoStage(boots: readonly BootRecord[], changedSince: (head: str
   if (lastPass === undefined) return "boot";
   const changed = changedSince(lastPass.head);
   if (changed === null) return "boot";
-  return changed.every((f) => /^\.github\/workflows\/factory-setup-walkthrough\.(md|lock\.yml)$/.test(f)) ? "walkthrough" : "boot";
+  return changed.every((f) => f === ".factory/sandbox/verify.sh") ? "walkthrough" : "boot";
 }
 
 /**
@@ -436,11 +416,9 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
       })
     : opts.stage;
   const dispatchedAt = world.now();
-  const lastVerdicts = previousVerdicts(root, state.boots ?? []);
   const inputs = [
-    "-f", `ref=${branch}`, "-f", `stage=${stage}`,
+    "-f", `ref=${head}`, "-f", `stage=${stage}`,
     ...(opts.until === undefined ? [] : ["-f", `until=${opts.until}`]),
-    ...(lastVerdicts === null ? [] : ["-f", `previous=${lastVerdicts}`]),
   ];
   const dispatched = world.run("gh", ["workflow", "run", BOOT_WORKFLOW, "--ref", branch, ...inputs]);
   if (dispatched.status !== 0) {
@@ -517,8 +495,8 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
   for (const line of recorded.lines) world.log(line);
   world.log(`files: ${join(BOOTS_DIR, runId)}`);
 
-  const wanted: BootStage = opts.until !== undefined ? (opts.until as BootStage) : stage === "walkthrough" || files.walkthrough !== null ? "walkthrough" : "test";
-  return reading.furthest !== null && BOOT_STAGES.indexOf(reading.furthest) >= BOOT_STAGES.indexOf(wanted) ? 0 : 1;
+  const wanted: BootStage = opts.until !== undefined ? (opts.until as BootStage) : stage === "walkthrough" || files.trial?.reached === "renders" || files.walkthrough !== null ? "walkthrough" : "test";
+  return (opts.until !== undefined || conclusion === "success") && reading.furthest !== null && BOOT_STAGES.indexOf(reading.furthest) >= BOOT_STAGES.indexOf(wanted) ? 0 : 1;
 }
 
 /**

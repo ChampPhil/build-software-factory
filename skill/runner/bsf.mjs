@@ -20148,7 +20148,7 @@ async function runStaticGate(input) {
   for (const p of paths) current[p] = prosePayload(root, p);
   const prose = budgetVerdict(scan, budgetBytes(input.policy), prior, current);
   let proseRules = null;
-  if (input.guardrailsAfter !== void 0) {
+  if (input.guardrailsAfter !== void 0 && input.proseInVerifier !== true) {
     const owed = selectProse(input.guardrailsAfter, input.changedFiles);
     if (owed.length > 0) {
       proseRules = input.prose === void 0 ? {
@@ -26916,32 +26916,20 @@ ${started.note}`}`);
 `);
   }
   if (ensureHowToUse(opts.workspace, m, excludeFromGit)) log(`wrote a default ${HOW_TO_USE_PATH}: the repository has none`);
+  const secrets = secretValuesOf(m, env, opts.secretBlob);
+  const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? [], secrets);
   if (m.commands.install !== null) {
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true, m.download_caches ?? [], secretValuesOf(m, env, opts.secretBlob));
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
-    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
+    if (!r.ok) throw new Error("install failed (exit " + (r.exit ?? "signal") + ")");
   }
-  if (m.commands.warm_up) {
-    log(`warming up: ${m.commands.warm_up}`);
-    livePhase("Sandbox: warming up");
-    const warmed = spawnSync6("bash", ["-c", m.commands.warm_up], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit"
-    });
-    if (warmed.status !== 0) throw new Error(`warm_up failed (exit ${warmed.status ?? "signal"}): ${m.commands.warm_up}`);
-  }
-  if (m.commands.seed) {
-    log(`seeding: ${m.commands.seed}`);
-    livePhase("Sandbox: loading the seed data");
-    const seeded = spawnSync6("bash", ["-c", m.commands.seed], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit"
-    });
-    if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
+  for (const [step, command] of [["warm_up", m.commands.warm_up], ["seed", m.commands.seed]]) {
+    if (!command) continue;
+    livePhase(step === "seed" ? "Sandbox: loading the seed data" : "Sandbox: warming up");
+    const result = await runner.run("seed", command, { cacheable: false, retry: false });
+    if (result.tail !== "") log(result.tail);
+    if (!result.ok) throw new Error(step + " failed (exit " + (result.exit ?? "signal") + ")");
   }
   return {
     tier: m.tier,
@@ -33133,37 +33121,38 @@ __export(verdict_exports, {
 });
 async function promisesOf(store, item) {
   const own = await ownPromises(store, item);
-  return own.length === 0 ? own : [...own, TESTS_STILL_RUN, ...await guardrailChecksOf(store, item)];
+  if (own.length === 0 && (item.pr == null || item.pipeline === "product_work" || item.pipeline === void 0)) return own;
+  return [...own, TESTS_STILL_RUN, ...await guardrailChecksOf(store, item)];
 }
 async function guardrailChecksOf(store, item) {
   if (typeof item.pr !== "number") return [];
   const pr = item.pr;
-  let owed;
-  let fresh = [];
-  try {
-    const gh = store.gh;
-    const branch = await gh.defaultBranch();
-    const list2 = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, branch));
-    try {
-      fresh = await newChecksOn(store, pr, branch);
-    } catch (err) {
-      ifBroken("the guardrail checks this pull request adds or changes", void 0, "Its existing checks are still asked for.")(err);
-    }
-    owed = everyRuntimeCheck(list2, new Set(fresh.map((f) => f.id)));
-  } catch (err) {
-    return ifBroken("the repository's guardrail checks", [], "The change is held to its other promises only.")(err);
-  }
-  return [...owed, ...fresh.map((f) => f.promise)];
-}
-async function newChecksOn(store, pr, branch) {
   const gh = store.gh;
+  const branch = await gh.defaultBranch();
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, branch) ?? "");
   const pull = await gh.pull(pr);
+  const after = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, pull.head.sha) ?? "");
+  const fresh = await newChecksOn(store, pull, branch, after);
+  const owed = everyRuntimeCheck(before, new Set(fresh.map((f) => f.id)));
+  let written = [];
+  if ([...activeOf(before), ...activeOf(after)].some((rule) => rule.kind === "prose")) {
+    const files2 = (await gh.pullFiles(pr)).filter((f) => f.status !== "removed").map((f) => f.filename);
+    written = [...new Set([before, after].flatMap(
+      (list2) => selectProse(list2, files2).flatMap(({ path: path5, rules }) => rules.map((rule) => writtenRulePromise(path5, rule)))
+    ))];
+  }
+  return [...owed, ...fresh.map((f) => f.promise), ...written];
+}
+function writtenRulePromise(path5, rule) {
+  return "Written rule: " + path5 + " must follow " + rule.id + ". " + rule.rule.replace(/\s+/g, " ").trim();
+}
+async function newChecksOn(store, pull, branch, after) {
+  const gh = store.gh;
   const head = pull.head.sha;
   const cmp = await gh.get(`repos/${gh.repo}/compare/${encodeURIComponent(branch)}...${head}`).catch(() => null);
   const point = cmp?.merge_base_commit?.sha ?? pull.base.sha ?? branch;
-  const after = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, head));
   if (activeOf(after).every((g) => g.kind !== "runtime")) return [];
-  const before = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, point));
+  const before = parseGuardrails(await gh.fileAtRef(GUARDRAILS_PATH, point) ?? "");
   return newGuardrailChecks(before, after);
 }
 function auditPromises(list2, surfaces) {
@@ -33326,6 +33315,7 @@ var init_verdict = __esm({
     init_evidence_manifest();
     init_factory_fault();
     init_guardrails();
+    init_gates_prose();
     init_store();
     init_pr_report();
     TESTS_STILL_RUN = "Everything that tested the code before still tests it: no test was skipped, deleted or switched off to get a green result, and if the way tests run was changed, the new way runs at least everything the old way did";
@@ -41421,9 +41411,11 @@ function mergeSettings(installed, defaults3, past = PAST_DEFAULTS) {
   const missing = [];
   const edits = [];
   let rewrite = false;
-  for (const path5 of ["budget.shares", "models.acceptance", "models.guardrail_finder"]) {
+  const retired = /* @__PURE__ */ new Map();
+  for (const path5 of ["budget.shares", "models.acceptance", "models.guardrail_finder", "models.triage", "models.spec"]) {
     const keys = path5.split(".");
     if (!doc.hasIn(keys) || want.has(path5) || [...want.keys()].some((key) => key.startsWith(`${path5}.`))) continue;
+    retired.set(path5, doc.getIn(keys));
     doc.deleteIn(keys);
     rewrite = true;
   }
@@ -41465,6 +41457,12 @@ function mergeSettings(installed, defaults3, past = PAST_DEFAULTS) {
         const chosen = kept.find((k) => k.path === `models.${stand}`);
         if (chosen !== void 0) {
           value = chosen.value;
+          break;
+        }
+        const oldPath = "models." + stand;
+        const old = retired.get(oldPath);
+        if (typeof old === "string" && !(past[oldPath] ?? []).some((defaultValue) => same(defaultValue, old))) {
+          value = old;
           break;
         }
         stand = STAND_INS[stand];
@@ -42243,7 +42241,7 @@ var init_setup_record = __esm({
       start: "factory-setup.yml",
       journeys: "factory-setup-journeys.yml",
       recipe: "factory-setup-recipe.yml",
-      boot: "factory-setup-boot.yml",
+      boot: "factory-setup-check.yml",
       pr: "factory-setup-pr.yml"
     };
     STAGE_NAMES = {
@@ -43862,7 +43860,7 @@ function runSetupRecordBoot(root, opts) {
     code: 0,
     lines: [
       `Recorded Stage ${stage} boot FAIL (attempt #${attemptNum}, fingerprint ${hash}).`,
-      "Inspect the failure output, fix the root cause on `factory/setup`, push, and re-run `factory-setup-boot.yml`.",
+      "Inspect the failure output, fix the root cause on `factory/setup`, push, and re-run `factory-setup-check.yml`.",
       "SETUP NOT COMPLETE \u2014 DO NOT END TURN."
     ]
   };
@@ -43976,7 +43974,7 @@ var init_setup_state = __esm({
         id: "sandbox_boot_stage2",
         number: 9,
         title: "Stage 2 Playwright journey walkthrough",
-        instruction: "Verify Stage 2 Playwright walkthrough passes on `factory-setup-boot.yml` (or record N/A for non-UI repos), then run `bsf setup complete sandbox_boot_stage2`.",
+        instruction: "Verify Stage 2 Playwright walkthrough passes on `factory-setup-check.yml` (or record N/A for non-UI repos), then run `bsf setup complete sandbox_boot_stage2`.",
         humanGate: false
       },
       {
@@ -44479,6 +44477,11 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
       }
     }
   }
+  const counted = new Set(journeys.map((journey) => journey.name));
+  if (counted.size !== journeys.length) errors.push("Each journey must appear only once.");
+  for (const name of evidence.expectedJourneys ?? []) {
+    if (!counted.has(name)) errors.push("The report did not check this journey: " + name);
+  }
   for (const want of evidence.runtimeChecks ?? []) {
     const label = `runtime check "${want.title}" on "${want.part}"`;
     const got = report.runtime_checks?.find((r) => r.id === want.id && r.part === want.part);
@@ -44624,6 +44627,7 @@ function walkthroughCheckCommand(args, write3) {
     ...open2 ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
     notExercised: manifest.notExercised,
     runtimeChecks: expectedRuntimeChecks(loadGuardrails(process.cwd())),
+    expectedJourneys: finishLineJourneys(readJourneysFile(process.cwd()) ?? ""),
     screenshotRequired: manifest.screenshotRequired,
     hasAddress: manifest.hasAddress
   };
@@ -44705,7 +44709,6 @@ __export(setup_boot_exports, {
   commitCommand: () => commitCommand,
   findFiles: () => findFiles,
   formatBoot: () => formatBoot,
-  previousVerdicts: () => previousVerdicts,
   readBootFiles: () => readBootFiles,
   realBootWorld: () => realBootWorld,
   recordLocalBoot: () => recordLocalBoot,
@@ -44730,19 +44733,6 @@ function realBootWorld(root) {
     log: (line, err) => (err === true ? process.stderr : process.stdout).write(`${line}
 `)
   };
-}
-function previousVerdicts(root, boots) {
-  for (const b of [...boots].reverse()) {
-    if (b.cancelled) continue;
-    const journeys = readBootFiles(join63(root, BOOTS_DIR, b.runId), root).walkthrough?.report?.journeys;
-    if (journeys === void 0 || journeys.length === 0) continue;
-    const cut = (s, n) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-    return JSON.stringify({
-      run: b.runId,
-      journeys: journeys.slice(0, 40).map((j) => ({ name: cut(j.name, 120), ok: j.ok, observed: cut(j.ok ? j.observed : j.error ?? j.observed, 300) }))
-    });
-  }
-  return null;
 }
 function trialReading(t) {
   const step = (name) => t.steps.find((s) => s.step === name);
@@ -44817,6 +44807,7 @@ function readBootFiles(dir, root) {
       ...egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
       notExercised: manifest.notExercised,
       runtimeChecks: expectedRuntimeChecks(loadGuardrails(root)),
+      expectedJourneys: finishLineJourneys(readJourneysFile(root) ?? ""),
       screenshotRequired: manifest.screenshotRequired,
       hasAddress: manifest.hasAddress
     });
@@ -44836,7 +44827,7 @@ function autoStage(boots, changedSince2) {
   if (lastPass === void 0) return "boot";
   const changed = changedSince2(lastPass.head);
   if (changed === null) return "boot";
-  return changed.every((f) => /^\.github\/workflows\/factory-setup-walkthrough\.(md|lock\.yml)$/.test(f)) ? "walkthrough" : "boot";
+  return changed.every((f) => f === ".factory/sandbox/verify.sh") ? "walkthrough" : "boot";
 }
 function bootDiff(prev, cur) {
   if (prev === null) return ["first recorded boot: nothing to compare with"];
@@ -44941,14 +44932,12 @@ ${(r.stdout + r.stderr).trim()}`, true);
     return r.status === 0 ? r.stdout.split("\n").map((l) => l.trim()).filter((l) => l !== "") : null;
   }) : opts.stage;
   const dispatchedAt = world.now();
-  const lastVerdicts = previousVerdicts(root, state.boots ?? []);
   const inputs = [
     "-f",
-    `ref=${branch}`,
+    `ref=${head}`,
     "-f",
     `stage=${stage}`,
-    ...opts.until === void 0 ? [] : ["-f", `until=${opts.until}`],
-    ...lastVerdicts === null ? [] : ["-f", `previous=${lastVerdicts}`]
+    ...opts.until === void 0 ? [] : ["-f", `until=${opts.until}`]
   ];
   const dispatched = world.run("gh", ["workflow", "run", BOOT_WORKFLOW, "--ref", branch, ...inputs]);
   if (dispatched.status !== 0) {
@@ -45017,8 +45006,8 @@ ${(r.stdout + r.stderr).trim()}`, true);
   const recorded = recordLocalBoot(root, record, reading, world.now().toISOString());
   for (const line of recorded.lines) world.log(line);
   world.log(`files: ${join63(BOOTS_DIR, runId2)}`);
-  const wanted = opts.until !== void 0 ? opts.until : stage === "walkthrough" || files2.walkthrough !== null ? "walkthrough" : "test";
-  return reading.furthest !== null && BOOT_STAGES.indexOf(reading.furthest) >= BOOT_STAGES.indexOf(wanted) ? 0 : 1;
+  const wanted = opts.until !== void 0 ? opts.until : stage === "walkthrough" || files2.trial?.reached === "renders" || files2.walkthrough !== null ? "walkthrough" : "test";
+  return (opts.until !== void 0 || conclusion === "success") && reading.furthest !== null && BOOT_STAGES.indexOf(reading.furthest) >= BOOT_STAGES.indexOf(wanted) ? 0 : 1;
 }
 function formatBoot(runId2, conclusion, files2, reading) {
   const lines = [`run ${runId2} ${conclusion}: furthest stage passed: ${reading.furthest ?? "none"}${reading.journeysOk > 0 ? `, ${reading.journeysOk} journey(s) ok` : ""}`];
@@ -45061,8 +45050,10 @@ var init_setup_boot = __esm({
     init_sandbox_cli();
     init_setup_state();
     init_guardrails();
+    init_env_state();
+    init_journeys();
     init_walkthrough();
-    BOOT_WORKFLOW = "factory-setup-boot.yml";
+    BOOT_WORKFLOW = "factory-setup-check.yml";
     BOOTS_DIR = ".factory/setup/boots";
     NOT_BOOTED = [
       /(^|\/)setup-state\.json$/,
@@ -46116,6 +46107,12 @@ function answerKindProblems(answers, ctx) {
     return report;
   };
   for (const a of answers) {
+    if (a.promise.startsWith("Written rule: ")) {
+      if (a.answer !== "holds" && a.answer !== "broken") {
+        out.push("Read the changed file against the written rule and answer holds or broken: " + a.promise);
+      }
+      continue;
+    }
     const fresh = isNewGuardrailCheck(a.promise);
     const guard = isGuardrailCheck(a.promise) || fresh;
     if (a.answer === "not_checked" && guard) {
@@ -89989,7 +89986,8 @@ async function gatesStatic(args) {
   const disk = new DiskLoader(root);
   const beforeLoader = new RefLoader(base);
   const policy = await loadPolicy(disk);
-  const prose = await proseGateAI();
+  const proseInVerifier = args["prose-in-verifier"] === true;
+  const prose = proseInVerifier ? void 0 : await proseGateAI();
   const result = await runStaticGate({
     root,
     policy,
@@ -90000,6 +89998,7 @@ async function gatesStatic(args) {
     changedFiles: changedFilesSince(base),
     declared: await declaredChecks(),
     proseBase: base,
+    proseInVerifier,
     guardrailsBefore: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
     guardrailsAfter: listFromText(await disk.read(GUARDRAILS_PATH)),
     ...prose === void 0 ? {} : { prose }
@@ -92889,7 +92888,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
 async function modelsCommand() {
   const cfg = await factoryConfig();
   const models = cfg.models ?? {};
-  const roles = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
+  const roles = ["builder", "verifier", "hardener", "scorer"];
   const missing = roles.filter((r) => typeof models[r] !== "string" || models[r] === "");
   if (missing.length > 0) {
     process.stderr.write(`bsf: the factory's settings have no model for: ${missing.join(", ")}

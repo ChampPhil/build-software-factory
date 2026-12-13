@@ -191,6 +191,7 @@ export interface WalkthroughEvidence {
   readonly notExercised?: readonly string[];
   /** The runtime checks that must each have an answer. None when the list has no runtime check. */
   readonly runtimeChecks?: readonly ExpectedRuntimeCheck[];
+  readonly expectedJourneys?: readonly string[];
   /** False when no way of using the product is proved by a screenshot. Absent means true, as a website needs one. */
   readonly screenshotRequired?: boolean;
   /** False when no way of using the product has an address: the request log and the firewall log are then not read. Absent means true. */
@@ -653,6 +654,11 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   // Every runtime check on every part it covers needs an answer, and the
   // private copy is not finished until each one holds. A check the recipe
   // declares it cannot do is reported, as a journey is, and never excused otherwise.
+  const counted = new Set(journeys.map((journey) => journey.name));
+  if (counted.size !== journeys.length) errors.push("Each journey must appear only once.");
+  for (const name of evidence.expectedJourneys ?? []) {
+    if (!counted.has(name)) errors.push("The report did not check this journey: " + name);
+  }
   for (const want of evidence.runtimeChecks ?? []) {
     const label = `runtime check "${want.title}" on "${want.part}"`;
     const got = report.runtime_checks?.find((r) => r.id === want.id && r.part === want.part);

@@ -12,7 +12,6 @@ import {
   type WalkthroughReport,
 } from "../src/commands/walkthrough.js";
 import { HOST_APP_PORT, needsHost, serveOnHost, startSandbox, stopServing, type SandboxManifest } from "../src/commands/sandbox.js";
-import { roleText } from "./helpers/role-text.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "runner/dist/cli.js");
@@ -293,55 +292,16 @@ describe("Stage 2 always-host serveOnHost + session.json path on a synthetic app
   }, 60_000);
 });
 
-describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-walkthrough.md)", () => {
-  it("factory-setup-walkthrough.md uses full outbound egress, Playwright, always-host serve, and walkthrough-check", () => {
-    const md = roleText("factory-setup-walkthrough");
-    const fmRaw = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md)?.[1] ?? "";
-    const fm = parseYaml(fmRaw) as Record<string, unknown>;
-
-    expect(fm["strict"]).toBe(true);
-    const net = fm["network"] as { allowed?: string[]; "allowed-input"?: boolean };
-    expect(net.allowed).not.toContain("*");
-    expect(net["allowed-input"]).toBeUndefined();
-    expect(net.allowed).toEqual(["cdn.playwright.dev", "playwright.download.prss.microsoft.com"]);
-    expect(fm["tools"]).toHaveProperty("playwright");
-    const sandbox = fm["sandbox"] as { agent?: { id?: string; runtime?: string; "allow-host-ports"?: number[] } };
-    expect(sandbox?.agent?.id).toBe("awf");
-    expect(sandbox?.agent?.runtime).toBe("docker-sudo-iptables");
-    expect(sandbox?.agent?.["allow-host-ports"]).toContain(HOST_APP_PORT);
-    expect(md).not.toContain('- "*"');
-    expect(md).not.toContain("FACTORY_EGRESS_HOSTS");
-
-    expect(md).toContain("bsf sandbox start --serve --always-host");
-    expect(md).toContain("bsf sandbox walkthrough-check");
-    expect(md).toContain("setup-boot-walkthrough");
-    expect(existsSync(join(ROOT, "templates/compiled/factory-setup-walkthrough.lock.yml"))).toBe(true);
-  });
-
-  it("factory-setup-boot.yml gates Stage 2 walkthrough on Stage 1 boot reaching renders", () => {
-    const raw = readFileSync(join(ROOT, "templates/workflows/factory-setup-boot.yml"), "utf8");
-    const doc = parseYaml(raw) as {
-      on: { workflow_dispatch: { inputs: Record<string, unknown> } };
-      jobs: {
-        boot: { outputs?: Record<string, string> };
-        walkthrough?: { needs?: string; if?: string; uses?: string };
-      };
-    };
-
-    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("ref");
-    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("skip_walkthrough");
-    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("model");
-    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("stage");
-    expect(doc.jobs.boot.outputs).toHaveProperty("reached");
-    expect(doc.jobs.boot.outputs).toHaveProperty("has_anthropic_key");
-
-    expect(doc.jobs.walkthrough).toBeDefined();
-    expect(doc.jobs.walkthrough?.needs).toBe("boot");
-    expect(doc.jobs.walkthrough?.if).toContain("inputs.stage == 'walkthrough'");
-    expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.reached == 'renders'");
-    expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.has_anthropic_key == 'true'");
-    expect(doc.jobs.walkthrough?.if).toContain("inputs.skip_walkthrough != true");
-    expect(doc.jobs.walkthrough?.uses).toBe("./.github/workflows/factory-setup-walkthrough.lock.yml");
+describe("the setup check", () => {
+  it("runs the setup session's script after a rendered boot and checks its evidence", () => {
+    const raw = readFileSync(join(ROOT, "templates/workflows/factory-setup-check.yml"), "utf8");
+    const doc = parseYaml(raw) as { jobs: { walkthrough: { if: string } } };
+    expect(doc.jobs.walkthrough.if).toContain("needs.boot.outputs.reached == 'renders'");
+    expect(raw).toContain("bash .factory/sandbox/verify.sh");
+    expect(raw).toContain("bsf sandbox walkthrough-check --file");
+    expect(raw).toContain("bsf sandbox start --serve --always-host");
+    expect(raw).toContain("name: setup-boot-walkthrough");
+    expect(raw).not.toContain("ANTHROPIC_API_KEY");
   });
 });
 

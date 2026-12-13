@@ -528,7 +528,7 @@ function proveChain() {
   let boot = 0;
   let after = started;
   for (let attempt = 1; attempt <= 3 && boot === 0; attempt++) {
-    boot = savedFinish("factory-setup-boot.yml", after, "Boot the private copy", 1) > 0 ? attempt : 0;
+    boot = savedFinish("factory-setup-check.yml", after, "Boot the private copy", 1) > 0 ? attempt : 0;
     after = new Date().toISOString();
   }
   check("boot", boot > 0, boot > 0 ? `the private copy met the finish line (boot ${boot})` : "no boot met the finish line");
@@ -848,7 +848,7 @@ function main() {
       const started = new Date().toISOString();
       const first = dispatch(`factory-setup-${from}.yml`);
       if (from === "boot") {
-        check("boot", savedFinish("factory-setup-boot.yml", started, "Boot the private copy", 1) > 0, "the private copy met the finish line");
+        check("boot", savedFinish("factory-setup-check.yml", started, "Boot the private copy", 1) > 0, "the private copy met the finish line");
       }
       // The boot's finish starts the pull-request step by itself.
       const began = Date.now();
