@@ -6,7 +6,7 @@ import type { SandboxManifest } from "./sandbox.js";
 export function applyEnvRepair(manifest: SandboxManifest, edits: unknown): SandboxManifest {
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
   const env = new Map(manifest.env.map((v) => [v.name, v]));
-  for (const edit of edits) {
+  for (const edit of edits as readonly unknown[]) {
     if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as"].includes(key))) {
       throw new Error("A sandbox edit can only carry a reason, names to remove, and secret references.");
     }

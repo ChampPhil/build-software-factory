@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyEnvRepair } from "../src/commands/sandbox-repair.js";
-import type { SandboxManifest } from "../src/commands/sandbox.js";
-import { checkEdit, editHandler, readEdits, recordEdit, type RecordedEdit } from "../src/commands/sandbox-settings.js";
+import { appLogFor, type SandboxManifest } from "../src/commands/sandbox.js";
+import { checkEdit, editHandler, readEdits, recordEdit, restartApp, type RecordedEdit } from "../src/commands/sandbox-settings.js";
 
 const manifest = {
   tier: 2,
@@ -131,6 +131,27 @@ describe("editHandler", () => {
     expect(readEdits(ctx.logDir)).toEqual([{ at: "2026-01-01T00:00:00Z", label: "for_this_check", why: "needs a bigger cap", names: ["CAP"] }]);
   });
 
+  it("hides values written during a failed launch and restores the previous environment", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-edit-rollback-"));
+    const log = join(dir, "app.log");
+    const value = "run-local-secret";
+    const launch = vi.fn<typeof import("../src/commands/sandbox.js").launchApp>()
+      .mockImplementationOnce(async () => {
+        writeFileSync(log, `Starting with ${value}`);
+        expect(appLogFor(log, "", 1)).toBe("Starting with [redacted]");
+        return { status: null, lastProbe: null, supervisorExit: 1, pid: undefined };
+      })
+      .mockResolvedValueOnce({ status: 200, lastProbe: null, supervisorExit: null, pid: undefined });
+    const stop = vi.fn();
+    const env = { PLAIN: "1" };
+    const report = await restartApp({
+      manifest, workspace: process.cwd(), env, settings: { CAP: value }, logDir: dir, stop, launch,
+    });
+    expect(report.ok).toBe(false);
+    expect(report.message).toContain("The previous settings are running again.");
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(launch.mock.calls.map(([input]) => input.env)).toEqual([{ PLAIN: "1", CAP: value }, env]);
+  });
   it("does not record an edit the restart itself failed", async () => {
     const ctx = baseCtx();
     const restart = vi.fn().mockResolvedValue({ ok: false, message: "did not answer", names: [] });

@@ -84551,7 +84551,7 @@ __export(sandbox_settings_exports, {
   spawnControl: () => spawnControl
 });
 import { spawn as spawn12 } from "node:child_process";
-import { existsSync as existsSync70, mkdirSync as mkdirSync44, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync43 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync70, mkdirSync as mkdirSync44, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync43 } from "node:fs";
 import { request as request2 } from "node:http";
 import { tmpdir as tmpdir12 } from "node:os";
 import { join as join82 } from "node:path";
@@ -84566,7 +84566,7 @@ function secretNamesOf(m, secretBlob) {
 }
 function nameProblem(key) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "a name may only use letters, digits and underscores, and cannot start with a digit";
-  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
+  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_NAMES.has(key.toUpperCase()) || FORBIDDEN_PREFIXES.some((p) => key.toUpperCase().startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
   return null;
 }
 function checkSettings(m, pairs, secretBlob) {
@@ -84590,7 +84590,7 @@ function checkSettings(m, pairs, secretBlob) {
     if (secretNames.has(key)) problems.push(`${key} is a secret of this sandbox; secrets come only from the sandbox's own secret, never from a request`);
     else if (bad !== null) problems.push(bad);
     else if (value.length > MAX_VALUE || /[\0\r\n]/.test(value)) problems.push(`the value for ${key} is too long or has a line break`);
-    else if (key in settings) problems.push(`${key} is given twice`);
+    else if (Object.hasOwn(settings, key)) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
@@ -84630,8 +84630,9 @@ function checkEdit(m, req, secretBlob) {
     const secretName = raw.slice(at + 1);
     const bad = nameProblem(name);
     if (bad !== null) problems.push(bad);
-    else if (name in resolved) problems.push(`${name} is given twice`);
-    else if (!(secretName in secrets)) {
+    else if (Object.hasOwn(resolved, name)) problems.push(`${name} is given twice`);
+    else if (nameProblem(secretName) !== null) problems.push("the reference uses a reserved or invalid secret name");
+    else if (!Object.hasOwn(secrets, secretName)) {
       problems.push(secretNames.has(secretName) ? `${secretName} is a variable's name, not a secret's; name the secret itself` : `there is no secret named ${secretName} in this sandbox's secret`);
     } else {
       resolved[name] = secrets[secretName];
@@ -84672,22 +84673,33 @@ async function restartApp(opts) {
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
-  const logDir = join82(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
+  const logDir = opts.logDir ?? join82(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
   mkdirSync44(logDir, { recursive: true });
-  (opts.stop ?? stopApp)();
+  const secrets = [.../* @__PURE__ */ new Set([...startedSecretValues(logDir), ...Object.values(opts.settings)])];
+  writeFileSync43(join82(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 384 });
   const out = openSync5(join82(logDir, "app.log"), "a");
-  const launched = await (opts.launch ?? launchApp)({
+  const stop2 = opts.stop ?? stopApp;
+  const launch = (env) => (opts.launch ?? launchApp)({
     command: hostAppCommand(m.commands.build, server.command),
     workspace: opts.workspace,
     first: null,
-    env: nextEnv,
+    env,
     out,
     appUrl: server.address,
     patient: m.commands.build !== null
   });
   const shown = names2.length === 0 ? "its first settings" : `${names2.length} setting(s) set: ${names2.join(", ")}`;
-  if (launched.status === null) {
-    return { ok: false, message: `the app did not answer after it was started again with ${shown}; its log is in the app log`, names: names2 };
+  try {
+    stop2();
+    const launched = await launch(nextEnv);
+    if (launched.status === null) {
+      stop2();
+      const restored = await launch(opts.env);
+      const recovery = restored.status === null ? "The previous settings also failed to start." : "The previous settings are running again.";
+      return { ok: false, message: `the app did not answer with ${shown}. ${recovery} See the app log for details.`, names: names2 };
+    }
+  } finally {
+    closeSync2(out);
   }
   if (opts.infoFile !== void 0 && existsSync70(opts.infoFile)) {
     try {
@@ -84759,13 +84771,14 @@ function editHandler(ctx) {
         infoFile: ctx.infoFile,
         unset: checked.unset,
         settingsAlreadyChecked: true,
+        logDir: ctx.logDir,
         ...ctx.secretBlob === void 0 ? {} : { secretBlob: ctx.secretBlob }
       });
       const r = body;
       if (report.ok) {
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
-        const why2 = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
+        const why2 = redactValues(r.why, [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)]);
         const shared = body;
         const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [] } : void 0;
         recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: checked.names, ...recipe === void 0 ? {} : { recipe } });
@@ -84939,6 +84952,9 @@ var init_sandbox_settings = __esm({
     MAX_VALUE = 4096;
     FORBIDDEN_PREFIXES = ["FACTORY_", "GITHUB_", "GH_", "RUNNER_", "ACTIONS_", "BSF_", "INPUT_"];
     FORBIDDEN_NAMES = /* @__PURE__ */ new Set([
+      "__proto__",
+      "constructor",
+      "prototype",
       "PATH",
       "HOME",
       "SHELL",
@@ -91799,7 +91815,7 @@ Model cost: $${report.spentUsd.toFixed(4)}
 }
 async function liveCommand(second, args) {
   const pjoin = join84;
-  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync2, statSync: statSync23, appendFileSync: appendFileSync12 } = await import("node:fs");
+  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync3, statSync: statSync23, appendFileSync: appendFileSync12 } = await import("node:fs");
   const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
   const pidFile = pjoin(dir, "serve.pid");
   const stateFile = pjoin(dir, "state.json");
@@ -91890,7 +91906,7 @@ async function liveCommand(second, args) {
           const len = Math.min(size2 - offset, 4 * 1024 * 1024);
           const buf = Buffer.alloc(len);
           readSync2(fd, buf, 0, len, offset);
-          closeSync2(fd);
+          closeSync3(fd);
           const text2 = buf.toString("utf8");
           const cut = text2.lastIndexOf("\n");
           return cut < 0 ? { text: "", offset } : { text: text2.slice(0, cut + 1), offset: offset + Buffer.byteLength(text2.slice(0, cut + 1)) };

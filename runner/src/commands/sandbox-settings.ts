@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { serverOf } from "../lib/ways.js";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { readPortsRecord } from "../lib/ports.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, REDACT_FILE, startedSecretValues, stopApp, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -37,7 +37,7 @@ const MAX_VALUE = 4096;
 /** Names a setting may never take: the factory's own, the runner's, and what loads code before the app starts. */
 const FORBIDDEN_PREFIXES = ["FACTORY_", "GITHUB_", "GH_", "RUNNER_", "ACTIONS_", "BSF_", "INPUT_"];
 const FORBIDDEN_NAMES = new Set([
-  "PATH", "HOME", "SHELL", "USER", "NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
+  "__proto__", "constructor", "prototype", "PATH", "HOME", "SHELL", "USER", "NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
   "BASH_ENV", "ENV", "IFS", "PYTHONPATH", "PYTHONSTARTUP", "RUBYOPT", "PERL5OPT", "JAVA_TOOL_OPTIONS", "NODE_EXTRA_CA_CERTS",
 ]);
 
@@ -60,7 +60,7 @@ function secretNamesOf(m: SandboxManifest, secretBlob?: string): Set<string> {
  */
 export function nameProblem(key: string): string | null {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "a name may only use letters, digits and underscores, and cannot start with a digit";
-  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_PREFIXES.some((p) => key.startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
+  if (FORBIDDEN_NAMES.has(key) || FORBIDDEN_NAMES.has(key.toUpperCase()) || FORBIDDEN_PREFIXES.some((p) => key.toUpperCase().startsWith(p))) return `${key} belongs to the factory or the runner and cannot be set`;
   return null;
 }
 
@@ -92,7 +92,7 @@ export function checkSettings(m: SandboxManifest, pairs: readonly unknown[], sec
     if (secretNames.has(key)) problems.push(`${key} is a secret of this sandbox; secrets come only from the sandbox's own secret, never from a request`);
     else if (bad !== null) problems.push(bad);
     else if (value.length > MAX_VALUE || /[\0\r\n]/.test(value)) problems.push(`the value for ${key} is too long or has a line break`);
-    else if (key in settings) problems.push(`${key} is given twice`);
+    else if (Object.hasOwn(settings, key)) problems.push(`${key} is given twice`);
     else settings[key] = value;
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings };
@@ -168,8 +168,9 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
     const secretName = raw.slice(at + 1);
     const bad = nameProblem(name);
     if (bad !== null) problems.push(bad);
-    else if (name in resolved) problems.push(`${name} is given twice`);
-    else if (!(secretName in secrets)) {
+    else if (Object.hasOwn(resolved, name)) problems.push(`${name} is given twice`);
+    else if (nameProblem(secretName) !== null) problems.push("the reference uses a reserved or invalid secret name");
+    else if (!Object.hasOwn(secrets, secretName)) {
       problems.push(secretNames.has(secretName) ? `${secretName} is a variable's name, not a secret's; name the secret itself` : `there is no secret named ${secretName} in this sandbox's secret`);
     } else {
       resolved[name] = secrets[secretName] as string;
@@ -218,6 +219,7 @@ export async function restartApp(opts: {
   readonly settings: Readonly<Record<string, string>>;
   readonly unset?: readonly string[];
   readonly settingsAlreadyChecked?: boolean;
+  readonly logDir?: string;
   readonly infoFile?: string;
   readonly secretBlob?: string;
   /** For a test: how the app is stopped and started. */
@@ -236,22 +238,35 @@ export async function restartApp(opts: {
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
-  const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
+  const logDir = opts.logDir ?? join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
   mkdirSync(logDir, { recursive: true });
-  (opts.stop ?? stopApp)();
+  // A failed launch can still log the requested values. Keep them on the
+  // runner's redaction list before starting the process.
+  const secrets = [...new Set([...startedSecretValues(logDir), ...Object.values(opts.settings)])];
+  writeFileSync(join(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 0o600 });
   const out = openSync(join(logDir, "app.log"), "a");
-  const launched = await (opts.launch ?? launchApp)({
+  const stop = opts.stop ?? stopApp;
+  const launch = (env: Readonly<Record<string, string>>) => (opts.launch ?? launchApp)({
     command: hostAppCommand(m.commands.build, server.command),
     workspace: opts.workspace,
     first: null,
-    env: nextEnv,
+    env,
     out,
     appUrl: server.address,
     patient: m.commands.build !== null,
   });
   const shown = names.length === 0 ? "its first settings" : `${names.length} setting(s) set: ${names.join(", ")}`;
-  if (launched.status === null) {
-    return { ok: false, message: `the app did not answer after it was started again with ${shown}; its log is in the app log`, names };
+  try {
+    stop();
+    const launched = await launch(nextEnv);
+    if (launched.status === null) {
+      stop();
+      const restored = await launch(opts.env);
+      const recovery = restored.status === null ? "The previous settings also failed to start." : "The previous settings are running again.";
+      return { ok: false, message: `the app did not answer with ${shown}. ${recovery} See the app log for details.`, names };
+    }
+  } finally {
+    closeSync(out);
   }
   if (opts.infoFile !== undefined && existsSync(opts.infoFile)) {
     try {
@@ -370,14 +385,14 @@ export function editHandler(ctx: {
     try {
       const report = await (ctx.restart ?? restartApp)({
         manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, settings: checked.settings, infoFile: ctx.infoFile,
-        unset: checked.unset, settingsAlreadyChecked: true,
+        unset: checked.unset, settingsAlreadyChecked: true, logDir: ctx.logDir,
         ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
       });
       const r = body as { label: EditLabel; why: string };
       if (report.ok) {
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
-        const why = redactValues(r.why, Object.values(parseDotenv(ctx.secretBlob ?? "")));
+        const why = redactValues(r.why, [...Object.values(parseDotenv(ctx.secretBlob ?? "")), ...startedSecretValues(ctx.logDir), ...Object.values(checked.settings)]);
         const shared = body as { secret_as?: readonly string[] };
         const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [] } : undefined;
         recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: checked.names, ...(recipe === undefined ? {} : { recipe }) });
