@@ -7,7 +7,7 @@ import {
   runRollup, pausedPipelines, OPEN_STATUSES, indexSpend, budgetMonthSpend,
   type RunSummary, type WorkItemSummary, type Metrics, type BudgetState,
 } from "./rollup.js";
-import type { Pipeline } from "../lib/types.js";
+import type { Pipeline, Policy } from "../lib/types.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
 /**
@@ -48,6 +48,7 @@ export interface RollupOptions {
   readonly plan?: boolean;
   readonly forceHardening?: boolean;
   readonly includeHardeningComments?: boolean;
+  readonly hardeningPolicy?: Policy;
   /** Squash the media ref when the month changed since the last squash. */
   readonly mediaRetentionMonths?: number;
 }
@@ -195,6 +196,7 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
         gh: opts.gh, now: opts.now, runs: runs,
         force: opts.forceHardening === true,
         includeRepositoryComments: opts.includeHardeningComments === true,
+        ...(opts.hardeningPolicy === undefined ? {} : { policy: opts.hardeningPolicy }),
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status)),
       });
       if (filed.filed !== null) {

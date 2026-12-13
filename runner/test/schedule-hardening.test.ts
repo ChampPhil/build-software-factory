@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { capturedSince, recentFactoryPushes, recentPrComments, scheduledBody } from "../src/commands/schedule-hardening.js";
+import { capturedSince, recentFactoryPushes, recentPrComments, scheduledBody, scheduledIssues } from "../src/commands/schedule-hardening.js";
 import type { GitHub } from "../src/lib/github.js";
+import type { Policy } from "../src/lib/types.js";
 import type { HookSaidRecord } from "../src/lib/store.js";
 
 const run = (id: string, at: string[]) => ({ id, human_corrections: at.map((a, i) => ({ at: a, by: "p", kind: "review_comment", text: `fix ${i}` })) });
@@ -77,4 +78,42 @@ it("reads human pushes to factory branches before any pull request exists", asyn
     url: `https://github.com/o/r/compare/${before}...${head}`,
   }]);
   expect(comparisons).toEqual([`repos/o/r/compare/${before}...${head}`]);
+});
+
+it("includes an older open hardening issue once and reviews edited wording again", async () => {
+  const at = "2026-12-01T10:00:00Z";
+  const request = {
+    number: 140,
+    title: "Require README sections",
+    body: "Check every service README.",
+    html_url: "https://github.com/o/r/issues/140",
+    updated_at: at,
+    author_association: "OWNER",
+    user: { login: "owner", type: "User" },
+  };
+  const policy: Policy = {
+    schema: "policy/1",
+    trust: { associations: ["OWNER"], accept_label: "factory:accept", harden_label: "custom:hardening" },
+    paths: { definition: [], guardrails: [], tests: [], protected: [], baselines: [], coverage: [] },
+    pipelines: {},
+    tests: { declared_edits: "required" },
+    weakening: { requires: "trusted_human_approval", detects: [] },
+  };
+  const read = (body: string) => ({
+    repo: "o/r",
+    get: async (path: string) => path.includes("/issues?") ? [
+      { ...request, body },
+      { ...request, number: 141, pull_request: {} },
+      { ...request, number: 142, author_association: "NONE", user: { login: "external", type: "User" } },
+      { ...request, number: 143, user: { login: "agent[bot]", type: "Bot" } },
+    ] : { permission: "read" },
+  }) as unknown as GitHub;
+  const first = await scheduledIssues(read(request.body), policy, {});
+  expect(first.captured).toEqual([{
+    at, by: "owner", kind: "hardening request", text: "Require README sections\n\nCheck every service README.",
+    url: request.html_url,
+  }]);
+  expect(Object.keys(first.fingerprints)).toEqual(["140"]);
+  expect((await scheduledIssues(read(request.body), policy, first.fingerprints)).captured).toEqual([]);
+  expect((await scheduledIssues(read("Include new service READMEs."), policy, first.fingerprints)).captured).toHaveLength(1);
 });
