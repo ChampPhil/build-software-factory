@@ -239,6 +239,7 @@ describe("criterion (v0.2): when the budget is used, every pipeline pauses excep
   it("pauses gardening once the plain budget is spent, and leaves product work's grace running", () => {
     const paused = pausedPipelines({ ...base, spentUsd: { gardening: 50, product_work: 150 } });
     expect(paused).toContain("gardening");
+    expect(paused).toContain("conflict");
     expect(paused).not.toContain("product_work");
   });
 

@@ -288,18 +288,17 @@ export interface BudgetState {
   readonly limitMinutes: number | null;
   readonly spentUsd: Readonly<Record<string, number>>;
   readonly spentMinutes: Readonly<Record<string, number>>;
-  /** Product work (and conflict resolution) may spend past the plain limit, up to this percentage of it. */
+  /** Product work may spend past the plain limit, up to this percentage of it. */
   readonly productHardStopPct: number;
   /** When given, the pipelines that cannot start a run now, decided from the budget record. */
   readonly paused?: readonly Pipeline[];
 }
 
-const URGENT: ReadonlySet<Pipeline> = new Set(["product_work", "conflict"]);
 const ALL_PIPELINES: readonly Pipeline[] = ["product_work", "conflict", "gardening", "hardening", "definition", "factory_health"];
 
 /**
  * Every pipeline pauses once total spend and holds reach the monthly limit.
- * Product work (and conflict resolution, the same urgent kind of work) may
+ * Product work may
  * keep going past it, up to the hard-stop percentage, because it is the work
  * a person is waiting on.
  */
@@ -309,7 +308,7 @@ export function pausedPipelines(state: BudgetState): readonly Pipeline[] {
   const totalMin = Object.values(state.spentMinutes).reduce((a, b) => a + b, 0);
   const paused: Pipeline[] = [];
   for (const pipeline of ALL_PIPELINES) {
-    const urgent = URGENT.has(pipeline);
+    const urgent = pipeline === "product_work";
     const usdCap = urgent ? (state.limitUsd * state.productHardStopPct) / 100 : state.limitUsd;
     const minCap = state.limitMinutes === null ? null : urgent ? (state.limitMinutes * state.productHardStopPct) / 100 : state.limitMinutes;
     if (totalUsd >= usdCap) { paused.push(pipeline); continue; }

@@ -63,7 +63,7 @@ export interface BudgetLimits {
   readonly monthlyUsd: number;
   readonly perItemUsd?: number;
   /**
-   * Product work (and conflict resolution, the same urgent kind of work) may
+   * Product work may
    * run past the plain monthly budget, up to this percentage of it, since it
    * is the work a person is waiting on. Everything else stops at 100%.
    */
@@ -90,7 +90,7 @@ export const emptyBudget = (now: string): BudgetDoc => ({
 
 /** Pipelines whose work is urgent enough to run past the plain monthly cap, up to the hard-stop percentage. */
 function isUrgent(pipeline: string): boolean {
-  return pipeline === "product_work" || pipeline === "conflict";
+  return pipeline === "product_work";
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -148,8 +148,8 @@ export type ReserveOutcome =
 
 /**
  * What is left to hand out for one pipeline: everything else stops once the
- * month's total spend and holds reach the monthly budget; product work (and
- * conflict resolution) may keep going past it, up to the hard-stop
+ * month's total spend and holds reach the monthly budget. Product work may
+ * keep going past it, up to the hard-stop
  * percentage, because it is the work a person is waiting on.
  */
 export function availableUsd(doc: BudgetDoc, limits: BudgetLimits, pipeline: string): { usd: number; because: string } {

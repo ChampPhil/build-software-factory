@@ -14,7 +14,7 @@ const LIMITS: BudgetLimits = {
   monthlyUsd: 35,
   productHardStopPct: 110,
 };
-/** Product work's hard-stop grace, in dollars: the real ceiling for that pipeline (and conflict resolution). */
+/** Product work's hard-stop grace, in dollars: the real ceiling for that pipeline. */
 const HARD_STOP = (LIMITS.monthlyUsd * LIMITS.productHardStopPct) / 100;
 
 const step = (over: Partial<ReserveRequest> = {}): ReserveRequest => ({
@@ -135,6 +135,7 @@ describe("reserve", () => {
     // still spend into its 10% grace, because that is work a person is waiting on.
     const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 35 } };
     expect(reserve(doc, step({ pipeline: "gardening" }), LIMITS, NOW).ok).toBe(false);
+    expect(reserve(doc, step({ pipeline: "conflict" }), LIMITS, NOW).ok).toBe(false);
     expect(reserve(doc, step(), LIMITS, NOW).ok).toBe(true);
   });
 

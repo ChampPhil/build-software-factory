@@ -36228,7 +36228,7 @@ function pausedPipelines(state) {
   const totalMin = Object.values(state.spentMinutes).reduce((a, b) => a + b, 0);
   const paused = [];
   for (const pipeline of ALL_PIPELINES) {
-    const urgent = URGENT.has(pipeline);
+    const urgent = pipeline === "product_work";
     const usdCap = urgent ? state.limitUsd * state.productHardStopPct / 100 : state.limitUsd;
     const minCap = state.limitMinutes === null ? null : urgent ? state.limitMinutes * state.productHardStopPct / 100 : state.limitMinutes;
     if (totalUsd >= usdCap) {
@@ -36242,7 +36242,7 @@ function pausedPipelines(state) {
   }
   return paused;
 }
-var WAIT_HOLD_MINUTES, OPEN_STATUSES, URGENT, ALL_PIPELINES;
+var WAIT_HOLD_MINUTES, OPEN_STATUSES, ALL_PIPELINES;
 var init_rollup = __esm({
   "src/commands/rollup.ts"() {
     "use strict";
@@ -36251,7 +36251,6 @@ var init_rollup = __esm({
     init_intake();
     WAIT_HOLD_MINUTES = 15;
     OPEN_STATUSES = /* @__PURE__ */ new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
-    URGENT = /* @__PURE__ */ new Set(["product_work", "conflict"]);
     ALL_PIPELINES = ["product_work", "conflict", "gardening", "hardening", "definition", "factory_health"];
   }
 });
@@ -39431,7 +39430,7 @@ __export(budget_exports, {
 import { existsSync as existsSync35, readFileSync as readFileSync38, readdirSync as readdirSync19, statSync as statSync13 } from "node:fs";
 import { join as join45 } from "node:path";
 function isUrgent(pipeline) {
-  return pipeline === "product_work" || pipeline === "conflict";
+  return pipeline === "product_work";
 }
 function dailyRoleLimitUsd(setting) {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(setting ?? "");
@@ -89854,15 +89853,15 @@ async function main(argv) {
         const loadedM = loadManifest(process.cwd());
         setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
       }
-      let workItem = "";
+      let linked;
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
         const files2 = await readOrSay("the files this PR changes", () => new GitHub({ repo: requireRepo() }).pullFiles(ev.pr), [], "It is treated as a change to more than the factory's own files, so the verifier checks it.");
         if (files2.length > 0 && files2.every((f) => f.filename.startsWith(".factory/"))) {
           const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
           const ledger = await new FactoryStore4(new GitHub({ repo: requireRepo() })).ledger(nowIso());
-          workItem = ledger.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          definitionOnly = workItem === "";
+          linked = ledger.open.find((o) => o.pr === ev.pr);
+          definitionOnly = linked === void 0;
           if (definitionOnly) {
             process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
           }
@@ -89871,16 +89870,17 @@ async function main(argv) {
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {
         const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
         const store = new FactoryStore4(new GitHub({ repo: requireRepo() }));
-        for (let i = 0; i < 20 && workItem === ""; i++) {
+        for (let i = 0; i < 20 && linked === void 0; i++) {
           const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
-          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          if (workItem === "") await new Promise((r) => setTimeout(r, 15e3));
+          linked = ledger?.open.find((o) => o.pr === ev.pr);
+          if (linked === void 0) await new Promise((r) => setTimeout(r, 15e3));
         }
-        if (workItem === "") process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against
+        if (linked === void 0) process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against
 `);
       }
-      setOutput("work_item", workItem);
-      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || workItem !== "")));
+      setOutput("work_item", linked?.work_item ?? "");
+      setOutput("pipeline", linked?.pipeline ?? "review");
+      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || linked !== void 0)));
       for (const r of plan.reasons) process.stdout.write(`  ${r}
 `);
       return 0;

@@ -1115,7 +1115,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // The verifier checks a factory change against its work item's spec.
       // The run links its PR to the item as soon as the build opens it; wait
       // a little for that link rather than verify against nothing.
-      let workItem = "";
+      let linked: { readonly work_item: string; readonly pipeline: string } | undefined;
       // A factory PR that touches only .factory/ and has no request linked to
       // it (setup, a sandbox amendment) has nothing for the verifier to check
       // against, and policy already requires a person to approve it. A
@@ -1130,8 +1130,8 @@ async function main(argv: readonly string[]): Promise<number> {
           const { FactoryStore } = await import("./lib/store.js");
           // No catch: a list that cannot be read must not look like "no request is linked", which skips the verifier.
           const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso());
-          workItem = ledger.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          definitionOnly = workItem === "";
+          linked = ledger.open.find((o) => o.pr === ev.pr);
+          definitionOnly = linked === undefined;
           if (definitionOnly) {
             process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
           }
@@ -1140,19 +1140,20 @@ async function main(argv: readonly string[]): Promise<number> {
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {
         const { FactoryStore } = await import("./lib/store.js");
         const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
-        for (let i = 0; i < 20 && workItem === ""; i++) {
+        for (let i = 0; i < 20 && linked === undefined; i++) {
           const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
-          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
-          if (workItem === "") await new Promise((r) => setTimeout(r, 15_000));
+          linked = ledger?.open.find((o) => o.pr === ev.pr);
+          if (linked === undefined) await new Promise((r) => setTimeout(r, 15_000));
         }
-        if (workItem === "") process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against\n`);
+        if (linked === undefined) process.stdout.write(`  no work item is linked to PR #${ev.pr}, so there is no spec to verify against\n`);
       }
-      setOutput("work_item", workItem);
+      setOutput("work_item", linked?.work_item ?? "");
+      setOutput("pipeline", linked?.pipeline ?? "review");
       // A factory change with no item to verify against does not pass by
       // skipping verification: the verifier runs and fails for want of a
       // spec. A human PR asking for it with the label gets it when it is
       // linked to an item, and is told otherwise.
-      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || workItem !== "")));
+      setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || linked !== undefined)));
       for (const r of plan.reasons) process.stdout.write(`  ${r}\n`);
       return 0;
     }

@@ -36,6 +36,7 @@ jobs:
       agent_verification: ${{ steps.plan.outputs.agent_verification }}
       commit: ${{ steps.plan.outputs.commit }}
       work_item: ${{ steps.plan.outputs.work_item }}
+      pipeline: ${{ steps.plan.outputs.pipeline }}
       pr_number: ${{ steps.plan.outputs.pr_number }}
       # 'false' only when told not to judge: on the PR that installs the
       # factory, or for a label that changes nothing. An older runner on the
@@ -456,7 +457,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification
       model: ${{ needs.plan.outputs.model_verifier }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
@@ -500,7 +501,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-agent-verification-host
       model: ${{ needs.plan.outputs.model_verifier }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
@@ -628,7 +629,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
     secrets: inherit
@@ -696,7 +697,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-1
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 2
@@ -759,7 +760,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-2
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 3
@@ -822,7 +823,7 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-3
       model: ${{ needs.plan.outputs.model_briefer }}
       work_item: ${{ needs.plan.outputs.work_item }}
-      pipeline: product_work
+      pipeline: ${{ needs.plan.outputs.pipeline || 'review' }}
       pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
       commit: ${{ needs.plan.outputs.commit }}
       attempt: 4
