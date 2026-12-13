@@ -2243,6 +2243,30 @@ const FORWARD_MARK = "bsf-port-forward";
  * logFile: the request log, on the runner.
  * mirror: a copy refreshed every few seconds where the agent can read it.
  */
+/** Restore the browser address when an in-run repair starts an app that failed its first boot. */
+export async function exposeRecoveredSandbox(infoFile: string, original: URL, logDir: string, browserAppPort: number): Promise<void> {
+  if (!existsSync(infoFile)) return;
+  const text = readFileSync(infoFile, "utf8");
+  const info = JSON.parse(text) as Record<string, unknown>;
+  if (typeof info["url"] === "string" || !PORT_POOL.includes(browserAppPort)) return;
+  const originalPort = Number(original.port || (original.protocol === "https:" ? 443 : 80));
+  let requests: string | null = null;
+  if (browserAppPort !== originalPort) {
+    const log = join(logDir, "requests.jsonl");
+    requests = join(dirname(infoFile), "requests.jsonl");
+    writeFileSync(log, "");
+    forwardHttp(browserAppPort, originalPort, log, requests);
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !(await portOpen(browserAppPort))) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  delete info["error"];
+  delete info["log_tail"];
+  const url = `${original.protocol}//host.docker.internal:${browserAppPort}${original.pathname}${original.search}`;
+  writeFileSync(infoFile, `${JSON.stringify({ ...info, url, request_log: requests }, null, 2)}\n`);
+}
+
 function forwardHttp(listen: number, to: number, logFile: string, mirror: string): void {
   try { mkdirSync(dirname(mirror), { recursive: true }); } catch { /* the mirror is a convenience */ }
   spawn(process.execPath, ["--input-type=module", "-e", HTTP_FORWARD_SOURCE, String(listen), String(to), logFile, mirror, FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();

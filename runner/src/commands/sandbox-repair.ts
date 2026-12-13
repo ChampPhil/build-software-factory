@@ -1,5 +1,5 @@
 import { assertValid } from "../lib/schema.js";
-import { applyServiceEdits, commandEdits, serviceEdits } from "./sandbox-recipe-edits.js";
+import { appPortEdit, applyAppEdits, applyServiceEdits, commandEdits, serviceEdits } from "./sandbox-recipe-edits.js";
 import { assertTestCredentials } from "./sandbox.js";
 import { nameProblem } from "./sandbox-settings.js";
 import type { SandboxManifest } from "./sandbox.js";
@@ -8,17 +8,17 @@ import type { SandboxManifest } from "./sandbox.js";
 export function applySandboxRepair(manifest: SandboxManifest, edits: unknown): SandboxManifest {
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
   let services = manifest.services;
-  let commands = manifest.commands;
+  let app = manifest;
   const env = new Map(manifest.env.map((v) => [v.name, v]));
   for (const edit of edits as readonly unknown[]) {
-    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services", "commands"].includes(key))) {
+    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services", "commands", "app_port"].includes(key))) {
       throw new Error("Use setting names, test credential references, service edits, or commands in a shared repair.");
     }
-    const { why, unset, secret_as: aliases, services: add, remove_services: remove, commands: commandChange } = edit as Record<string, unknown>;
+    const { why, unset, secret_as: aliases, services: add, remove_services: remove, commands: commandChange, app_port: appPort } = edit as Record<string, unknown>;
     if (typeof why !== "string" || why.trim() === "" || why.length > 300 || !Array.isArray(unset) || !Array.isArray(aliases) || unset.length + aliases.length > 20) {
       throw new Error("Each sandbox edit must give a reason and at most 20 setting names or references.");
     }
-    if (commandChange !== undefined) commands = { ...commands, ...commandEdits(commandChange) };
+    if (commandChange !== undefined || appPort !== undefined) app = applyAppEdits(app, commandEdits(commandChange), appPortEdit(appPort));
     const serviceChange = serviceEdits({ ...manifest, services }, add, remove);
     for (const service of serviceChange.services ?? []) assertTestCredentials(service.env ?? {});
     services = applyServiceEdits(services, serviceChange);
@@ -36,7 +36,7 @@ export function applySandboxRepair(manifest: SandboxManifest, edits: unknown): S
       env.set(name, { name, secret, kind: "test_mode", why: why.replace(/\s+/g, " ").trim() });
     }
   }
-  const candidate = { ...manifest, services, commands, env: [...env.values()] };
+  const candidate = { ...app, services, env: [...env.values()] };
   assertValid("sandbox", candidate);
   return candidate;
 }

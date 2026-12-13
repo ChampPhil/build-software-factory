@@ -8,9 +8,10 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { sandboxControlAuthorized, sandboxControlHeaders, sandboxControlTokenFile } from "../lib/sandbox-control.js";
 import { readPortsRecord } from "../lib/ports.js";
-import { applyServiceEdits, commandEdits, serviceEdits, type CommandEdits, type ServiceEdits } from "./sandbox-recipe-edits.js";
+import { sandboxPreviewControl } from "./sandbox-preview.js";
+import { appPortEdit, applyAppEdits, applyServiceEdits, commandEdits, serviceEdits, type CommandEdits, type ServiceEdits } from "./sandbox-recipe-edits.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { appLogFor, assertTestCredentials, launchApp, redactValues, hostAppCommand, parseDotenv, replaceSandboxServices, REDACT_FILE, startedSecretValues, stopApp, shellBase, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, assertTestCredentials, exposeRecoveredSandbox, httpProbe, launchApp, redactValues, hostAppCommand, parseDotenv, replaceSandboxServices, REDACT_FILE, secretValuesOf, startedSecretValues, stopApp, shellBase, stripHostSecrets, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -116,6 +117,7 @@ export type EditLabel = "for_this_check" | "sandbox_is_wrong";
  * request: the runner looks `SECRET_NAME` up itself.
  */
 export interface EditRequest extends ServiceEdits {
+  readonly app_port?: number;
   readonly commands?: CommandEdits;
   readonly label: EditLabel;
   /** One line: what needed this, for the run record and, when the edit is `sandbox_is_wrong`, for the amendment's PR. */
@@ -127,7 +129,7 @@ export interface EditRequest extends ServiceEdits {
 
 /** An edit, checked. Carries only names: a value is resolved on the runner and never printed. */
 export type EditCheck =
-  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[]; readonly serviceChange: ServiceEdits; readonly commands: CommandEdits }
+  | { readonly ok: true; readonly settings: Record<string, string>; readonly names: readonly string[]; readonly unset: readonly string[]; readonly serviceChange: ServiceEdits; readonly commands: CommandEdits; readonly appPort: number | undefined }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 const MAX_EDITS = MAX_SETTINGS;
@@ -157,8 +159,11 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   const credentialValues = Object.values(secrets);
   let serviceChange: ServiceEdits = {};
   let commands: CommandEdits = {};
+  let appPort: number | undefined;
   try {
     commands = commandEdits(r["commands"]);
+    appPort = appPortEdit(r["app_port"]);
+    if (commands.run !== undefined || appPort !== undefined) applyAppEdits(m, commands, appPort);
     for (const text of Object.values(commands)) {
       if (text !== null && redactValues(text, credentialValues) !== text) {
         throw new Error("Keep stored test credential values out of command recipes.");
@@ -175,9 +180,9 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   } catch (error) {
     problems.push((error as Error).message);
   }
-  const count = set.length + secretAs.length + unset.length + Object.keys(commands).length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
+  const count = set.length + secretAs.length + unset.length + Object.keys(commands).length + (appPort === undefined ? 0 : 1) + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service or command");
+  if (count === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service, command, or port");
   if (count > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
@@ -226,7 +231,7 @@ export function checkEdit(m: SandboxManifest, req: unknown, secretBlob?: string)
   } catch (error) {
     problems.push((error as Error).message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove, serviceChange, commands };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names, unset: remove, serviceChange, commands, appPort };
 }
 
 /** What a restart did. Never carries a value. */
@@ -348,6 +353,7 @@ export const EDITS_FILE = "edits.json";
 
 /** One free in-run sandbox edit, as recorded for the run record. Never carries a value. */
 export interface SharedRecipeEdit extends ServiceEdits {
+  readonly app_port?: number;
   readonly commands?: CommandEdits;
   readonly why: string;
   readonly unset: readonly string[];
@@ -393,6 +399,8 @@ export function editHandler(ctx: {
   readonly workspace: string;
   readonly env: Record<string, string>;
   readonly commands?: CommandEdits;
+  readonly preview?: ReturnType<typeof sandboxPreviewControl>;
+  readonly browserAppPort?: number;
   readonly infoFile: string;
   readonly logDir: string;
   readonly secretBlob?: string;
@@ -402,6 +410,8 @@ export function editHandler(ctx: {
 }): (body: unknown) => Promise<{ readonly status: number; readonly body: RestartReport }> {
   let busy = false;
   let services = ctx.manifest.services;
+  let appPort: number | undefined;
+  const preview = ctx.preview ?? sandboxPreviewControl();
   const replace = ctx.replaceServices ?? replaceSandboxServices;
   const restart = ctx.restart ?? restartApp;
   return async (body) => {
@@ -411,6 +421,8 @@ export function editHandler(ctx: {
     busy = true;
     try {
       const commandNames = Object.keys(checked.commands);
+      if (checked.appPort !== undefined) commandNames.push("app port");
+      const nextPort = checked.appPort ?? appPort;
       if (commandNames.length > 0 && ctx.commands === undefined) {
         return { status: 400, body: { ok: false, message: "This controller cannot replace sandbox commands.", names: [] } };
       }
@@ -440,7 +452,37 @@ export function editHandler(ctx: {
         message: "The sandbox was updated for this run.",
         names: [...checked.names, ...serviceNames, ...commandNames],
       };
-      if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
+      const original = serverOf(ctx.manifest);
+      const restartPreview = original !== null && (
+        checked.commands.run !== undefined || checked.commands.build !== undefined || checked.appPort !== undefined ||
+        (preview.active && (checked.names.length > 0 || serviceNames.length > 0))
+      );
+      if (restartPreview) {
+        try {
+          const candidate = applyAppEdits(ctx.manifest, { ...ctx.commands, ...checked.commands }, nextPort);
+          const edited = serverOf(candidate);
+          if (edited === null) throw new Error("The changed recipe did not name an app to start.");
+          const probe = new URL(edited.address);
+          const publicUrl = new URL(original.address);
+          const portOf = (url: URL) => Number(url.port || (url.protocol === "https:" ? 443 : 80));
+          const nextEnv = { ...ctx.env, ...checked.settings };
+          for (const key of checked.unset) delete nextEnv[key];
+          const credentials = secretValuesOf(ctx.manifest, nextEnv, ctx.secretBlob);
+          const env = Object.fromEntries(Object.entries(stripHostSecrets(candidate, nextEnv))
+            .filter(([, value]) => !credentials.includes(value)));
+          await preview.replace({
+            workspace: ctx.workspace, env, services: nextServices, build: candidate.commands.build, run: edited.command,
+            port: portOf(probe), probe, logDir: ctx.logDir,
+          }, portOf(publicUrl));
+          if (ctx.browserAppPort !== undefined) await exposeRecoveredSandbox(ctx.infoFile, publicUrl, ctx.logDir, ctx.browserAppPort);
+        } catch (error) {
+          if (nextServices !== services) await replace(nextServices, services);
+          if (!preview.active) {
+            if ((await httpProbe(original.address, 1000)).status === null) await restart({ ...app, settings: {} });
+          }
+          return { status: 502, body: { ok: false, message: redactValues((error as Error).message, hidden), names: report.names } };
+        }
+      } else if (checked.names.length > 0 && original !== null) {
         try {
           report = await restart({ ...app, settings: checked.settings, unset: checked.unset });
         } catch (error) {
@@ -455,12 +497,13 @@ export function editHandler(ctx: {
       const r = body as { label: EditLabel; why: string };
       if (report.ok) {
         services = nextServices;
+        appPort = nextPort;
         if (ctx.commands !== undefined) Object.assign(ctx.commands, checked.commands);
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why = redactValues(r.why, hidden);
         const shared = body as { secret_as?: readonly string[] };
-        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...(commandNames.length > 0 ? { commands: checked.commands } : {}) } : undefined;
+        const recipe = r.label === "sandbox_is_wrong" ? { why, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...(Object.keys(checked.commands).length > 0 ? { commands: checked.commands } : {}), ...(checked.appPort === undefined ? {} : { app_port: checked.appPort }) } : undefined;
         recordEdit(ctx.logDir, { at: (ctx.now ?? (() => new Date().toISOString()))(), label: r.label, why, names: [...checked.names, ...serviceNames, ...commandNames], ...(recipe === undefined ? {} : { recipe }) });
       }
       return { status: report.ok ? 200 : 502, body: report };
@@ -611,6 +654,7 @@ export function spawnControl(opts: {
   readonly infoFile: string;
   readonly env: Readonly<Record<string, string>>;
   readonly port?: number;
+  readonly browserAppPort?: number;
 }): void {
   const cli = process.argv[1];
   if (cli === undefined) return;
@@ -627,7 +671,7 @@ export function spawnControl(opts: {
     stdio: ["pipe", log, log],
   });
   closeSync(log);
-  child.stdin?.end(JSON.stringify({ env: opts.env, token, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
+  child.stdin?.end(JSON.stringify({ env: opts.env, token, browserAppPort: opts.browserAppPort, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
   child.unref();
 }
 

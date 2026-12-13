@@ -1,3 +1,4 @@
+import { serverOf } from "../lib/ways.js";
 import { assertValid } from "../lib/schema.js";
 import type { SandboxManifest } from "./sandbox.js";
 
@@ -52,7 +53,7 @@ export function applyServiceEdits(services: readonly Service[], changes: Service
   return [...next.values()];
 }
 
-export type EditableCommand = "build" | "test" | "coverage";
+export type EditableCommand = "build" | "run" | "test" | "coverage";
 export type CommandEdits = Partial<Record<EditableCommand, string | null>>;
 
 export function commandEdits(raw: unknown): CommandEdits {
@@ -62,13 +63,46 @@ export function commandEdits(raw: unknown): CommandEdits {
   }
   const edits: CommandEdits = {};
   for (const [name, text] of Object.entries(raw as Record<string, unknown>)) {
-    if (name !== "build" && name !== "test" && name !== "coverage") {
-      throw new Error("The available command edits are build, test, and coverage.");
+    if (name !== "build" && name !== "run" && name !== "test" && name !== "coverage") {
+      throw new Error("The available command edits are build, run, test, and coverage.");
     }
     if (text !== null && (typeof text !== "string" || !text.trim() || text.length > 16_384 || text.includes("\0"))) {
       throw new Error(`Give ${name} a shell command of at most 16,384 characters, or null to remove it.`);
     }
+    if (name === "run" && text === null) throw new Error("Give the edited app a start command.");
     edits[name] = text;
   }
   return edits;
+}
+
+export function appPortEdit(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) {
+    throw new Error("Choose an app port from 1 through 65535.");
+  }
+  return value;
+}
+
+/** Apply the same start command and port to legacy and multi-way recipes. */
+export function applyAppEdits(manifest: SandboxManifest, commands: CommandEdits, port?: number): SandboxManifest {
+  const edited = { ...manifest, commands: { ...manifest.commands, ...commands } };
+  if (commands.run === undefined && port === undefined) return edited;
+  const server = serverOf(manifest);
+  if (server === null) throw new Error("The sandbox needs an existing app address before it can edit the start command or port.");
+  const url = new URL(server.address);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error("The sandbox app must use a loopback address.");
+  }
+  if (port !== undefined) url.port = String(port);
+  let updated = false;
+  const ways = manifest.use?.ways.map((way) => {
+    if (updated || way.reach.trim() !== server.address || way.start !== server.command) return way;
+    updated = true;
+    return { ...way, reach: url.href, start: commands.run ?? way.start };
+  });
+  return {
+    ...edited,
+    ...(manifest.app_url === undefined || manifest.app_url === null ? {} : { app_url: url.href }),
+    ...(manifest.use === undefined || ways === undefined ? {} : { use: { ...manifest.use, ways } }),
+  };
 }

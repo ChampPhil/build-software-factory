@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CommandEdits } from "../src/commands/sandbox-recipe-edits.js";
+import { bootSandboxPreview } from "../src/commands/sandbox-preview.js";
 import { commandFor } from "../src/commands/sandbox-run.js";
 import { applySandboxRepair } from "../src/commands/sandbox-repair.js";
 import { appLogFor, clearContainer, replaceSandboxServices, type SandboxManifest } from "../src/commands/sandbox.js";
@@ -308,3 +309,47 @@ describe("run-local commands", () => {
     expect(repairRecipe.commands.test).toBeNull();
   });
 });
+
+it("changes the app's build, start and private port together before recording the shared repair", async () => {
+  const logDir = mkdtempSync(join(tmpdir(), "bsf-app-edit-"));
+  const commands: CommandEdits = {};
+  const manifest = {
+    ...repairRecipe, tier: "renders" as const, app_url: "http://127.0.0.1:3000/",
+    commands: { ...repairRecipe.commands, run: "npm start" },
+    env: [{ name: "APP_KEY", kind: "test_mode", secret: "DB_PASS", why: "Test credentials" }],
+  };
+  const replace = vi.fn().mockResolvedValue(undefined);
+  const edit = editHandler({
+    manifest, workspace: logDir, env: { APP_KEY: "db-secret-value" }, commands,
+    infoFile: join(logDir, "app.json"), logDir, secretBlob: SECRETS,
+    preview: { active: false, replace, close: vi.fn() },
+  });
+  const result = await edit({
+    label: "sandbox_is_wrong", why: "Repair the app start",
+    commands: { build: "npm run compile", run: "npm run serve" }, app_port: 3001,
+  });
+  expect(result.status).toBe(200);
+  expect(replace).toHaveBeenCalledWith(expect.objectContaining({
+    env: {}, build: "npm run compile", run: "npm run serve", port: 3001,
+  }), 3000);
+  const recorded = readEdits(logDir)[0]?.recipe;
+  const shared = applySandboxRepair(manifest, [recorded]);
+  expect(shared.commands).toMatchObject({ build: "npm run compile", run: "npm run serve" });
+  expect(shared.app_url).toBe("http://127.0.0.1:3001/");
+});
+
+it.runIf(process.env["BSF_SANDBOX_CORPUS"] === "1")("boots a changed app on a private port without exposing the runner", async () => {
+  const workspace = mkdtempSync(join(tmpdir(), "bsf-private-app-"));
+  writeFileSync(join(workspace, "index.html"), "Edited app");
+  const preview = await bootSandboxPreview({
+    workspace, env: {}, build: null, run: 'python3 -m http.server "$PORT" --bind 0.0.0.0',
+    port: 3098, probe: new URL("http://127.0.0.1:3000/"), logDir: join(workspace, "logs"), waitMs: 30_000,
+  });
+  try {
+    const reply = await fetch(`http://${preview.host}:${preview.port}/`);
+    expect(reply.status).toBe(200);
+    expect(await reply.text()).toContain("Edited app");
+  } finally {
+    preview.stop();
+  }
+}, 45_000);

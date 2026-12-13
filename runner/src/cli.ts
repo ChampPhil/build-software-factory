@@ -4255,11 +4255,14 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       // Beside the app, a way for the agent to start it again with other
       // settings (`bsf sandbox restart --set`). It keeps the sandbox's
       // environment in memory on the runner, never where the agent can read it.
-      if (served.url !== null) {
+      if (served.url !== null || (served.appExpected && args["app-may-be-down"] === true)) {
         const { spawnControl } = await import("./commands/sandbox-settings.js");
         const { readPortsRecord } = await import("./lib/ports.js");
         const chosen = readPortsRecord(readFileSync(infoFile, "utf8"));
-        spawnControl({ workspace, infoFile, env: r.resolvedEnv, ...(chosen === null ? {} : { port: chosen.control }) });
+        if (chosen !== null) spawnControl({
+          workspace, infoFile, env: r.resolvedEnv, port: chosen.control,
+          ...(chosen.app === null ? {} : { browserAppPort: chosen.app }),
+        });
       }
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
@@ -4315,8 +4318,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const loaded = loadManifest(process.cwd());
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
-    const { env, token, secretBlob: blob } = JSON.parse(readSync(0, "utf8")) as {
-      env: Record<string, string>; token: string; secretBlob?: string;
+    const { env, token, browserAppPort, secretBlob: blob } = JSON.parse(readSync(0, "utf8")) as {
+      env: Record<string, string>; token: string; browserAppPort?: number; secretBlob?: string;
     };
     if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) die("The sandbox controller needs a fresh run token.");
     const { appLogHandler, controlHandler, editHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
@@ -4325,18 +4328,27 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const { tmpdir: controlTmpdir } = await import("node:os");
     const logDir = join(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     const commands: import("./commands/sandbox-recipe-edits.js").CommandEdits = {};
+    const { sandboxPreviewControl } = await import("./commands/sandbox-preview.js");
+    const preview = sandboxPreviewControl();
+    const edit = editHandler({ manifest: loaded.manifest, workspace, env, commands, preview, infoFile, logDir, ...(browserAppPort === undefined ? {} : { browserAppPort }), ...(blob === undefined ? {} : { secretBlob: blob }) });
+    const restart = controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) });
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+      process.once(signal, () => { preview.close(); process.exit(0); });
+    }
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       token,
-      controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      (body) => preview.active
+        ? edit({ ...(typeof body === "object" && body !== null ? body : {}), label: "for_this_check", why: "Restart the edited sandbox with new settings" })
+        : restart(body),
       runHandler({ manifest: loaded.manifest, workspace, env, commands, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
-      editHandler({ manifest: loaded.manifest, workspace, env, commands, infoFile, logDir, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      edit,
     );
     return await new Promise<number>(() => undefined);
   }
   if (second === "edit") {
-    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...`:
+    // `bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE] [--app-port PORT]...`:
     // a free change to this run's own sandbox. Applies at once, for this run
     // only, and is recorded with its label and reason, never a value. A
     // sandbox_is_wrong edit is carried into the shared recipe once this run
@@ -4352,7 +4364,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const label = args["label"];
     const why = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE] [--app-port PORT]...');
     if (typeof why !== "string" || why.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit, controlUrl } = await import("./commands/sandbox-settings.js");
     const services = typeof args["services"] === "string" ? JSON.parse(readFileSync(args["services"], "utf8")) as import("./commands/sandbox.js").SandboxManifest["services"] : undefined;
@@ -4363,6 +4375,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       label, why, set, unset, secret_as: secretAs,
       ...(services === undefined ? {} : { services }),
       ...(commands === undefined ? {} : { commands }),
+      ...(typeof args["app-port"] !== "string" ? {} : { app_port: Number(args["app-port"]) }),
       ...(removeServices.length === 0 ? {} : { remove_services: removeServices }),
     });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);

@@ -11737,7 +11737,7 @@ var require_utils = __commonJS({
   "../node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
-    var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
+    var isIPv42 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
     var isPort = RegExp.prototype.test.bind(/^\d*$/u);
     var isHexPair = RegExp.prototype.test.bind(/^[\da-f]{2}$/iu);
     var isUnreserved = RegExp.prototype.test.bind(/^[\da-z\-._~]$/iu);
@@ -11838,7 +11838,7 @@ var require_utils = __commonJS({
         const part = parts2[i];
         if (part === "") return void 0;
         if (part.indexOf(".") !== -1) {
-          if (i !== parts2.length - 1 || compression !== -1 && right.length === 0 || !isIPv4(part)) return void 0;
+          if (i !== parts2.length - 1 || compression !== -1 && right.length === 0 || !isIPv42(part)) return void 0;
           hextetCount += 2;
           continue;
         }
@@ -12220,7 +12220,7 @@ var require_utils = __commonJS({
       }
       if (component.host !== void 0) {
         let host = component.host;
-        if (!isIPv4(host)) {
+        if (!isIPv42(host)) {
           let ipV6res = normalizeIPv6(host);
           if (ipV6res.isIPV6 !== true && ipV6res.isIPVFuture !== true) {
             host = normalizePercentEncoding(host, true);
@@ -12258,7 +12258,7 @@ var require_utils = __commonJS({
       escapePreservingEscapes,
       removeDotSegments,
       removeDotSegmentsRelative,
-      isIPv4,
+      isIPv4: isIPv42,
       isUUID,
       normalizeIPv6,
       stringArrayToHexStripped
@@ -12481,7 +12481,7 @@ var require_schemes = __commonJS({
 var require_fast_uri = __commonJS({
   "../node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
-    var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
+    var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4: isIPv42, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
     var VALID_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/u;
     var MALFORMED_SCHEME_ERROR = "URI scheme is malformed.";
@@ -12528,7 +12528,7 @@ var require_fast_uri = __commonJS({
       const resolved = resolveComponent(baseParsed, relativeParsed, schemelessOptions, true);
       const resolvedSchemeHandler = getSchemeHandler(options && options.scheme || resolved.scheme);
       const resolvedHost = resolved.host;
-      const resolvedHostIsIP = resolvedHost !== void 0 && resolvedHost !== "" && (isIPv4(resolvedHost) || normalizeIPv6(resolvedHost).isIPV6);
+      const resolvedHostIsIP = resolvedHost !== void 0 && resolvedHost !== "" && (isIPv42(resolvedHost) || normalizeIPv6(resolvedHost).isIPV6);
       if (hasForbiddenDomainHost(resolved, options || {}, resolvedSchemeHandler, resolvedHostIsIP)) {
         throw new Error(MALFORMED_HOST_ERROR);
       }
@@ -12801,7 +12801,7 @@ var require_fast_uri = __commonJS({
           malformedAuthorityOrPort = true;
         }
         if (parsed.host) {
-          const ipv4result = isIPv4(parsed.host);
+          const ipv4result = isIPv42(parsed.host);
           if (ipv4result === false) {
             const bracketedIPLiteral = isIPLiteral(parsed.host);
             const hasIPLiteralBracket = parsed.host.indexOf("[") !== -1 || parsed.host.indexOf("]") !== -1;
@@ -18852,7 +18852,7 @@ function resolveOnPath(cmd, env, exists = existsSync4) {
   const { delimiter: delimiter2 } = win32;
   const extname10 = (p) => win32.extname(p);
   const isAbsolute7 = (p) => win32.isAbsolute(p);
-  const join87 = (...p) => win32.join(...p);
+  const join88 = (...p) => win32.join(...p);
   const withExt = extname10(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute7(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);
@@ -18860,7 +18860,7 @@ function resolveOnPath(cmd, env, exists = existsSync4) {
   const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter2).filter((d) => d !== "");
   for (const d of dirs) {
     for (const name of withExt) {
-      const p = join87(d, name);
+      const p = join88(d, name);
       if (exists(p)) return p;
     }
   }
@@ -26624,6 +26624,7 @@ __export(sandbox_exports, {
   closedEnv: () => closedEnv,
   defaultScreenshot: () => defaultScreenshot,
   dockerRunArgs: () => dockerRunArgs,
+  exposeRecoveredSandbox: () => exposeRecoveredSandbox,
   findBrowser: () => findBrowser,
   formatPhases: () => formatPhases,
   freezeManifest: () => freezeManifest,
@@ -27935,6 +27936,29 @@ function startedSecretValues(logDir) {
   } catch {
     return [];
   }
+}
+async function exposeRecoveredSandbox(infoFile, original, logDir, browserAppPort) {
+  if (!existsSync15(infoFile)) return;
+  const text2 = readFileSync17(infoFile, "utf8");
+  const info = JSON.parse(text2);
+  if (typeof info["url"] === "string" || !PORT_POOL.includes(browserAppPort)) return;
+  const originalPort = Number(original.port || (original.protocol === "https:" ? 443 : 80));
+  let requests = null;
+  if (browserAppPort !== originalPort) {
+    const log = join23(logDir, "requests.jsonl");
+    requests = join23(dirname4(infoFile), "requests.jsonl");
+    writeFileSync9(log, "");
+    forwardHttp(browserAppPort, originalPort, log, requests);
+    const deadline = Date.now() + 5e3;
+    while (Date.now() < deadline && !await portOpen(browserAppPort)) {
+      await new Promise((resolve13) => setTimeout(resolve13, 50));
+    }
+  }
+  delete info["error"];
+  delete info["log_tail"];
+  const url2 = `${original.protocol}//host.docker.internal:${browserAppPort}${original.pathname}${original.search}`;
+  writeFileSync9(infoFile, `${JSON.stringify({ ...info, url: url2, request_log: requests }, null, 2)}
+`);
 }
 function forwardHttp(listen, to, logFile, mirror) {
   try {
@@ -84511,73 +84535,6 @@ var init_sandbox_control = __esm({
   }
 });
 
-// src/commands/sandbox-recipe-edits.ts
-function serviceEdits(manifest, add2, remove) {
-  if (add2 === void 0 && remove === void 0) return {};
-  if (add2 !== void 0 && !Array.isArray(add2) || remove !== void 0 && !Array.isArray(remove)) {
-    throw new Error("Service edits need lists of service recipes and service names to remove.");
-  }
-  const additions = add2 ?? [];
-  const removals = remove ?? [];
-  if (additions.length + removals.length > 20) throw new Error("Edit at most 20 services at a time.");
-  const names2 = /* @__PURE__ */ new Set();
-  for (const name of removals) {
-    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each service to remove once, by its name.");
-    names2.add(name);
-  }
-  for (const service of additions) {
-    if (service === null || typeof service !== "object" || Array.isArray(service)) throw new Error("Give each service as a recipe.");
-    const { name, image } = service;
-    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each edited service a unique name.");
-    if (typeof image !== "string" || !IMAGE2.test(image)) throw new Error("Give each edited service a valid container image reference.");
-    names2.add(name);
-  }
-  const changes = { services: additions, remove_services: removals };
-  const candidate = { ...manifest, services: applyServiceEdits(manifest.services, changes) };
-  assertValid("sandbox", candidate);
-  const ports = /* @__PURE__ */ new Set();
-  for (const service of candidate.services) {
-    for (const port of /* @__PURE__ */ new Set([service.port, ...service.extra_ports ?? []])) {
-      if (ports.has(port)) throw new Error("Two sandbox services cannot use the same host port.");
-      ports.add(port);
-    }
-  }
-  return changes;
-}
-function applyServiceEdits(services, changes) {
-  if (changes.services === void 0 && changes.remove_services === void 0) return services;
-  const next = new Map(services.map((service) => [service.name, service]));
-  for (const name of changes.remove_services ?? []) next.delete(name);
-  for (const service of changes.services ?? []) next.set(service.name, service);
-  return [...next.values()];
-}
-function commandEdits(raw) {
-  if (raw === void 0) return {};
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("Give command edits as a map of command names to shell text or null.");
-  }
-  const edits = {};
-  for (const [name, text2] of Object.entries(raw)) {
-    if (name !== "build" && name !== "test" && name !== "coverage") {
-      throw new Error("The available command edits are build, test, and coverage.");
-    }
-    if (text2 !== null && (typeof text2 !== "string" || !text2.trim() || text2.length > 16384 || text2.includes("\0"))) {
-      throw new Error(`Give ${name} a shell command of at most 16,384 characters, or null to remove it.`);
-    }
-    edits[name] = text2;
-  }
-  return edits;
-}
-var NAME, IMAGE2;
-var init_sandbox_recipe_edits = __esm({
-  "src/commands/sandbox-recipe-edits.ts"() {
-    "use strict";
-    init_schema();
-    NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-    IMAGE2 = /^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/;
-  }
-});
-
 // src/commands/sandbox-exec.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync70, lstatSync as lstatSync3, realpathSync as realpathSync4 } from "node:fs";
@@ -84623,21 +84580,278 @@ function sandboxExec(workspace, command, env) {
   }
   const runtimeFile = ".factory/sandbox/.runtime.env";
   if (existsSync70(join82(root, runtimeFile))) args.push("--mount", `type=bind,source=/dev/null,target=/workspace/${runtimeFile},readonly`);
-  args.push("--entrypoint", "/bin/bash", IMAGE3, "--noprofile", "--norc", "-ec", COMMAND, "sandbox", command);
+  args.push("--entrypoint", "/bin/bash", IMAGE2, "--noprofile", "--norc", "-ec", COMMAND, "sandbox", command);
   const stdin = Object.entries(env).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !value.includes("\0")).map(([key, value]) => `${key}=${value}\0`).join("");
   return { name, args, stdin };
 }
-var IMAGE3, TOOLS, COMMAND;
+var IMAGE2, TOOLS, COMMAND;
 var init_sandbox_exec = __esm({
   "src/commands/sandbox-exec.ts"() {
     "use strict";
-    IMAGE3 = "ubuntu:24.04";
+    IMAGE2 = "ubuntu:24.04";
     TOOLS = "/opt/hostedtoolcache";
     COMMAND = [
       'mkdir -p "$HOME"',
       'while IFS= read -r -d "" variable; do export "$variable"; done',
       'exec /bin/bash --noprofile --norc -c "$1"'
     ].join("\n");
+  }
+});
+
+// src/commands/sandbox-preview.ts
+var sandbox_preview_exports = {};
+__export(sandbox_preview_exports, {
+  bootSandboxPreview: () => bootSandboxPreview,
+  bridgeSandboxPreview: () => bridgeSandboxPreview,
+  sandboxPreviewControl: () => sandboxPreviewControl
+});
+import { spawn as spawn11, spawnSync as spawnSync12 } from "node:child_process";
+import { randomBytes as randomBytes5 } from "node:crypto";
+import { closeSync as closeSync2, mkdirSync as mkdirSync44, openSync as openSync5 } from "node:fs";
+import { createServer as createServer2, isIPv4, createConnection as createConnection2 } from "node:net";
+import { join as join83 } from "node:path";
+function docker(args) {
+  const result = spawnSync12("docker", [...args], { env: shellBase(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+function serviceAddresses(env, services) {
+  return Object.fromEntries(Object.entries(env).map(([name, value]) => {
+    try {
+      const url2 = new URL(value);
+      if (!["127.0.0.1", "localhost", "[::1]"].includes(url2.hostname)) return [name, value];
+      const service = services.find((candidate) => candidate.port === Number(url2.port));
+      if (service === void 0) return [name, value];
+      url2.hostname = service.name;
+      url2.port = String(service.container_port ?? service.port);
+      return [name, url2.href];
+    } catch {
+      return [name, value];
+    }
+  }));
+}
+async function bootSandboxPreview(opts) {
+  if (process.platform !== "linux") throw new Error("An edited app needs a Linux sandbox runner.");
+  const network = `bsf-app-${randomBytes5(12).toString("hex")}`;
+  const spec = sandboxExec(opts.workspace, hostAppCommand(opts.build, opts.run), {
+    ...serviceAddresses(opts.env, opts.services ?? []),
+    HOST: "0.0.0.0",
+    PORT: String(opts.port)
+  });
+  mkdirSync44(opts.logDir, { recursive: true });
+  const out = openSync5(join83(opts.logDir, "app.log"), "a", 384);
+  let started = false;
+  const connected = [];
+  const stop2 = () => {
+    docker(["rm", "-f", spec.name]);
+    for (const service of connected) docker(["network", "disconnect", network, service]);
+    docker(["network", "rm", network]);
+  };
+  try {
+    if (docker(["network", "create", "--driver", "bridge", "--internal", network]) === null) {
+      throw new Error("The runner could not create a private app network.");
+    }
+    for (const service of opts.services ?? []) {
+      const name = `bsf-${service.name}`;
+      const alias = service.name;
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(alias) || docker(["network", "connect", "--alias", alias, network, name]) === null) {
+        throw new Error("The runner could not connect a sandbox service to the private app network.");
+      }
+      connected.push(name);
+    }
+    const args = spec.args.map((arg) => arg === "--network=none" ? `--network=${network}` : arg);
+    const child = spawn11("docker", args, { env: shellBase(), stdio: ["pipe", out, out] });
+    let exited = false;
+    child.on("exit", () => {
+      exited = true;
+    });
+    child.on("error", () => {
+      exited = true;
+    });
+    child.stdin?.on("error", () => void 0);
+    child.stdin?.end(spec.stdin);
+    const probe2 = new URL(opts.probe);
+    probe2.port = String(opts.port);
+    const deadline = Date.now() + (opts.waitMs ?? 18e4);
+    while (!exited && Date.now() < deadline) {
+      const host = docker(["inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", spec.name]);
+      if (host !== null && isIPv4(host)) {
+        probe2.hostname = host;
+        const answer = await httpProbe(probe2.href, Math.min(2e3, Math.max(deadline - Date.now(), 1)));
+        if (answer.status !== null && answer.status < 500) {
+          started = true;
+          return { host, port: opts.port, stop: stop2 };
+        }
+      }
+      await new Promise((resolve13) => setTimeout(resolve13, 500));
+    }
+    throw new Error("The edited app did not answer on its private port. Check the app log.");
+  } finally {
+    closeSync2(out);
+    if (!started) stop2();
+  }
+}
+async function bridgeSandboxPreview(port, current) {
+  const connections = /* @__PURE__ */ new Set();
+  const server = createServer2((client) => {
+    const target = current();
+    if (target === null) return client.destroy();
+    const remote = createConnection2({ host: target.host, port: target.port });
+    connections.add(client);
+    client.once("close", () => {
+      connections.delete(client);
+      remote.destroy();
+    });
+    client.on("error", () => remote.destroy());
+    remote.on("error", () => client.destroy());
+    remote.once("close", () => client.destroy());
+    client.pipe(remote).pipe(client);
+  });
+  await new Promise((resolve13, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      resolve13();
+    });
+  });
+  return () => {
+    for (const socket of connections) socket.destroy();
+    server.close();
+  };
+}
+function sandboxPreviewControl() {
+  let current = null;
+  let closeBridge = null;
+  return {
+    get active() {
+      return current !== null;
+    },
+    async replace(next, publicPort) {
+      const candidate = await bootSandboxPreview(next);
+      const previous = current;
+      current = candidate;
+      try {
+        if (closeBridge === null) {
+          stopApp();
+          closeBridge = await bridgeSandboxPreview(publicPort, () => current);
+        }
+      } catch (error) {
+        current = previous;
+        candidate.stop();
+        throw error;
+      }
+      previous?.stop();
+    },
+    close() {
+      closeBridge?.();
+      closeBridge = null;
+      current?.stop();
+      current = null;
+    }
+  };
+}
+var init_sandbox_preview = __esm({
+  "src/commands/sandbox-preview.ts"() {
+    "use strict";
+    init_sandbox_exec();
+    init_sandbox();
+  }
+});
+
+// src/commands/sandbox-recipe-edits.ts
+function serviceEdits(manifest, add2, remove) {
+  if (add2 === void 0 && remove === void 0) return {};
+  if (add2 !== void 0 && !Array.isArray(add2) || remove !== void 0 && !Array.isArray(remove)) {
+    throw new Error("Service edits need lists of service recipes and service names to remove.");
+  }
+  const additions = add2 ?? [];
+  const removals = remove ?? [];
+  if (additions.length + removals.length > 20) throw new Error("Edit at most 20 services at a time.");
+  const names2 = /* @__PURE__ */ new Set();
+  for (const name of removals) {
+    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each service to remove once, by its name.");
+    names2.add(name);
+  }
+  for (const service of additions) {
+    if (service === null || typeof service !== "object" || Array.isArray(service)) throw new Error("Give each service as a recipe.");
+    const { name, image } = service;
+    if (typeof name !== "string" || !NAME.test(name) || names2.has(name)) throw new Error("Give each edited service a unique name.");
+    if (typeof image !== "string" || !IMAGE3.test(image)) throw new Error("Give each edited service a valid container image reference.");
+    names2.add(name);
+  }
+  const changes = { services: additions, remove_services: removals };
+  const candidate = { ...manifest, services: applyServiceEdits(manifest.services, changes) };
+  assertValid("sandbox", candidate);
+  const ports = /* @__PURE__ */ new Set();
+  for (const service of candidate.services) {
+    for (const port of /* @__PURE__ */ new Set([service.port, ...service.extra_ports ?? []])) {
+      if (ports.has(port)) throw new Error("Two sandbox services cannot use the same host port.");
+      ports.add(port);
+    }
+  }
+  return changes;
+}
+function applyServiceEdits(services, changes) {
+  if (changes.services === void 0 && changes.remove_services === void 0) return services;
+  const next = new Map(services.map((service) => [service.name, service]));
+  for (const name of changes.remove_services ?? []) next.delete(name);
+  for (const service of changes.services ?? []) next.set(service.name, service);
+  return [...next.values()];
+}
+function commandEdits(raw) {
+  if (raw === void 0) return {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Give command edits as a map of command names to shell text or null.");
+  }
+  const edits = {};
+  for (const [name, text2] of Object.entries(raw)) {
+    if (name !== "build" && name !== "run" && name !== "test" && name !== "coverage") {
+      throw new Error("The available command edits are build, run, test, and coverage.");
+    }
+    if (text2 !== null && (typeof text2 !== "string" || !text2.trim() || text2.length > 16384 || text2.includes("\0"))) {
+      throw new Error(`Give ${name} a shell command of at most 16,384 characters, or null to remove it.`);
+    }
+    if (name === "run" && text2 === null) throw new Error("Give the edited app a start command.");
+    edits[name] = text2;
+  }
+  return edits;
+}
+function appPortEdit(value) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) {
+    throw new Error("Choose an app port from 1 through 65535.");
+  }
+  return value;
+}
+function applyAppEdits(manifest, commands, port) {
+  const edited = { ...manifest, commands: { ...manifest.commands, ...commands } };
+  if (commands.run === void 0 && port === void 0) return edited;
+  const server = serverOf(manifest);
+  if (server === null) throw new Error("The sandbox needs an existing app address before it can edit the start command or port.");
+  const url2 = new URL(server.address);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url2.hostname) || !["http:", "https:"].includes(url2.protocol) || url2.username || url2.password) {
+    throw new Error("The sandbox app must use a loopback address.");
+  }
+  if (port !== void 0) url2.port = String(port);
+  let updated = false;
+  const ways = manifest.use?.ways.map((way) => {
+    if (updated || way.reach.trim() !== server.address || way.start !== server.command) return way;
+    updated = true;
+    return { ...way, reach: url2.href, start: commands.run ?? way.start };
+  });
+  return {
+    ...edited,
+    ...manifest.app_url === void 0 || manifest.app_url === null ? {} : { app_url: url2.href },
+    ...manifest.use === void 0 || ways === void 0 ? {} : { use: { ...manifest.use, ways } }
+  };
+}
+var NAME, IMAGE3;
+var init_sandbox_recipe_edits = __esm({
+  "src/commands/sandbox-recipe-edits.ts"() {
+    "use strict";
+    init_ways();
+    init_schema();
+    NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+    IMAGE3 = /^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/;
   }
 });
 
@@ -84648,10 +84862,10 @@ __export(sandbox_run_exports, {
   commandFor: () => commandFor,
   runManifestCommand: () => runManifestCommand
 });
-import { spawn as spawn11, spawnSync as spawnSync12 } from "node:child_process";
+import { spawn as spawn12, spawnSync as spawnSync13 } from "node:child_process";
 import { request } from "node:http";
 import { tmpdir as tmpdir11 } from "node:os";
-import { join as join83 } from "node:path";
+import { join as join84 } from "node:path";
 function commandFor(m, req, commands = {}) {
   const name = typeof req === "object" && req !== null ? req.name : void 0;
   if (name === "test" || name === "build" || name === "coverage") {
@@ -84684,7 +84898,7 @@ async function runManifestCommand(opts) {
   const secrets = [
     ...Object.values(opts.secretBlob === void 0 ? {} : parseDotenv(opts.secretBlob)),
     ...opts.manifest.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => opts.env[v.name]).filter((v) => v !== void 0),
-    ...startedSecretValues(join83(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
+    ...startedSecretValues(join84(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
   ];
   if (found.isolated && process.platform !== "linux") {
     return { ok: false, exitCode: null, message: "nothing was run: isolated commands need a Linux runner", output: "" };
@@ -84702,7 +84916,7 @@ async function runManifestCommand(opts) {
       size2 += b.length;
       while (size2 > MAX_OUTPUT * 2 && chunks.length > 1) size2 -= Buffer.byteLength(chunks.shift());
     };
-    const child = contained === null ? spawn11("bash", ["-c", found.command], { cwd: opts.workspace, env: { ...base, ...opts.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] }) : spawn11("docker", contained.args, { env: base, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = contained === null ? spawn12("bash", ["-c", found.command], { cwd: opts.workspace, env: { ...base, ...opts.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] }) : spawn12("docker", contained.args, { env: base, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     if (contained !== null) {
       child.stdin?.on("error", () => void 0);
       child.stdin?.end(contained.stdin);
@@ -84720,7 +84934,7 @@ async function runManifestCommand(opts) {
       } catch {
         child.kill("SIGKILL");
       }
-      if (contained !== null) spawnSync12("docker", ["rm", "-f", contained.name], { env: base, stdio: "ignore", timeout: 3e3 });
+      if (contained !== null) spawnSync13("docker", ["rm", "-f", contained.name], { env: base, stdio: "ignore", timeout: 3e3 });
       finish2(null, `the ${found.label} command did not finish in ${Math.round((opts.timeoutMs ?? MAX_RUN_MS) / 6e4)} minutes and was stopped`);
     }, opts.timeoutMs ?? MAX_RUN_MS);
     child.on("error", () => finish2(null, `the ${found.label} command could not be started on the runner`));
@@ -84787,13 +85001,13 @@ __export(sandbox_settings_exports, {
   serveControl: () => serveControl,
   spawnControl: () => spawnControl
 });
-import { randomBytes as randomBytes5 } from "node:crypto";
-import { spawn as spawn12 } from "node:child_process";
-import { closeSync as closeSync2, existsSync as existsSync71, mkdirSync as mkdirSync44, openSync as openSync5, readFileSync as readFileSync78, renameSync as renameSync3, writeFileSync as writeFileSync43 } from "node:fs";
+import { randomBytes as randomBytes6 } from "node:crypto";
+import { spawn as spawn13 } from "node:child_process";
+import { closeSync as closeSync3, existsSync as existsSync71, mkdirSync as mkdirSync45, openSync as openSync6, readFileSync as readFileSync78, renameSync as renameSync3, writeFileSync as writeFileSync43 } from "node:fs";
 import { request as request2 } from "node:http";
 import { tmpdir as tmpdir12 } from "node:os";
-import { join as join84 } from "node:path";
-import { createServer as createServer2 } from "node:http";
+import { join as join85 } from "node:path";
+import { createServer as createServer3 } from "node:http";
 function secretNamesOf(m, secretBlob) {
   const secretNames = new Set(Object.keys(secretBlob === void 0 ? {} : parseDotenv(secretBlob)));
   for (const v of m.env) {
@@ -84853,8 +85067,11 @@ function checkEdit(m, req, secretBlob) {
   const credentialValues = Object.values(secrets);
   let serviceChange = {};
   let commands = {};
+  let appPort;
   try {
     commands = commandEdits(r["commands"]);
+    appPort = appPortEdit(r["app_port"]);
+    if (commands.run !== void 0 || appPort !== void 0) applyAppEdits(m, commands, appPort);
     for (const text2 of Object.values(commands)) {
       if (text2 !== null && redactValues(text2, credentialValues) !== text2) {
         throw new Error("Keep stored test credential values out of command recipes.");
@@ -84871,9 +85088,9 @@ function checkEdit(m, req, secretBlob) {
   } catch (error) {
     problems.push(error.message);
   }
-  const count2 = set.length + secretAs.length + unset.length + Object.keys(commands).length + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
+  const count2 = set.length + secretAs.length + unset.length + Object.keys(commands).length + (appPort === void 0 ? 0 : 1) + (serviceChange.services?.length ?? 0) + (serviceChange.remove_services?.length ?? 0);
   if (label === "sandbox_is_wrong" && set.length > 0) problems.push("Keep literal values in this run. Shared edits can remove a setting or refer to a stored test credential by name.");
-  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service or command");
+  if (count2 === 0) problems.push("an edit must set, remove or use a stored secret for at least one name, or change a service, command, or port");
   if (count2 > MAX_EDITS) problems.push(`at most ${MAX_EDITS} names at a time; ${count2} were given`);
   const checkedSet = checkSettings(m, set, secretBlob);
   if (!checkedSet.ok) problems.push(...checkedSet.problems);
@@ -84922,7 +85139,7 @@ function checkEdit(m, req, secretBlob) {
   } catch (error) {
     problems.push(error.message);
   }
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove, serviceChange, commands };
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: resolved, names: names2, unset: remove, serviceChange, commands, appPort };
 }
 async function restartApp(opts) {
   const m = opts.manifest;
@@ -84937,11 +85154,11 @@ async function restartApp(opts) {
   if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
-  const logDir = opts.logDir ?? join84(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
-  mkdirSync44(logDir, { recursive: true });
+  const logDir = opts.logDir ?? join85(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
+  mkdirSync45(logDir, { recursive: true });
   const secrets = [.../* @__PURE__ */ new Set([...startedSecretValues(logDir), ...Object.values(opts.settings)])];
-  writeFileSync43(join84(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 384 });
-  const out = openSync5(join84(logDir, "app.log"), "a");
+  writeFileSync43(join85(logDir, REDACT_FILE), JSON.stringify(secrets), { mode: 384 });
+  const out = openSync6(join85(logDir, "app.log"), "a");
   const stop2 = opts.stop ?? stopApp;
   const launch = (env) => (opts.launch ?? launchApp)({
     command: hostAppCommand(m.commands.build, server.command),
@@ -84963,7 +85180,7 @@ async function restartApp(opts) {
       return { ok: false, message: `the app did not answer with ${shown}. ${recovery} See the app log for details.`, names: names2 };
     }
   } finally {
-    closeSync2(out);
+    closeSync3(out);
   }
   if (opts.infoFile !== void 0 && existsSync71(opts.infoFile)) {
     try {
@@ -85000,7 +85217,7 @@ function controlHandler(ctx) {
   };
 }
 function recordEdit(logDir, edit) {
-  const file = join84(logDir, EDITS_FILE);
+  const file = join85(logDir, EDITS_FILE);
   let list2 = [];
   try {
     const parsed = JSON.parse(readFileSync78(file, "utf8"));
@@ -85008,12 +85225,12 @@ function recordEdit(logDir, edit) {
   } catch {
   }
   list2.push(edit);
-  mkdirSync44(logDir, { recursive: true });
+  mkdirSync45(logDir, { recursive: true });
   writeFileSync43(file, JSON.stringify(list2));
 }
 function readEdits(logDir) {
   try {
-    const parsed = JSON.parse(readFileSync78(join84(logDir, EDITS_FILE), "utf8"));
+    const parsed = JSON.parse(readFileSync78(join85(logDir, EDITS_FILE), "utf8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -85022,6 +85239,8 @@ function readEdits(logDir) {
 function editHandler(ctx) {
   let busy = false;
   let services = ctx.manifest.services;
+  let appPort;
+  const preview = ctx.preview ?? sandboxPreviewControl();
   const replace = ctx.replaceServices ?? replaceSandboxServices;
   const restart = ctx.restart ?? restartApp;
   return async (body) => {
@@ -85031,6 +85250,8 @@ function editHandler(ctx) {
     busy = true;
     try {
       const commandNames = Object.keys(checked.commands);
+      if (checked.appPort !== void 0) commandNames.push("app port");
+      const nextPort = checked.appPort ?? appPort;
       if (commandNames.length > 0 && ctx.commands === void 0) {
         return { status: 400, body: { ok: false, message: "This controller cannot replace sandbox commands.", names: [] } };
       }
@@ -85065,7 +85286,39 @@ function editHandler(ctx) {
         message: "The sandbox was updated for this run.",
         names: [...checked.names, ...serviceNames, ...commandNames]
       };
-      if (checked.names.length > 0 && serverOf(ctx.manifest) !== null) {
+      const original = serverOf(ctx.manifest);
+      const restartPreview = original !== null && (checked.commands.run !== void 0 || checked.commands.build !== void 0 || checked.appPort !== void 0 || preview.active && (checked.names.length > 0 || serviceNames.length > 0));
+      if (restartPreview) {
+        try {
+          const candidate = applyAppEdits(ctx.manifest, { ...ctx.commands, ...checked.commands }, nextPort);
+          const edited = serverOf(candidate);
+          if (edited === null) throw new Error("The changed recipe did not name an app to start.");
+          const probe2 = new URL(edited.address);
+          const publicUrl = new URL(original.address);
+          const portOf = (url2) => Number(url2.port || (url2.protocol === "https:" ? 443 : 80));
+          const nextEnv = { ...ctx.env, ...checked.settings };
+          for (const key of checked.unset) delete nextEnv[key];
+          const credentials = secretValuesOf(ctx.manifest, nextEnv, ctx.secretBlob);
+          const env = Object.fromEntries(Object.entries(stripHostSecrets(candidate, nextEnv)).filter(([, value]) => !credentials.includes(value)));
+          await preview.replace({
+            workspace: ctx.workspace,
+            env,
+            services: nextServices,
+            build: candidate.commands.build,
+            run: edited.command,
+            port: portOf(probe2),
+            probe: probe2,
+            logDir: ctx.logDir
+          }, portOf(publicUrl));
+          if (ctx.browserAppPort !== void 0) await exposeRecoveredSandbox(ctx.infoFile, publicUrl, ctx.logDir, ctx.browserAppPort);
+        } catch (error) {
+          if (nextServices !== services) await replace(nextServices, services);
+          if (!preview.active) {
+            if ((await httpProbe(original.address, 1e3)).status === null) await restart({ ...app, settings: {} });
+          }
+          return { status: 502, body: { ok: false, message: redactValues(error.message, hidden), names: report.names } };
+        }
+      } else if (checked.names.length > 0 && original !== null) {
         try {
           report = await restart({ ...app, settings: checked.settings, unset: checked.unset });
         } catch (error) {
@@ -85080,12 +85333,13 @@ function editHandler(ctx) {
       const r = body;
       if (report.ok) {
         services = nextServices;
+        appPort = nextPort;
         if (ctx.commands !== void 0) Object.assign(ctx.commands, checked.commands);
         Object.assign(ctx.env, checked.settings);
         for (const key of checked.unset) delete ctx.env[key];
         const why2 = redactValues(r.why, hidden);
         const shared = body;
-        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...commandNames.length > 0 ? { commands: checked.commands } : {} } : void 0;
+        const recipe = r.label === "sandbox_is_wrong" ? { why: why2, unset: checked.unset, secret_as: shared.secret_as ?? [], ...checked.serviceChange, ...Object.keys(checked.commands).length > 0 ? { commands: checked.commands } : {}, ...checked.appPort === void 0 ? {} : { app_port: checked.appPort } } : void 0;
         recordEdit(ctx.logDir, { at: (ctx.now ?? (() => (/* @__PURE__ */ new Date()).toISOString()))(), label: r.label, why: why2, names: [...checked.names, ...serviceNames, ...commandNames], ...recipe === void 0 ? {} : { recipe } });
       }
       return { status: report.ok ? 200 : 502, body: report };
@@ -85118,7 +85372,7 @@ function appLogHandler(ctx) {
   return (body) => {
     const asked = typeof body === "object" && body !== null ? Number(body.lines) : NaN;
     const lines = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 5e3) : 300;
-    const file = ctx.logFile ?? join84(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app", "app.log");
+    const file = ctx.logFile ?? join85(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app", "app.log");
     const text2 = appLogFor(file, ctx.secretBlob ?? "", lines);
     return { status: text2 === null ? 404 : 200, text: text2 };
   };
@@ -85143,7 +85397,7 @@ function askAppLog(url2, lines, timeoutMs = 3e4) {
 }
 function serveControl(port, token, handle, run5, appLog, edit) {
   let active = false;
-  const server = createServer2((req, res) => {
+  const server = createServer3((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
@@ -85203,20 +85457,20 @@ function serveControl(port, token, handle, run5, appLog, edit) {
 function spawnControl(opts) {
   const cli = process.argv[1];
   if (cli === void 0) return;
-  const token = randomBytes5(32).toString("hex");
+  const token = randomBytes6(32).toString("hex");
   const tokenFile = sandboxControlTokenFile(opts.infoFile);
-  const pendingFile = `${tokenFile}.${randomBytes5(12).toString("hex")}`;
+  const pendingFile = `${tokenFile}.${randomBytes6(12).toString("hex")}`;
   writeFileSync43(pendingFile, token, { mode: 384, flag: "wx" });
   renameSync3(pendingFile, tokenFile);
-  const log = openSync5(join84(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-control.log"), "a");
-  const child = spawn12(process.execPath, [cli, "sandbox", "control", "--port", String(opts.port ?? CONTROL_PORT), "--workspace", opts.workspace, "--info-file", opts.infoFile], {
+  const log = openSync6(join85(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-control.log"), "a");
+  const child = spawn13(process.execPath, [cli, "sandbox", "control", "--port", String(opts.port ?? CONTROL_PORT), "--workspace", opts.workspace, "--info-file", opts.infoFile], {
     cwd: opts.workspace,
     detached: true,
     env: shellBase(),
     stdio: ["pipe", log, log]
   });
-  closeSync2(log);
-  child.stdin?.end(JSON.stringify({ env: opts.env, token, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
+  closeSync3(log);
+  child.stdin?.end(JSON.stringify({ env: opts.env, token, browserAppPort: opts.browserAppPort, secretBlob: process.env["FACTORY_SANDBOX_ENV"] }));
   child.unref();
 }
 function askControl(url2, set, timeoutMs = 6e5) {
@@ -85278,6 +85532,7 @@ var init_sandbox_settings = __esm({
     init_ways();
     init_sandbox_control();
     init_ports();
+    init_sandbox_preview();
     init_sandbox_recipe_edits();
     init_sandbox_run();
     init_sandbox();
@@ -85332,9 +85587,9 @@ __export(browser_session_exports, {
   playwrightHome: () => playwrightHome,
   runBrowserSession: () => runBrowserSession
 });
-import { existsSync as existsSync72, mkdirSync as mkdirSync45, mkdtempSync as mkdtempSync7, readFileSync as readFileSync79, writeFileSync as writeFileSync44 } from "node:fs";
+import { existsSync as existsSync72, mkdirSync as mkdirSync46, mkdtempSync as mkdtempSync7, readFileSync as readFileSync79, writeFileSync as writeFileSync44 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir13 } from "node:os";
-import { isAbsolute as isAbsolute6, join as join85, resolve as resolve12 } from "node:path";
+import { isAbsolute as isAbsolute6, join as join86, resolve as resolve12 } from "node:path";
 import { pathToFileURL } from "node:url";
 async function runBrowserSession(opts, launch) {
   const browser = await launch();
@@ -85369,17 +85624,17 @@ async function runBrowserSession(opts, launch) {
   }
 }
 async function writeEvidence(page, dir) {
-  mkdirSync45(dir, { recursive: true });
+  mkdirSync46(dir, { recursive: true });
   const url2 = page.url();
   const title = await page.title().catch(() => "");
   const text2 = await page.innerText("body").catch(() => "");
-  await page.screenshot({ path: join85(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
-  writeFileSync44(join85(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
+  await page.screenshot({ path: join86(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
+  writeFileSync44(join86(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
 `);
   return { url: url2, title };
 }
 function playwrightHome() {
-  return join85(homedir6(), ".cache", "bsf", "playwright-core");
+  return join86(homedir6(), ".cache", "bsf", "playwright-core");
 }
 async function browserCommand(sub, args, write3, launch = launchInstalledBrowser) {
   const open2 = typeof args["open"] === "string" ? args["open"] : "";
@@ -85401,7 +85656,7 @@ async function browserCommand(sub, args, write3, launch = launchInstalledBrowser
     return 2;
   }
   const timeout = Number(args["timeout"] ?? 60);
-  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join85(tmpdir13(), "bsf-sign-in-"));
+  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join86(tmpdir13(), "bsf-sign-in-"));
   const r = await runBrowserSession(
     {
       base,
@@ -85427,9 +85682,9 @@ var init_browser_session = __esm({
     init_sandbox();
     launchInstalledBrowser = async () => {
       const home = playwrightHome();
-      const entry = join85(home, "node_modules", "playwright-core", "index.mjs");
+      const entry = join86(home, "node_modules", "playwright-core", "index.mjs");
       if (!existsSync72(entry)) {
-        mkdirSync45(home, { recursive: true });
+        mkdirSync46(home, { recursive: true });
         const r = spawnSyncPortable("npm", ["install", "--prefix", home, "--no-audit", "--no-fund", "playwright-core@1"], { stdio: "inherit" });
         if (r.status !== 0 || !existsSync72(entry)) throw new Error("could not install playwright-core for the sign-in browser");
       }
@@ -85455,17 +85710,17 @@ __export(sandbox_repair_exports, {
 function applySandboxRepair(manifest, edits) {
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > 50) throw new Error("Expected 1 to 50 sandbox edits.");
   let services = manifest.services;
-  let commands = manifest.commands;
+  let app = manifest;
   const env = new Map(manifest.env.map((v) => [v.name, v]));
   for (const edit of edits) {
-    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services", "commands"].includes(key))) {
+    if (edit === null || typeof edit !== "object" || Object.keys(edit).some((key) => !["why", "unset", "secret_as", "services", "remove_services", "commands", "app_port"].includes(key))) {
       throw new Error("Use setting names, test credential references, service edits, or commands in a shared repair.");
     }
-    const { why: why2, unset, secret_as: aliases, services: add2, remove_services: remove, commands: commandChange } = edit;
+    const { why: why2, unset, secret_as: aliases, services: add2, remove_services: remove, commands: commandChange, app_port: appPort } = edit;
     if (typeof why2 !== "string" || why2.trim() === "" || why2.length > 300 || !Array.isArray(unset) || !Array.isArray(aliases) || unset.length + aliases.length > 20) {
       throw new Error("Each sandbox edit must give a reason and at most 20 setting names or references.");
     }
-    if (commandChange !== void 0) commands = { ...commands, ...commandEdits(commandChange) };
+    if (commandChange !== void 0 || appPort !== void 0) app = applyAppEdits(app, commandEdits(commandChange), appPortEdit(appPort));
     const serviceChange = serviceEdits({ ...manifest, services }, add2, remove);
     for (const service of serviceChange.services ?? []) assertTestCredentials(service.env ?? {});
     services = applyServiceEdits(services, serviceChange);
@@ -85483,7 +85738,7 @@ function applySandboxRepair(manifest, edits) {
       env.set(name, { name, secret, kind: "test_mode", why: why2.replace(/\s+/g, " ").trim() });
     }
   }
-  const candidate = { ...manifest, services, commands, env: [...env.values()] };
+  const candidate = { ...app, services, env: [...env.values()] };
   assertValid("sandbox", candidate);
   return candidate;
 }
@@ -89034,8 +89289,8 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync80, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync46, existsSync as existsSync73, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
-import { dirname as dirname36, join as join86 } from "node:path";
+import { readFileSync as readFileSync80, appendFileSync as appendFileSync11, writeFileSync as writeFileSync45, mkdirSync as mkdirSync47, existsSync as existsSync73, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
+import { dirname as dirname36, join as join87 } from "node:path";
 
 // src/lib/command-needs.ts
 var GITHUB_TOKEN_NEED = {
@@ -90037,7 +90292,7 @@ async function main(argv) {
       if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | summary | decide --id ID --accept|--reject | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools: runStaticTools2, baselinesFrom: baselinesFrom2, measuredCounts: measuredCounts2 } = await Promise.resolve().then(() => (init_gates_run(), gates_run_exports));
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
-      const candidate = loadManifestAt(join86(process.cwd(), ".factory/sandbox/manifest.json"));
+      const candidate = loadManifestAt(join87(process.cwd(), ".factory/sandbox/manifest.json"));
       const checks = candidate.kind === "ok" ? candidate.manifest.static_checks ?? [] : [];
       const env = closedEnv(process.cwd());
       const { results, unavailable } = await runStaticTools2(process.cwd(), env === null ? { checks } : { checks, env });
@@ -90045,7 +90300,7 @@ async function main(argv) {
       const next = baselinesFrom2(existing, measuredCounts2(results), nowIso());
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
-      mkdirSync46(dirname36(out), { recursive: true });
+      mkdirSync47(dirname36(out), { recursive: true });
       writeFileSync45(out, `${JSON.stringify(next, null, 2)}
 `);
       const total = Object.values(next.rules).reduce((a, r) => a + r.count, 0);
@@ -90405,7 +90660,7 @@ async function gatesFormal(args) {
     await maybeReportCheck(args, "failure", "A proof failed", said3, "factory/gate-formal");
     return 1;
   }
-  const cache2 = process.env[FORMAL_CACHE_ENV2] ?? join86(homedir7(), ".cache", "factory-formal");
+  const cache2 = process.env[FORMAL_CACHE_ENV2] ?? join87(homedir7(), ".cache", "factory-formal");
   const result = await runFormalGate2({
     root,
     list: listFromText(await disk.read(GUARDRAILS_PATH)),
@@ -90598,7 +90853,7 @@ var FACTORY_REQUIRED_CHECKS = ["factory/policy", GATES_CHECK];
 function runnerVersion() {
   try {
     const here2 = dirname36(fileURLToPath2(import.meta.url));
-    return readFileSync80(join86(here2, "VERSION"), "utf8").trim();
+    return readFileSync80(join87(here2, "VERSION"), "utf8").trim();
   } catch {
     return `${VERSION3} source`;
   }
@@ -90651,7 +90906,7 @@ async function measuredHealth(gh, cfg) {
   const enforcement = await measuredEnforcement2(gh, GATES_CHECK);
   if (enforcement !== null) out.enforcement = enforcement;
   try {
-    const garden = readFileSync80(join86(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
+    const garden = readFileSync80(join87(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden);
   } catch {
   }
@@ -91034,7 +91289,7 @@ ${why2}. ${BUDGET_REMEDY2}.
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
       "/tmp/gh-aw/safeoutputs.jsonl",
-      join86(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
+      join87(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
     ].filter((f) => f !== "" && existsSync73(f));
     const said3 = candidates.map((f) => incompleteFrom2(readFileSync80(f, "utf8"))).find((x) => x !== null) ?? null;
     if (said3 === null) {
@@ -91253,7 +91508,7 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     const steps2 = [];
     const stepsDir = typeof args["steps-dir"] === "string" ? args["steps-dir"] : void 0;
     if (stepsDir !== void 0 && existsSync73(stepsDir)) {
-      const walk5 = (d) => readdirSync31(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join86(d, e.name)) : e.name.endsWith(".json") ? [join86(d, e.name)] : []);
+      const walk5 = (d) => readdirSync31(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk5(join87(d, e.name)) : e.name.endsWith(".json") ? [join87(d, e.name)] : []);
       for (const f of walk5(stepsDir)) {
         try {
           steps2.push(JSON.parse(readFileSync80(f, "utf8")));
@@ -91507,7 +91762,7 @@ async function budgetMeasureCommand(args) {
     // step record can leave them out instead of showing a zero.
     ...tokens === void 0 ? {} : { tokens }
   };
-  mkdirSync46(dirname36(out), { recursive: true });
+  mkdirSync47(dirname36(out), { recursive: true });
   writeFileSync45(out, `${JSON.stringify(measure, null, 2)}
 `);
   process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}
@@ -91591,7 +91846,7 @@ async function rederiveMonth(gh, store) {
   const pipelines = /* @__PURE__ */ new Map();
   for (const c of found.changes) {
     const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(ifBroken("a budget artifact", null, "Its pipeline is not corrected."));
-    const file = dir === null ? null : join86(dir, "measure.json");
+    const file = dir === null ? null : join87(dir, "measure.json");
     if (file === null || !existsSync73(file)) continue;
     const m = JSON.parse(readFileSync80(file, "utf8"));
     if (typeof m.pipeline === "string") pipelines.set(c.key, m.pipeline);
@@ -91959,10 +92214,10 @@ async function conflictsCommand(args, second, third) {
     if (item === null || typeof item.pr !== "number") die(`${third} has no PR to rebuild`);
     const { rebuildContext: rebuildContext2 } = await Promise.resolve().then(() => (init_conflicts(), conflicts_exports));
     const ctx = await rebuildContext2(gh, item.pr);
-    mkdirSync46(args["out"], { recursive: true });
-    writeFileSync45(join86(args["out"], "change.diff"), ctx.change);
-    writeFileSync45(join86(args["out"], "main-since.diff"), ctx.mainSince);
-    writeFileSync45(join86(args["out"], "files.txt"), `${ctx.files.join("\n")}
+    mkdirSync47(args["out"], { recursive: true });
+    writeFileSync45(join87(args["out"], "change.diff"), ctx.change);
+    writeFileSync45(join87(args["out"], "main-since.diff"), ctx.mainSince);
+    writeFileSync45(join87(args["out"], "files.txt"), `${ctx.files.join("\n")}
 `);
     process.stdout.write(`PR #${item.pr}: ${ctx.files.length} file(s); main changed ${ctx.mainSince === "" ? "none" : "some"} of them since
 `);
@@ -92087,7 +92342,7 @@ ${invalid}
   const text2 = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync46(dirname36(out), { recursive: true });
+    mkdirSync47(dirname36(out), { recursive: true });
     writeFileSync45(out, `${text2}
 `);
   } else {
@@ -92162,7 +92417,7 @@ async function brainstormCommand(id, args) {
   const text2 = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync46(dirname36(out), { recursive: true });
+    mkdirSync47(dirname36(out), { recursive: true });
     writeFileSync45(out, `${text2}
 `);
   } else {
@@ -92215,8 +92470,8 @@ Model cost: $${report.spentUsd.toFixed(4)}
   return report.kind === "failed" ? 1 : 0;
 }
 async function liveCommand(second, args) {
-  const pjoin = join86;
-  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync3, statSync: statSync23, appendFileSync: appendFileSync12 } = await import("node:fs");
+  const pjoin = join87;
+  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync7, readSync: readSync2, closeSync: closeSync4, statSync: statSync23, appendFileSync: appendFileSync12 } = await import("node:fs");
   const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
   const pidFile = pjoin(dir, "serve.pid");
   const stateFile = pjoin(dir, "state.json");
@@ -92303,11 +92558,11 @@ async function liveCommand(second, args) {
           if (!exists(stdio)) return { text: "", offset };
           const size2 = statSync23(stdio).size;
           if (size2 <= offset) return { text: "", offset: size2 < offset ? 0 : offset };
-          const fd = openSync6(stdio, "r");
+          const fd = openSync7(stdio, "r");
           const len = Math.min(size2 - offset, 4 * 1024 * 1024);
           const buf = Buffer.alloc(len);
           readSync2(fd, buf, 0, len, offset);
-          closeSync3(fd);
+          closeSync4(fd);
           const text2 = buf.toString("utf8");
           const cut = text2.lastIndexOf("\n");
           return cut < 0 ? { text: "", offset } : { text: text2.slice(0, cut + 1), offset: offset + Buffer.byteLength(text2.slice(0, cut + 1)) };
@@ -92448,12 +92703,12 @@ async function liveCommand(second, args) {
   }
   mkdir2(dir, { recursive: true });
   for (const f of [pidFile, stopFile, doneFile, stateFile]) rm2(f, { force: true });
-  const { spawn: spawn13 } = await import("node:child_process");
-  const out = openSync6(pjoin(dir, "serve.log"), "a");
+  const { spawn: spawn14 } = await import("node:child_process");
+  const out = openSync7(pjoin(dir, "serve.log"), "a");
   const pass = ["role", "work-item", "cap-credits", "attempt", "pr"].flatMap((k) => typeof args[k] === "string" && args[k] !== "" ? [`--${k}`, String(args[k])] : []);
   const env = { ...process.env };
   delete env["FACTORY_APP_PRIVATE_KEY"];
-  const child = spawn13(process.execPath, [process.argv[1], "live", "serve", ...pass], { detached: true, stdio: ["pipe", out, out], env });
+  const child = spawn14(process.execPath, [process.argv[1], "live", "serve", ...pass], { detached: true, stdio: ["pipe", out, out], env });
   child.stdin?.end(key);
   child.unref();
   for (let i = 0; i < 60; i++) {
@@ -92585,11 +92840,11 @@ async function uninstallCommand(args) {
   if (apply2) {
     for (const f of plan.files) {
       if (f === LOCAL_FACTORY_DIR || f.startsWith(`${LOCAL_FACTORY_DIR}/`)) continue;
-      rmSync15(join86(root, f), { force: true, recursive: true });
+      rmSync15(join87(root, f), { force: true, recursive: true });
     }
     for (const r of plan.rewrites) {
-      if (r.text === null) rmSync15(join86(root, r.path), { force: true });
-      else writeFileSync45(join86(root, r.path), r.text);
+      if (r.text === null) rmSync15(join87(root, r.path), { force: true });
+      else writeFileSync45(join87(root, r.path), r.text);
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer
@@ -92704,7 +92959,7 @@ ${outcome.headline}${outcome.action === null ? "" : `
 async function recompilePrepareCommand() {
   const { parseHosts: parseHosts2, addAllowedHosts: addAllowedHosts2 } = await Promise.resolve().then(() => (init_recompile(), recompile_exports));
   const root = process.cwd();
-  const domainsFile = join86(root, ".factory/sandbox/research-domains.txt");
+  const domainsFile = join87(root, ".factory/sandbox/research-domains.txt");
   if (!existsSync73(domainsFile)) {
     setOutput("changed", "false");
     return 0;
@@ -92714,7 +92969,7 @@ async function recompilePrepareCommand() {
 `);
   let changed = false;
   for (const role of ["builder", "builder-host"]) {
-    const file = join86(root, `.github/workflows/factory-role-${role}.md`);
+    const file = join87(root, `.github/workflows/factory-role-${role}.md`);
     if (!existsSync73(file)) continue;
     const { text: text2, added } = addAllowedHosts2(readFileSync80(file, "utf8"), hosts);
     if (added.length === 0) continue;
@@ -92827,11 +93082,17 @@ async function sandboxCommandCli(second, args, third, fourth) {
 `)
       });
       setOutput("app_url", served.url ?? "");
-      if (served.url !== null) {
+      if (served.url !== null || served.appExpected && args["app-may-be-down"] === true) {
         const { spawnControl: spawnControl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
         const { readPortsRecord: readPortsRecord2 } = await Promise.resolve().then(() => (init_ports(), ports_exports));
         const chosen = readPortsRecord2(readFileSync80(infoFile, "utf8"));
-        spawnControl2({ workspace, infoFile, env: r.resolvedEnv, ...chosen === null ? {} : { port: chosen.control } });
+        if (chosen !== null) spawnControl2({
+          workspace,
+          infoFile,
+          env: r.resolvedEnv,
+          port: chosen.control,
+          ...chosen.app === null ? {} : { browserAppPort: chosen.app }
+        });
       }
       if (served.appExpected && served.url === null) {
         process.stdout.write(`${served.failure ?? "the app did not start"}; the last lines of its log are in app.json
@@ -92880,21 +93141,31 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const loaded = loadManifest(process.cwd());
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync2 } = await import("node:fs");
-    const { env, token, secretBlob: blob } = JSON.parse(readSync2(0, "utf8"));
+    const { env, token, browserAppPort, secretBlob: blob } = JSON.parse(readSync2(0, "utf8"));
     if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) die("The sandbox controller needs a fresh run token.");
     const { appLogHandler: appLogHandler2, controlHandler: controlHandler2, editHandler: editHandler2, runHandler: runHandler2, serveControl: serveControl2, CONTROL_PORT: CONTROL_PORT2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const { tmpdir: controlTmpdir } = await import("node:os");
-    const logDir = join86(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
+    const logDir = join87(process.env["RUNNER_TEMP"] ?? controlTmpdir(), "bsf-app");
     const commands = {};
+    const { sandboxPreviewControl: sandboxPreviewControl2 } = await Promise.resolve().then(() => (init_sandbox_preview(), sandbox_preview_exports));
+    const preview = sandboxPreviewControl2();
+    const edit = editHandler2({ manifest: loaded.manifest, workspace, env, commands, preview, infoFile, logDir, ...browserAppPort === void 0 ? {} : { browserAppPort }, ...blob === void 0 ? {} : { secretBlob: blob } });
+    const restart = controlHandler2({ manifest: loaded.manifest, workspace, env, infoFile, ...blob === void 0 ? {} : { secretBlob: blob } });
+    for (const signal of ["SIGTERM", "SIGINT"]) {
+      process.once(signal, () => {
+        preview.close();
+        process.exit(0);
+      });
+    }
     serveControl2(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT2,
       token,
-      controlHandler2({ manifest: loaded.manifest, workspace, env, infoFile, ...blob === void 0 ? {} : { secretBlob: blob } }),
+      (body) => preview.active ? edit({ ...typeof body === "object" && body !== null ? body : {}, label: "for_this_check", why: "Restart the edited sandbox with new settings" }) : restart(body),
       runHandler2({ manifest: loaded.manifest, workspace, env, commands, ...blob === void 0 ? {} : { secretBlob: blob } }),
       appLogHandler2(blob === void 0 ? {} : { secretBlob: blob }),
-      editHandler2({ manifest: loaded.manifest, workspace, env, commands, infoFile, logDir, ...blob === void 0 ? {} : { secretBlob: blob } })
+      edit
     );
     return await new Promise(() => void 0);
   }
@@ -92910,7 +93181,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     }
     const label = args["label"];
     const why2 = args["why"];
-    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE]...');
+    if (label !== "for_this_check" && label !== "sandbox_is_wrong") die('usage: bsf sandbox edit --label for_this_check|sandbox_is_wrong --why "..." [--set K=V]... [--unset KEY]... [--secret-as K=SECRET]... [--services JSON-FILE] [--remove-service NAME] [--commands JSON-FILE] [--app-port PORT]...');
     if (typeof why2 !== "string" || why2.trim() === "") die("--why is required: one line saying what needed this");
     const { askEdit: askEdit2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const services = typeof args["services"] === "string" ? JSON.parse(readFileSync80(args["services"], "utf8")) : void 0;
@@ -92925,6 +93196,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       secret_as: secretAs,
       ...services === void 0 ? {} : { services },
       ...commands === void 0 ? {} : { commands },
+      ...typeof args["app-port"] !== "string" ? {} : { app_port: Number(args["app-port"]) },
       ...removeServices.length === 0 ? {} : { remove_services: removeServices }
     });
     (report.ok ? process.stdout : process.stderr).write(`${report.message}
@@ -92959,7 +93231,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { appLogFor: appLogFor2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     const { tmpdir: tmpdir14 } = await import("node:os");
     const lines = typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    let text2 = appLogFor2(join86(process.env["RUNNER_TEMP"] ?? tmpdir14(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    let text2 = appLogFor2(join87(process.env["RUNNER_TEMP"] ?? tmpdir14(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
     if (text2 === null) {
       const { askAppLog: askAppLog2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
       text2 = await askAppLog2(controlUrl2(), lines);
@@ -92968,7 +93240,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       process.stdout.write("no app log on this runner\n");
       return 0;
     }
-    mkdirSync46(dirname36(out), { recursive: true });
+    mkdirSync47(dirname36(out), { recursive: true });
     writeFileSync45(out, text2);
     process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
 `);
@@ -93029,7 +93301,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       manifest: loaded.manifest,
       workspace,
       env: started.resolvedEnv,
-      infoFile: join86(mkdtempSync8(join86(tmpdir14(), "bsf-dry-")), "app.json"),
+      infoFile: join87(mkdtempSync8(join87(tmpdir14(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}
 `)
     });
@@ -93048,7 +93320,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { applySandboxRepair: applySandboxRepair2 } = await Promise.resolve().then(() => (init_sandbox_repair(), sandbox_repair_exports));
     const input = process.env["BSF_SANDBOX_REPAIR"];
     if (input === void 0) die("No shared sandbox edit was supplied.");
-    const path5 = join86(process.cwd(), ".factory/sandbox/manifest.json");
+    const path5 = join87(process.cwd(), ".factory/sandbox/manifest.json");
     const manifest = loadManifestAt(path5);
     if (manifest.kind !== "ok") die("The current sandbox manifest could not be read.");
     const repaired = applySandboxRepair2(manifest.manifest, JSON.parse(input));
@@ -93065,7 +93337,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
     const { readEdits: readEdits2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
     const { tmpdir: reportTmpdir } = await import("node:os");
-    const editLogDir = join86(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
+    const editLogDir = join87(process.env["RUNNER_TEMP"] ?? reportTmpdir(), "bsf-app");
     const edits = readEdits2(editLogDir);
     const recipe = edits.flatMap((edit) => edit.label === "sandbox_is_wrong" && edit.recipe !== void 0 ? [edit.recipe] : []);
     if (recipe.length > 0) {
@@ -93215,7 +93487,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
           const root = trustedRoot() ?? process.cwd();
           let yaml = null;
           try {
-            yaml = readFileSync80(join86(root, ".factory/definition/factory.yaml"), "utf8");
+            yaml = readFileSync80(join87(root, ".factory/definition/factory.yaml"), "utf8");
           } catch {
             yaml = null;
           }
@@ -93540,7 +93812,7 @@ share, then run:
   return 0;
 }
 function schemaSurfaceCommand(args) {
-  const frozenPath = join86(SCHEMA_DIR, "SURFACE.json");
+  const frozenPath = join87(SCHEMA_DIR, "SURFACE.json");
   const live = surfaceForDirectory(SCHEMA_DIR);
   if (args["freeze"] === true) {
     const newMajor = typeof args["new-major"] === "string" ? Number(args["new-major"]) : null;
@@ -93743,7 +94015,7 @@ async function fetchGateFailuresCommand(id, args) {
 `);
     return 0;
   }
-  mkdirSync46(dirname36(out), { recursive: true });
+  mkdirSync47(dirname36(out), { recursive: true });
   writeFileSync45(out, text2);
   process.stdout.write(`${id}'s gate failures -> ${out}
 `);
@@ -93959,7 +94231,7 @@ async function hardenContextCommand(id, args) {
 async function reviewCollectCommand(args) {
   const out = requireOut(args, "usage: bsf review-collect --out PATH");
   const root = trustedRoot() ?? process.cwd();
-  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join86(root, ".factory/definition/rubrics") });
+  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join87(root, ".factory/definition/rubrics") });
   process.stdout.write(`${r.runs} run(s) to grade${r.since === null ? "" : ` since ${r.since}`} -> ${r.wrote}
 `);
   return 0;
@@ -94146,7 +94418,7 @@ ${s.opening === "" ? "" : `      ${s.opening}
     notes: [report.note, fromGithubReal.note],
     ...classes === void 0 ? {} : { classesPath: classes },
     out,
-    reportPath: join86(repoPath, ".factory/guardrails/mining-report.json"),
+    reportPath: join87(repoPath, ".factory/guardrails/mining-report.json"),
     root: repoPath,
     now: nowIso()
   });
@@ -94223,7 +94495,7 @@ async function scoreCommand(args) {
     process.stdout.write(`  not routed, the repeats disagreed: ${u}
 `);
   }
-  mkdirSync46(dirname36(out), { recursive: true });
+  mkdirSync47(dirname36(out), { recursive: true });
   writeFileSync45(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
 `);
   process.stdout.write(
