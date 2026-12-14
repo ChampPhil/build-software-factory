@@ -290,7 +290,7 @@ export interface FailureHistoryEntry {
   readonly attempt: number;
   readonly head_sha: string;
   readonly items: readonly { readonly check: string; readonly title: string | null }[];
-  readonly findings: readonly { readonly check: string; readonly route?: string; readonly observed: string }[];
+  readonly findings: readonly { readonly check: string; readonly route?: string; readonly expected?: string; readonly observed: string }[];
 }
 
 /** The history entry for an attempt whose change did not pass. */
@@ -306,7 +306,12 @@ export function failureEntry(workItem: string, attempt: number, head: string, at
       // under "what failed" told the builder and the person something untrue.
       .filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({ check: c.name, title: c.title })),
-    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
+    findings: (verifier?.findings ?? []).map((f) => ({
+      check: f.check,
+      ...(f.route === undefined ? {} : { route: f.route }),
+      expected: f.expected,
+      observed: f.observed,
+    })),
   };
 }
 

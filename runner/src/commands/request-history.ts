@@ -34,6 +34,7 @@ export type HistoryKind =
 export interface HistoryFinding {
   readonly check: string;
   readonly route?: string;
+  readonly expected?: string;
   readonly observed: string;
 }
 
@@ -152,7 +153,12 @@ export function earlierFailures(history: RequestHistory): readonly (HistoryFindi
     for (const f of e.findings ?? []) {
       const same = out.find((o) => sameThing(o, f));
       if (same !== undefined) same.times_failed += 1;
-      else out.push({ ...f, observed: clip(f.observed, 300), times_failed: 1 });
+      else out.push({
+        ...f,
+        ...(f.expected === undefined ? {} : { expected: clip(f.expected, 500) }),
+        observed: clip(f.observed, 500),
+        times_failed: 1,
+      });
     }
   }
   return out.slice(0, 10);
