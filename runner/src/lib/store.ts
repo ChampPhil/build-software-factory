@@ -32,6 +32,8 @@ export interface HookSaidRecord {
   readonly who: string;
   /** What was typed, redacted. */
   readonly text: string;
+  /** Stable id for retries of the same captured correction. Older records have none. */
+  readonly correction_id?: string;
   /** The agent's own last turn before it, for context. Redacted. Absent when none could be read. */
   readonly priorTurn?: string;
 }
@@ -159,7 +161,12 @@ export async function readHookSaid(store: FactoryStore): Promise<readonly HookSa
 export async function recordHookSaid(store: FactoryStore, record: HookSaidRecord): Promise<void> {
   await store.data.updateJson<readonly HookSaidRecord[], void>(
     HOOK_SAID,
-    (current) => ({ next: [...(current ?? []), record].slice(-HOOK_SAID_CAP), result: undefined }),
+    (current) => ({
+      next: record.correction_id !== undefined && current?.some((entry) => entry.correction_id === record.correction_id)
+        ? null
+        : [...(current ?? []), record].slice(-HOOK_SAID_CAP),
+      result: undefined,
+    }),
     `hook: recorded a message from ${record.who}`,
   );
 }

@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { seenPath } from "../src/commands/local-hook.js";
 import {
   KILO_PLUGIN_SOURCE,
   PI_EXTENSION_SOURCE,
@@ -68,7 +69,7 @@ if (/^gh(\\.exe)?$/i.test(path.basename(process.execPath))) {
   // This binary is a copy of node itself, so running it as "gh api ..." makes
   // node treat "api" as the script to load and resolve it to an absolute
   // path before this ever runs: argv[0] is "/cwd/api", not "api".
-  const apiAt = argv.length > 0 && (argv[0] === "api" || argv[0].endsWith("/api")) ? 0 : -1;
+  const apiAt = argv.length > 0 && (argv[0] === "api" || argv[0].endsWith("/api") || argv[0].endsWith(String.fromCharCode(92) + "api")) ? 0 : -1;
   let p = "", method = "GET";
   if (apiAt >= 0) {
     for (let i = apiAt + 1; i < argv.length; i++) {
@@ -188,11 +189,11 @@ describe("Cursor, as Cursor runs it", () => {
   };
 
   it("answers {continue:true} at once and records a correction afterwards, not before", async () => {
-    // The factory call takes three seconds here. Cursor must not wait for it.
-    const { out, ms } = runCommand(command(), payload(CORRECTION), { FAKE_GH_DELAY_MS: "3000" });
+    // The factory call takes five seconds here. Cursor must not wait for it.
+    const { out, ms } = runCommand(command(), payload(CORRECTION), { FAKE_GH_DELAY_MS: "5000" });
     expect(out.stdout).toBe('{"continue":true}');
     expect(out.status).toBe(0);
-    expect(ms).toBeLessThan(2800);
+    expect(ms).toBeLessThan(4600);
     await waitFor(1);
     const got = recorded();
     expect(got).toHaveLength(1);
@@ -202,6 +203,10 @@ describe("Cursor, as Cursor runs it", () => {
   });
 
   it("does not record the same correction twice", async () => {
+    const until = Date.now() + 10000;
+    while (!existsSync(seenPath(home)) && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
     const before = recorded().length;
     runCommand(command(), payload(CORRECTION));
     await new Promise((r) => setTimeout(r, 2500));
@@ -243,12 +248,12 @@ describe("Claude Code, as Claude Code runs it", () => {
     const out = spawnSync("bash", ["-c", command], {
       input: JSON.stringify({ session_id: "s1", prompt: "no, stop adding comments to every line, it is noisy", cwd: repo, hook_event_name: "UserPromptSubmit" }),
       encoding: "utf8",
-      env: { ...process.env, CLAUDE_PROJECT_DIR: repo.replace(/\\/g, "/"), FAKE_GH_DELAY_MS: "3000" },
+      env: { ...process.env, CLAUDE_PROJECT_DIR: repo.replace(/\\/g, "/"), FAKE_GH_DELAY_MS: "5000" },
       timeout: 30000,
     });
     expect(out.stdout).toBe("");
     expect(out.status).toBe(0);
-    expect(Date.now() - t).toBeLessThan(2800);
+    expect(Date.now() - t).toBeLessThan(4600);
     await waitFor(before + 1);
     expect(recorded()).toHaveLength(before + 1);
   });
@@ -281,7 +286,7 @@ describe("Hermes, as Hermes runs it", () => {
       extra: { user_message: "no, don't hand-roll a date parser, use the library we already have", platform: "cli" },
     });
     const before = recorded().length;
-    const run = spawnSync("python", ["-c", script, command, payload], { encoding: "utf8", env: { ...process.env, FAKE_GH_DELAY_MS: "3000" }, timeout: 30000 });
+    const run = spawnSync("python", ["-c", script, command, payload], { encoding: "utf8", env: { ...process.env, FAKE_GH_DELAY_MS: "5000" }, timeout: 30000 });
     const got = JSON.parse(run.stdout) as { out: string; code: number };
     expect(got.out).toBe("");
     expect(got.code).toBe(0);
