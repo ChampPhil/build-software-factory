@@ -146,6 +146,18 @@ describe("a request's history (fix 7)", () => {
     expect(earlierFailures(hist(failed(1, "wi_a"), failed(2, "wi_b")))).toMatchObject([{ check: "promise-2", times_failed: 2 }]);
   });
 
+  it("gives the next verifier the screen state and expected result from the prior finding", () => {
+    const finding = {
+      check: "The form holds its layout",
+      route: "/settings, loading, 390x844",
+      expected: "The panel stays the same width",
+      observed: "The panel grew wider when the form loaded",
+    };
+    expect(earlierFailures(hist({ ...failed(1, "wi_a"), findings: [finding] }))).toEqual([
+      { ...finding, times_failed: 1 },
+    ]);
+  });
+
   it("is filed under the issue, so a new work item finds it", () => {
     expect(requestKey({ id: "wi_a", source: { ref: "#120" } })).toBe(requestKey({ id: "wi_b", source: { ref: "#120" } }));
     expect(condense(hist())).toBeNull();
