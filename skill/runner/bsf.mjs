@@ -30948,7 +30948,12 @@ function earlierFailures(history) {
     for (const f of e.findings ?? []) {
       const same3 = out.find((o) => sameThing(o, f));
       if (same3 !== void 0) same3.times_failed += 1;
-      else out.push({ ...f, observed: clip2(f.observed, 300), times_failed: 1 });
+      else out.push({
+        ...f,
+        ...f.expected === void 0 ? {} : { expected: clip2(f.expected, 500) },
+        observed: clip2(f.observed, 500),
+        times_failed: 1
+      });
     }
   }
   return out.slice(0, 10);
@@ -33457,7 +33462,12 @@ function failureEntry(workItem, attempt, head, at, checks, verifier) {
     attempt,
     head_sha: head,
     gates: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== null && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({ check: c.name, title: c.title })),
-    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...f.route === void 0 ? {} : { route: f.route }, observed: f.observed }))
+    findings: (verifier?.findings ?? []).map((f) => ({
+      check: f.check,
+      ...f.route === void 0 ? {} : { route: f.route },
+      expected: f.expected,
+      observed: f.observed
+    }))
   };
 }
 function stoppedEntry(workItem, attempt, at, why2) {

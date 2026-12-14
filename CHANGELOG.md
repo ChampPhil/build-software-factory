@@ -6,8 +6,8 @@ sees in their upgrade pull request.
 
 ## v1.0.0
 
-- After you agree to a request, one builder works through triage, planning and implementation. The dashboard shows the three phases as they happen. The pull request explains any decisions the builder made on your behalf.
-- A separate verifier works from the agreement and the change. It checks the running product and attaches evidence. The factory checks written rules against changed files before it clears a pull request. The nightly review still checks the entire codebase.
+- After you agree, an Opus builder owns the change and checks it in the running app. It chooses how to work and returns to the same branch to fix findings. The pull request explains decisions the builder made on your behalf.
+- A separate Sonnet verifier starts from the agreement and the exact candidate. It checks the running product, attaches evidence, and tells the builder what to fix. The factory checks written rules against changed files before it clears a pull request. The nightly review still checks the entire codebase.
 - Give the factory one monthly budget and set a spending limit for each request. Product work can use the extra room set by its hard stop. If work stops for money, the branch stays available for `/retry`.
 - Scheduled cleanup can spot missing rules and add them in the same session. Hardening reads pull request comments and recorded corrections together. The local hook records corrections for that review. It does not start a paid run.
 - An agent can change settings in its own private copy of the app. It can remove a setting or refer to a stored test credential by name. A shared repair runs a fresh boot with the proposed settings before it opens a pull request.
