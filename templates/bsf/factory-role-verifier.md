@@ -43,7 +43,7 @@ One promise is the same on every change: everything that tested the code before 
 
 Save proof in `/tmp/gh-aw/agent/bsf/media/`, of the kind the way's `proof` in the manifest asks for (a screenshot, a recording, a captured output, a log): the side effect, and a diagram. When there is anything to watch, add a short recording of the journeys; how-to-use.md says how.
 
-Record every artifact you keep, passing checks too, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role verifier --kind screenshot --file check1.png --surface "<its name>" --check "<the check>" --observed holds --line "One factual sentence, in everyday words, about what it shows."` Add `--route` and `--viewport` only when the proof is of a web page. Open the artifact and check what it shows before recording your observation. `--observed` is `holds`, `does_not_hold`, `informational` or `not_viewed` (when you could not look). Every `PASS` has an artifact naming its check, or says why not.
+Choose the tools and order that help you judge the finished change. Look at the whole screen at ordinary desktop and phone sizes for a UI promise. Check relevant loading, error and completion states. Link the evidence to what you observed. When a screen looks visibly wrong or the copy promises something the app cannot do, report the specific defect as blocking. Include the route, state, viewport, expected result, observed result and evidence so the builder can repair it. Recheck earlier defects at the same viewport on a repaired candidate. A capture at a different viewport cannot close a finding at the original size.
 
 Open each capture at the size people use. Record what you see. Every changed surface needs a capture.
 
