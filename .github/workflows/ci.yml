@@ -21,7 +21,7 @@ jobs:
           npm -w @bsf/runner run bundle
           npm run bundle:skill
           git add -- skill/runner skill/assets
-          git diff --cached --check
+          git -c core.whitespace=cr-at-eol diff --cached --check
           git diff --cached --stat
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build runner and installer assets for the revised product roles'
       - name: Update only the source pull request branch
