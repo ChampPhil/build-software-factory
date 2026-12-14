@@ -72,7 +72,6 @@ Write `/tmp/gh-aw/agent/bsf/media/report.json` (exact shape: `schema/pr-report.j
 - `blocks` tell the story in order, the video first. Every caption says what the file proves, and a check's caption starts `PASS:` or `FAIL:`. A diagram is Mermaid.
 - Ask one question: would the person who asked look at this and see something obviously wrong (a mostly empty screen, an error code, cut-off text, a recording that shows nothing, an unrequested file the repo's rules do not need, an item of `left_out`, a red factory gate)? Each goes in `problems` with `blocks: true`. Look where the work lives: product work, what a user sees and does; gardening, that nothing a person sees changed; hardening, that the new guardrail catches the mistake without blocking normal work; conflict, that the old promises hold and main's work is kept.
 - `next` is `retry` or `needs_person` (which adds `need`). A problem with `blocks: true` that names a promise you answered `holds` contradicts it.
-- Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role verifier` before you finish and fix what it lists; it also runs when you try to stop.
 
 When a runtime check cannot run, write /tmp/gh-aw/agent/bsf/sandbox-report.json with role, needs, paths and why. Set role to verifier. Set needs to the missing requirement named in the answer. Set needs_the_change only when the change supplies it.
 

@@ -248,12 +248,17 @@ pre-agent-steps:
   # PATH, so the trusted runner is copied to the one path every prompt uses.
   - name: Give the agent the trusted runner
     shell: bash
+    env:
+      PIPELINE: ${{ inputs.pipeline }}
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
-      # The agent's last step is a check of every file it wrote: a Stop hook
-      # runs `bsf check`, and a wrong file sends the agent back to fix it.
-      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role builder --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
+      if [ "$PIPELINE" = product_work ]; then
+        # Product roles choose when to inspect and revise. Factory gates read the outcome.
+        printf '%s\n' '{}' > /tmp/gh-aw/agent/bsf/claude-settings.json
+      else
+        printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role builder --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
+      fi
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,

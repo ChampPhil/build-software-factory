@@ -6,15 +6,11 @@ Build the agreed request for `${{ github.repository }}`. Make the smallest corre
 
 Read `request_history` before retrying an approach.
 
-## Triage and plan
+## The task
 
-Read the work item and `/tmp/gh-aw/agent/bsf/brainstorm.txt`. The agreed decisions and exclusions set the scope. If the work item already has a spec, use it and go straight to the build. If it has none, run `/tmp/gh-aw/agent/bsf/bin/bsf phase triage` and determine the scope from the agreed request, examine the affected code, and reproduce the problem in the sandbox if this is a bug. Do not ask the person to decide again.
+Read the agreed scope, promises and exclusions in the work item and brainstorm. Make decisions within that agreement and record choices the owner needs to know. Use the shell and browser to explore, implement, review and revise in whatever order serves the task. On a retry, read the earlier findings and start from the existing work.
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf phase spec` before planning. Write the plan to `/tmp/gh-aw/agent/bsf/spec.json`. Include a short `plan` of at most three sentences and 400 characters, the affected `files` and `feature_folders`, concrete `acceptance_checks` the verifier can exercise, `ui_change`, `tests_added`, and `research` with a source for each finding. Keep any agreed promises. When none are recorded, write checkable `promises`. Stay within the policy and choose the allowed approach closest to the agreed request. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role spec` and fix problems before building.
-
-In the builder report, use `decisions` for the choices you made to keep the work moving. Give each choice and the reason in a short sentence. This appears under **Decided by the factory** in the pull request.
-
-Before changing code, run `/tmp/gh-aw/agent/bsf/bin/bsf phase build`. On retries with a stored spec, only mark the build phase.
+When an existing spec is supplied, keep its agreed checks. Otherwise write the checks the independent verifier needs to exercise to `/tmp/gh-aw/agent/bsf/spec.json` as part of finishing the change. Keep the original promises.
 
 ## Read first
 
@@ -39,12 +35,9 @@ Dependencies are installed and services are running. In every shell you start th
 - Run tests and builds beside the app with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run test|build|coverage|check NAME`, hiding secrets.
 - Set or unset an app variable for this check with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox edit --label for_this_check --why "reason" --set NAME=value` or `--unset NAME`. Use `--secret-as NAME=STORED_NAME` for a stored test credential.
 
-## How to work
+## What finished work looks like
 
-1. Change only what the spec names. Copy the pattern the codebase already uses.
-2. Check each change on the app before the next: sign in as the test user, do what a user would on the screen it affects (or exercise it through the running app when it has no screen), and read the console. Run each thing you changed in the program that consumes it, not only through a test.
-3. Run the manifest's `test` command and any lint or type check the runbook names, and add tests for new behavior. You may change the app's database and dev integrations to arrange a case, never production credentials.
-4. Keep it minimal: an unrequested refactor or dependency fails review (what this repository's own rules require is not unrequested). Offer or promise nothing in the work item's `left_out`. If the spec has `review_files`, say in the PR text that a person must review them.
+Exercise the changed behavior and its side effects in the running app. For a UI change, look at the whole page at ordinary desktop and phone sizes. Check the relevant loading, error and completion states, including the transitions. Fix defects you see in the implementation and look again. Run the repository's checks and follow its conventions. Use only test data and test integrations in the sandbox.
 
 ## Show your work on the PR
 
@@ -53,10 +46,10 @@ Write the PR report to `/tmp/gh-aw/agent/bsf/report/`.
 - Write `report.json` using `schema/pr-report.json` in the runner. Include `summary`, `blocks`, `focus`, `technical` and `conceptual`.
 - `blocks` are the evidence its consumer would see (a page, a command and its output, a response, a file); files go under `report/files/`. A change with nothing to watch says so in `conceptual.md`. List what you did not observe.
 - **Record a short video of the change working** with a `poster` still. Follow the app guide and keep the recording focused on the journey.
-- **Record each artifact you keep**, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role builder --kind screenshot --file files/after.png --surface "<the surface's name>" --check "<the spec check>" --observed holds --line "One factual sentence, in everyday words, about what it shows."` Open the artifact and check what it shows before recording your observation. Add `--route` and `--viewport` for a web page; `--observed`: `holds`, `does_not_hold`, `informational`, `not_viewed` (when you could not look).
+- Attach the evidence that lets a reviewer see the result you inspected. Name the state, route, viewport and result for a capture of an app screen.
 - Open each capture. Use `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` for surface names, dimensions and repository tools. If proof shows a break, fix it and capture again.
 - `focus`: the biggest changes a reviewer should know (a changed contract, a migration, a new dependency).
-- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code; read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role builder` before you finish and fix what it lists; it also runs when you try to stop.
+- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code; read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first.
 - Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is `retry`. For a missing owner setting, use `needs_person` and name the missing setting in `need`. Use the agreement to resolve product decisions and record them in the pull request. `blocks: true` stops the work being called ready. Work left out because it was not needed, or because these instructions say not to do it, is not a problem.
 
 ## Other kinds of work

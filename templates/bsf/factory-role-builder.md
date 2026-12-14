@@ -10,7 +10,7 @@ Read `request_history` before retrying an approach.
 
 Read the agreed scope, promises and exclusions in the work item and brainstorm. Make decisions within that agreement and record choices the owner needs to know. Use the shell and browser to explore, implement, review and revise in whatever order serves the task. On a retry, read the earlier findings and start from the existing work.
 
-When an existing spec is supplied, keep its agreed checks. Otherwise write the checks the independent verifier needs to exercise to the supplied spec path as part of finishing the change. Keep the original promises.
+When an existing spec is supplied, keep its agreed checks. Otherwise write the checks the independent verifier needs to exercise to `/tmp/gh-aw/agent/bsf/spec.json` as part of finishing the change. Keep the original promises.
 
 ## Read first
 
@@ -49,7 +49,7 @@ Write the PR report to `/tmp/gh-aw/agent/bsf/report/`.
 - Attach the evidence that lets a reviewer see the result you inspected. Name the state, route, viewport and result for a capture of an app screen.
 - Open each capture. Use `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` for surface names, dimensions and repository tools. If proof shows a break, fix it and capture again.
 - `focus`: the biggest changes a reviewer should know (a changed contract, a migration, a new dependency).
-- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code; read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role builder` before you finish and fix what it lists; it also runs when you try to stop.
+- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code; read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first.
 - Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is `retry`. For a missing owner setting, use `needs_person` and name the missing setting in `need`. Use the agreement to resolve product decisions and record them in the pull request. `blocks: true` stops the work being called ready. Work left out because it was not needed, or because these instructions say not to do it, is not a problem.
 
 ## Other kinds of work
