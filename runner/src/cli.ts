@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { branchPoint } from "./lib/branch-point.js";
 import { runSettings } from "./commands/settings-run.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
@@ -4826,6 +4827,7 @@ async function localHookCommand(args: Args): Promise<number> {
         agent: d.agent,
         who: d.record.by,
         text: d.record.text,
+        correction_id: createHash("sha256").update(JSON.stringify([d.agent, d.record.by, d.key])).digest("hex"),
         ...(d.priorTurn === undefined ? {} : { priorTurn: d.priorTurn }),
       });
       const title = summaryLine({ at: d.record.at, by: d.record.by, kind: "local_session", text: d.record.text });

@@ -29,6 +29,16 @@ describe("what the correction hook has durably recorded", () => {
     expect(got.map((r) => r.text).sort()).toEqual(["from machine a", "from machine b"]);
   });
 
+  it("records the same correction only once when two deliveries race", async () => {
+    const { gh } = fakeDataGitHub();
+    const first = { ...rec("2026-12-01T00:00:00Z", "use the real client"), correction_id: "same-delivery" };
+    await Promise.all([
+      recordHookSaid(new FactoryStore(gh), first),
+      recordHookSaid(new FactoryStore(gh), { ...first, at: "2026-12-01T00:00:01Z" }),
+    ]);
+    expect(await readHookSaid(new FactoryStore(gh))).toEqual([expect.objectContaining({ correction_id: first.correction_id })]);
+  });
+
   it("drops the oldest once there are more than the cap", async () => {
     const { gh } = fakeDataGitHub();
     const content = `${JSON.stringify(Array.from({ length: HOOK_SAID_CAP }, (_, i) => rec(`2026-01-01T00:00:00Z`, `old ${i}`)))}\n`;

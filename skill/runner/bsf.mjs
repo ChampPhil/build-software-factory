@@ -20792,7 +20792,10 @@ async function readHookSaid(store) {
 async function recordHookSaid(store, record) {
   await store.data.updateJson(
     HOOK_SAID,
-    (current) => ({ next: [...current ?? [], record].slice(-HOOK_SAID_CAP), result: void 0 }),
+    (current) => ({
+      next: record.correction_id !== void 0 && current?.some((entry) => entry.correction_id === record.correction_id) ? null : [...current ?? [], record].slice(-HOOK_SAID_CAP),
+      result: void 0
+    }),
     `hook: recorded a message from ${record.who}`
   );
 }
@@ -83580,6 +83583,7 @@ var init_sandbox_check = __esm({
 
 // src/cli.ts
 import { execFileSync as execFileSync22 } from "node:child_process";
+import { createHash as createHash18 } from "node:crypto";
 
 // src/lib/branch-point.ts
 import { execFileSync } from "node:child_process";
@@ -91715,6 +91719,7 @@ async function localHookCommand(args) {
         agent: d.agent,
         who: d.record.by,
         text: d.record.text,
+        correction_id: createHash18("sha256").update(JSON.stringify([d.agent, d.record.by, d.key])).digest("hex"),
         ...d.priorTurn === void 0 ? {} : { priorTurn: d.priorTurn }
       });
       const title = summaryLine2({ at: d.record.at, by: d.record.by, kind: "local_session", text: d.record.text });
