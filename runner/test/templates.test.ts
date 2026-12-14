@@ -733,12 +733,14 @@ describe("host-access role variants", () => {
     expect(r.status).toBe(0);
   });
 
-  it("keeps triage and spec inside the builder session", () => {
+  it("keeps product investigation and planning inside one flexible builder session", () => {
     const { jobs } = parseYaml(readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8")) as { jobs: Record<string, unknown> };
     expect(jobs).not.toHaveProperty("triage");
     expect(jobs).not.toHaveProperty("reproduce");
     expect(jobs).not.toHaveProperty("spec");
-    expect(promptOf("factory-role-builder.md")).toMatch(/phase triage[\s\S]*phase spec[\s\S]*phase build/);
+    const prompt = promptOf("factory-role-builder.md");
+    expect(prompt).toContain("explore, implement, review and revise in whatever order serves the task");
+    expect(prompt).not.toMatch(/phase (triage|spec|build)/);
   });
 });
 

@@ -8,9 +8,9 @@ Read `request_history` before retrying an approach.
 
 ## The task
 
-Read the agreed scope, promises and exclusions in the work item and brainstorm. Make decisions within that agreement and record choices the owner needs to know. Use the shell and browser to explore, implement, review and revise in whatever order serves the task. On a retry, read the earlier findings and start from the existing work.
+Read the agreed scope, promises and exclusions in the work item and brainstorm. Offer or promise nothing in the work item's `left_out`. Follow the repository rules. Stay within the policy and choose the allowed approach closest to the agreed request. Record choices the owner needs to know. Use the shell and browser to explore, implement, review and revise in whatever order serves the task. On a retry, read the earlier findings and start from the existing work.
 
-When an existing spec is supplied, keep its agreed checks. Otherwise write the checks the independent verifier needs to exercise to `/tmp/gh-aw/agent/bsf/spec.json` as part of finishing the change. Keep the original promises.
+When an existing spec is supplied, keep its agreed checks. Otherwise write the checks the independent verifier needs to exercise to `/tmp/gh-aw/agent/bsf/spec.json` as part of finishing the change. Keep the original promises. When writing a spec, keep its plan to at most three sentences and 400 characters.
 
 ## Read first
 
