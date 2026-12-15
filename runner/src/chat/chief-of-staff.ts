@@ -27,6 +27,7 @@ import { runAgentSession } from "../isolate/agent-runner.js";
 import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
+import { renderDefinitionEditPrBody } from "../work/pr-body.js";
 
 export interface ChatRunOptions {
   readonly gh: GitHub;
@@ -282,15 +283,14 @@ export async function applyDefinitionEdit(opts: {
     sha: commit.sha,
   });
 
-  const prBody = [
-    `Applied directly by Chief of Staff for **${opts.actor}**.`,
-    "",
-    `### Summary`,
-    opts.edit.summary,
-    "",
-    `### Files Updated`,
-    ...check.resolvedEdits.map((e) => `- \`${e.path}\``),
-  ].join("\n");
+  const prBody = renderDefinitionEditPrBody({
+    repo: opts.gh.repo,
+    actor: opts.actor,
+    summary: opts.edit.summary,
+    edits: check.resolvedEdits,
+    autoMerged: config.pipelines.definition.auto_merge,
+    chatId: opts.chat.id,
+  });
 
   const pr = await opts.gh.send<{ number: number }>("POST", `repos/${opts.gh.repo}/pulls`, {
     title: `factory(definition): ${opts.edit.summary}`,

@@ -9,7 +9,7 @@ import { installLocalHook, readLocalConsents, uninstallLocalHook } from "../src/
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 
 describe("streamlined templates, live publisher, chief-of-staff, and universal memex local-hook", () => {
-  it("ships exactly 4 workflows and 3 prompts with zero gh-aw or hardcoded web/CI assumptions", () => {
+  it("ships exactly 4 workflows and 4 prompts with zero gh-aw or hardcoded web/CI assumptions", () => {
     const wfDir = join(REPO_ROOT, "templates", "workflows");
     const wfs = readdirSync(wfDir).sort();
     expect(wfs).toEqual(["factory-chat.yml", "factory-check.yml", "factory-schedule.yml", "factory-work.yml"]);
@@ -30,7 +30,7 @@ describe("streamlined templates, live publisher, chief-of-staff, and universal m
     expect(schedWf).toContain("FACTORY_REPOSITORY: __RUNNER_REPO__");
 
     const prompts = readdirSync(join(REPO_ROOT, "templates", "prompts")).sort();
-    expect(prompts).toEqual(["builder.md", "chief-of-staff.md", "verifier.md"]);
+    expect(prompts).toEqual(["builder.md", "chief-of-staff.md", "pr-presenter.md", "verifier.md"]);
   });
 
   it("caps Check Run summaries safely below GitHub's 65,535-byte 422 ceiling", () => {

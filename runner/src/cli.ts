@@ -9,6 +9,8 @@ import { mintInstallationToken, tokenSource } from "./lib/app-token.js";
 import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
 import { compareSurface, readFrozen, surfaceForDirectory, uncoveredBreaking, writeFrozen } from "./commands/schema-freeze.js";
 import { runWorkSupervisor } from "./work/work-loop.js";
+import { renderPrBody } from "./work/pr-body.js";
+import { runPrPresenter } from "./work/pr-presenter.js";
 import { runChiefOfStaff } from "./chat/chief-of-staff.js";
 import { runCheckLocal } from "./commands/check-local.js";
 import { handleMainlineCiFailure, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
@@ -349,6 +351,55 @@ async function main(): Promise<number> {
         const r = await runScheduleJob({ gh, repoDir, job: j, defaultBranch });
         process.stdout.write(`${j}: ${r.status}\n`);
       }
+      return 0;
+    }
+
+    case "preview-pr": {
+      const base = strFlag(flags, "base") ?? "main";
+      const title = strFlag(flags, "title") ?? "Preview PR";
+      const pipeline = (strFlag(flags, "pipeline") ?? "product_work") as "product_work" | "hardening" | "gardening" | "definition" | "conflict";
+      const specPath = strFlag(flags, "spec");
+      const noLlm = Boolean(flags["no-llm"]);
+      const specMarkdown = specPath && existsSync(specPath) ? readFileSync(specPath, "utf8") : title;
+      const diffShort = execFileSync("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
+      const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
+      const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
+      const diffStat = filesMatch
+        ? { filesChanged: Number(filesMatch[1] ?? 0), insertions: Number(insMatch?.[1] ?? 0), deletions: Number(delMatch?.[1] ?? 0), summaryLine: diffShort }
+        : null;
+      const gates = { static: "pass", formal: "skip", prose: "skip", verifier: "pass" } as const;
+      const attempts = [{
+        attempt: 1,
+        builder_report: diffStatText || "Local diff preview.",
+        builder_complete: true,
+        gates,
+        verifier_verdict: "pass" as const,
+        verifier_breakdown: "Local preview run.",
+        media: [],
+        trajectories: {},
+        cost_usd: 0,
+        duration_sec: 1,
+      }];
+      let repo = "owner/repo";
+      try { repo = detectRepoSlug(repoDir); } catch { /* local-only fallback */ }
+      const apiKey = noLlm ? "" : (process.env["ANTHROPIC_API_KEY"] ?? "");
+      let model = "claude-sonnet-4-5";
+      try { model = loadFactoryConfig(repoDir).models.chief_of_staff; } catch { /* default model */ }
+      const presenter = apiKey
+        ? await runPrPresenter({
+          repoDir, repo, runId: "run_preview", title, pipeline, mode: "standard", outcome: "passed",
+          updatingExistingPr: false, specMarkdown, diffStatText, diffStat, diffExcerpt, gates, attempts,
+          artifacts: [], apiKey, model,
+        })
+        : null;
+      const rendered = renderPrBody({
+        repo, runId: "run_preview", pipeline, outcome: "passed", gates, attempts,
+        durationSec: 60, costUsd: 0, diffStat, presenterMarkdown: presenter?.markdown ?? null,
+      });
+      process.stdout.write(`${rendered}\n`);
       return 0;
     }
 

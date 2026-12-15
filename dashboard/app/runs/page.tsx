@@ -10,6 +10,7 @@ import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, 
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
+import { RunProofGallery } from "@/components/run-proof-gallery";
 import { reportOfRun } from "@/lib/evidence";
 import { LiveRun, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
@@ -26,8 +27,10 @@ export default function RunsPage() {
 }
 
 function Runs() {
-  const id = useSearchParams().get("id");
-  return id === null || id === "" ? <AllRuns /> : <OneRun id={id} />;
+  const params = useSearchParams();
+  const id = params.get("id");
+  const artifact = params.get("artifact");
+  return id === null || id === "" ? <AllRuns /> : <OneRun id={id} highlightArtifact={artifact} />;
 }
 
 const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolean }[] = [
@@ -209,7 +212,7 @@ function costLabel(label: string): string {
   return `${stepName(role)}${Number(attempt ?? 1) > 1 ? `, try ${attempt}` : ""}`;
 }
 
-function OneRun({ id }: { id: string }) {
+function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highlightArtifact?: string | null }) {
   const { client, live, stalled, repo } = useApp();
   const run = useRun(client, id);
   const goingLive = live.state === "ready" ? live.data.find((l) => l.run === id) : undefined;
@@ -264,6 +267,7 @@ function OneRun({ id }: { id: string }) {
               <PhaseTimes run={r} />
               <h2 className="sect">What each step did</h2>
               <RunActivity client={client} run={r} />
+              <RunProofGallery client={client} attempts={r.attempts} highlightArtifact={highlightArtifact} />
               {proof.state === "ready" &&
                 proof.data.filter((p) => reportOfRun(r, p.role, p.report) && hasEvidence(p.report)).map((p) => (
                   <div key={p.role}>

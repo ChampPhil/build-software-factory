@@ -128,7 +128,16 @@ export async function applySettingsChange(
       title: message,
       head: branch,
       base,
-      body: `Changed from the dashboard by the signed-in person.\n\n${summary.map((l) => `- ${l}`).join("\n")}\n\nThe factory's policy check passes this on its author's say-so because only settings a person may change were touched.`,
+      body: [
+        "> [!TIP]",
+        "> **Factory settings update** — Saved from the Dashboard",
+        "",
+        summary.map((l) => `- ${l}`).join("\n"),
+        "",
+        "---",
+        "",
+        "Policy checks pass this automatically because only owner-editable factory settings were changed.",
+      ].join("\n"),
     });
     await client.addLabels(pr.number, [SETTINGS_LABEL]);
     // GitHub's own clock for when the label landed: a check that finished before it ran without the label.

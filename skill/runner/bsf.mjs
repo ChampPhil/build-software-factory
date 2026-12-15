@@ -15414,8 +15414,8 @@ var require_dist2 = __commonJS({
 });
 
 // src/cli.ts
-import { existsSync as existsSync12, readFileSync as readFileSync13 } from "node:fs";
-import { dirname as dirname5, join as join15 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync14 } from "node:fs";
+import { dirname as dirname5, join as join16 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { execFileSync as execFileSync6 } from "node:child_process";
 
@@ -16259,8 +16259,8 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 
 // src/work/work-loop.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync6, mkdirSync as mkdirSync4, readdirSync as readdirSync4, readFileSync as readFileSync8, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { extname, join as join9 } from "node:path";
+import { existsSync as existsSync7, mkdirSync as mkdirSync4, readdirSync as readdirSync4, readFileSync as readFileSync9, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { extname, join as join10 } from "node:path";
 import { tmpdir as tmpdir2 } from "node:os";
 
 // ../node_modules/@bsf/shared/dist/spend.js
@@ -20932,13 +20932,419 @@ var FactoryStore = class {
     }, run2 ? `run: ${run2.id} (${run2.outcome})` : `item: ${item.id} (${item.status})`);
   }
   async uploadMediaFiles(files, message) {
-    if (files.length === 0) return;
-    await this.media.commitWithRetry(
+    if (files.length === 0) return null;
+    return this.media.commitWithRetry(
       async () => files.map((f) => ({ path: f.path, content: f.bytes.toString("base64"), encoding: "base64" })),
       message
     );
   }
 };
+
+// src/work/pr-body.ts
+var DEFAULT_DASHBOARD_URL = "https://buildsoftwarefactory.com";
+function normalizeDashboardUrl(url) {
+  const trimmed = (url ?? "").trim().replace(/\/+$/, "");
+  return trimmed || DEFAULT_DASHBOARD_URL;
+}
+function buildMediaInlineUrl(repo, mediaCommitSha, mediaPath) {
+  const encodedPath = mediaPath.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+  return `https://github.com/${repo}/blob/${mediaCommitSha}/${encodedPath}?raw=true`;
+}
+function buildDashboardRunUrl(dashboardUrl, runId, artifactName) {
+  const base = `${normalizeDashboardUrl(dashboardUrl)}/runs/?id=${encodeURIComponent(runId)}`;
+  return artifactName ? `${base}&artifact=${encodeURIComponent(artifactName)}` : base;
+}
+function buildDashboardChatUrl(dashboardUrl, chatId) {
+  return `${normalizeDashboardUrl(dashboardUrl)}/chat/?id=${encodeURIComponent(chatId)}`;
+}
+function formatDuration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
+}
+function formatPipelineLabel(pipeline) {
+  switch (pipeline) {
+    case "product_work":
+      return "Product work";
+    case "hardening":
+      return "Hardening";
+    case "gardening":
+      return "Gardening";
+    case "definition":
+      return "Factory definition";
+    case "conflict":
+      return "Merge conflict resolution";
+  }
+}
+function formatGateCell(verdict, role, gates) {
+  if (verdict === "pass") {
+    return { status: "Passed", note: role === "verifier" ? "Independent blind verification passed" : "All matching checks passed" };
+  }
+  if (verdict === "fail") {
+    return { status: "Failed", note: role === "verifier" ? "Verifier found an issue on the built artifact" : "Check reported a failure" };
+  }
+  if (verdict === "blocked") {
+    return { status: "Blocked", note: "Needs owner setup or external action" };
+  }
+  if (verdict === "skip") {
+    if (role === "formal" && gates.static !== "pass") {
+      return { status: "Not reached", note: "Stopped at static checks" };
+    }
+    if (role === "prose" && (gates.static !== "pass" || gates.formal === "fail" || gates.formal === "blocked")) {
+      return { status: "Not reached", note: "Stopped at an earlier check" };
+    }
+    if (role === "verifier" && (gates.static !== "pass" || gates.formal === "fail" || gates.prose === "fail")) {
+      return { status: "Not reached", note: "Stopped before blind verification" };
+    }
+    return { status: "Skipped", note: "No matching rules or files" };
+  }
+  return { status: "Skipped", note: "Not yet run" };
+}
+function renderTopBanner(input) {
+  const metaParts = [
+    formatPipelineLabel(input.pipeline),
+    `${Math.max(1, input.attempts.length)} ${input.attempts.length === 1 ? "attempt" : "attempts"}`,
+    formatDuration(input.durationSec)
+  ];
+  if (input.diffStat && input.diffStat.filesChanged > 0) {
+    const f = input.diffStat.filesChanged;
+    metaParts.push(`${f} ${f === 1 ? "file" : "files"} (\`+${input.diffStat.insertions}\` / \`-${input.diffStat.deletions}\`)`);
+  }
+  const metaLine = metaParts.join(" \xB7 ");
+  if (input.outcome === "passed") {
+    return [
+      "> [!TIP]",
+      `> **Ready for review** \u2014 ${metaLine}`
+    ].join("\n");
+  }
+  if (input.outcome === "blocked") {
+    const lines2 = [
+      "> [!WARNING]",
+      `> **Action needed before this can pass** \u2014 ${metaLine}`
+    ];
+    const reason2 = (input.blockedReason ?? "").trim();
+    if (reason2) {
+      lines2.push(">", ...reason2.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
+    }
+    return lines2.join("\n");
+  }
+  const lines = [
+    "> [!CAUTION]",
+    `> **Needs your guidance** \u2014 ${metaLine}`
+  ];
+  const reason = (input.blockedReason ?? "").trim();
+  if (reason) {
+    lines.push(">", ...reason.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
+  }
+  return lines.join("\n");
+}
+function renderFallbackBrief(input) {
+  const lastAttempt = input.attempts[input.attempts.length - 1];
+  const sections = [];
+  const summary = (lastAttempt?.builder_report ?? "").trim();
+  if (summary) {
+    sections.push("### Summary", "", summary);
+  } else {
+    sections.push("### Summary", "", "See the changed files for details.");
+  }
+  const visualMedia = (input.media ?? []).filter(
+    (m) => m.kind === "image" || m.kind === "svg"
+  );
+  if (visualMedia.length > 0 && input.mediaCommitSha) {
+    const topVisuals = visualMedia.slice(0, 4);
+    sections.push("", "### Verification Proof", "");
+    for (const m of topVisuals) {
+      const url = buildMediaInlineUrl(input.repo, input.mediaCommitSha, m.path);
+      const label = m.caption?.trim() || m.name;
+      sections.push(`![${label}](${url})`);
+    }
+  }
+  const jsxMedia = (input.media ?? []).filter((m) => m.kind === "jsx");
+  if (jsxMedia.length > 0) {
+    const dash = normalizeDashboardUrl(input.dashboardUrl);
+    sections.push("", "### Interactive Visualizations", "");
+    for (const m of jsxMedia) {
+      const url = buildDashboardRunUrl(dash, input.runId, m.name);
+      const label = m.caption?.trim() || m.name.replace(/\.jsx$/i, "");
+      sections.push(`- [${label} \u2014 Open interactive view in Dashboard](${url})`);
+    }
+  }
+  const verifierNotes = (lastAttempt?.verifier_breakdown ?? "").trim();
+  if (verifierNotes && input.outcome !== "blocked") {
+    sections.push("", "### Independent Verification", "", verifierNotes);
+  }
+  return sections.join("\n");
+}
+function renderFooter(input) {
+  const dash = normalizeDashboardUrl(input.dashboardUrl);
+  const runUrl = buildDashboardRunUrl(dash, input.runId);
+  const staticRow = formatGateCell(input.gates.static, "static", input.gates);
+  const formalRow = formatGateCell(input.gates.formal, "formal", input.gates);
+  const proseRow = formatGateCell(input.gates.prose, "prose", input.gates);
+  const verifierRow = formatGateCell(input.gates.verifier, "verifier", input.gates);
+  const lines = [
+    "---",
+    "",
+    "### Checks & Verification",
+    "",
+    "| Check | Status | Notes |",
+    "| :--- | :--- | :--- |",
+    `| Static guardrails & tests | **${staticRow.status}** | ${staticRow.note} |`,
+    `| Formal guardrails | **${formalRow.status}** | ${formalRow.note} |`,
+    `| Prose guardrails | **${proseRow.status}** | ${proseRow.note} |`,
+    `| Independent blind verifier | **${verifierRow.status}** | ${verifierRow.note} |`
+  ];
+  const links = [
+    `[Full Run, Attempt History & Proof Media](${runUrl})`
+  ];
+  const jsxMedia = (input.media ?? []).filter((m) => m.kind === "jsx");
+  for (const m of jsxMedia.slice(0, 3)) {
+    const label = m.caption?.trim() || m.name.replace(/\.(jsx|tsx)$/i, "");
+    links.push(`[Interactive: ${label}](${buildDashboardRunUrl(dash, input.runId, m.name)})`);
+  }
+  if (input.chatId) {
+    links.push(`[Chief of Staff Thread](${buildDashboardChatUrl(dash, input.chatId)})`);
+  }
+  if (input.actionsRunId) {
+    links.push(`[GitHub Actions Log](https://github.com/${input.repo}/actions/runs/${input.actionsRunId})`);
+  }
+  lines.push("", `**Details:** ${links.join(" \xB7 ")}`);
+  if (input.issue) {
+    lines.push("", `Closes #${input.issue}`);
+  }
+  return lines.join("\n");
+}
+function renderPrBody(input) {
+  const banner = renderTopBanner(input);
+  const middle = (input.presenterMarkdown ?? "").trim() || renderFallbackBrief(input);
+  const footer = renderFooter(input);
+  return [banner, "", middle, "", footer].join("\n");
+}
+function renderDefinitionEditPrBody(input) {
+  const dash = normalizeDashboardUrl(input.dashboardUrl);
+  const statusLine = input.autoMerged ? `> **Applied automatically** \u2014 Factory definition edit requested by **${input.actor}**` : `> **Ready for review** \u2014 Factory definition edit requested by **${input.actor}**`;
+  const rows = input.edits.map((e) => {
+    const status = e.previous_content === void 0 ? "Added" : "Updated";
+    const lines = e.content.split(/\r?\n/).length;
+    return `| \`${e.path}\` | ${status} | ${lines} lines |`;
+  });
+  const links = [];
+  if (input.chatId) {
+    links.push(`[Chief of Staff Thread](${buildDashboardChatUrl(dash, input.chatId)})`);
+  }
+  links.push(`[Factory Settings](${dash}/factory/)`);
+  return [
+    "> [!TIP]",
+    statusLine,
+    "",
+    input.summary.trim(),
+    "",
+    "| File | Change | Size |",
+    "| :--- | :--- | :--- |",
+    ...rows,
+    "",
+    "---",
+    "",
+    `**Details:** ${links.join(" \xB7 ")}`
+  ].join("\n");
+}
+
+// src/work/pr-presenter.ts
+import { existsSync as existsSync6, readFileSync as readFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
+var GENERIC_SCHEDULED_TITLE_RE = /^scheduled\s+(hardening|gardening|codebase|maintenance|guardrail)/i;
+function isGenericScheduledTitle(title) {
+  return GENERIC_SCHEDULED_TITLE_RE.test(title.trim());
+}
+function loadPrPresenterPrompt(repoDir) {
+  for (const p of [
+    join9(repoDir, ".factory", "prompts", "pr-presenter.md"),
+    join9(repoDir, "templates", "prompts", "pr-presenter.md")
+  ]) {
+    if (existsSync6(p)) return readFileSync8(p, "utf8").trim();
+  }
+  return [
+    "You are the Software Factory PR Presenter.",
+    "Write a concise, scannable, visually pleasing GitHub PR body in plain English from the provided XML context.",
+    "Choose whatever structure fits the change; never force repo-specific templates or narrate internal retry attempts.",
+    "Ground every claim in the provided inputs. Do not repeat the top status banner or bottom Checks/Links footer."
+  ].join("\n");
+}
+function escapeXml(value) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+function truncate(text, maxChars) {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  return `${trimmed.slice(0, maxChars)}
+... [truncated]`;
+}
+function buildPresenterUserMessage(input) {
+  const dash = normalizeDashboardUrl(input.dashboardUrl);
+  const genericTitle = isGenericScheduledTitle(input.title);
+  const lines = [
+    `<run_meta pipeline="${input.pipeline}" mode="${input.mode}" outcome="${input.outcome}" attempts="${input.attempts.length}" updating_existing_pr="${input.updatingExistingPr}" generic_scheduled_title="${genericTitle}">`,
+    `Current PR Title: ${escapeXml(input.title)}`,
+    ...input.diffStat ? [`Diff Scope: ${input.diffStat.filesChanged} files (+${input.diffStat.insertions} / -${input.diffStat.deletions})`] : [],
+    "</run_meta>",
+    "",
+    "<spec>",
+    escapeXml(truncate(input.specMarkdown, 4e3)),
+    "</spec>",
+    "",
+    "<diff_summary>",
+    escapeXml(truncate(input.diffStatText, 3e3)),
+    "",
+    escapeXml(truncate(input.diffExcerpt, 1e4)),
+    "</diff_summary>",
+    "",
+    "<gate_results>",
+    `static: ${input.gates.static}`,
+    `formal: ${input.gates.formal}`,
+    `prose: ${input.gates.prose}`,
+    `verifier: ${input.gates.verifier}`,
+    "</gate_results>",
+    "",
+    "<builder_notes>"
+  ];
+  for (const a of input.attempts) {
+    lines.push(`[Attempt ${a.attempt}${a.candidate ? ` candidate ${a.candidate}` : ""}] ${escapeXml(truncate(a.builder_report, 1800))}`);
+  }
+  lines.push("</builder_notes>", "", "<verifier_observations>");
+  for (const a of input.attempts) {
+    if (a.verifier_breakdown.trim()) {
+      lines.push(`[Attempt ${a.attempt} verdict=${a.verifier_verdict}] ${escapeXml(truncate(a.verifier_breakdown, 1800))}`);
+    }
+  }
+  lines.push("</verifier_observations>");
+  if (input.blockedReason?.trim()) {
+    lines.push("", "<owner_blocker>", escapeXml(truncate(input.blockedReason, 2e3)), "</owner_blocker>");
+  }
+  lines.push("", "<proof_artifacts>");
+  if (input.artifacts.length === 0) {
+    lines.push("None uploaded.");
+  } else {
+    for (const item of input.artifacts) {
+      const m = item.media;
+      const inlineUrl = input.mediaCommitSha && (m.kind === "image" || m.kind === "svg") ? buildMediaInlineUrl(input.repo, input.mediaCommitSha, m.path) : "";
+      const dashboardLink = buildDashboardRunUrl(dash, input.runId, m.name);
+      lines.push(
+        `<artifact name="${escapeXml(m.name)}" kind="${m.kind}" role="${m.role}"${inlineUrl ? ` inline_url="${escapeXml(inlineUrl)}"` : ""} dashboard_url="${escapeXml(dashboardLink)}">`
+      );
+      if (item.textExcerpt?.trim()) {
+        lines.push(escapeXml(truncate(item.textExcerpt, 1200)));
+      }
+      lines.push("</artifact>");
+    }
+  }
+  lines.push("</proof_artifacts>");
+  return lines.join("\n");
+}
+function slugify(label, fallbackIndex) {
+  const cleaned = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return cleaned || `visual-${fallbackIndex}`;
+}
+function stripLeadingDuplicateBanner(md) {
+  return md.replace(/^\s*>\s*\[!(?:TIP|WARNING|CAUTION|IMPORTANT|NOTE)\][\s\S]*?(?:\r?\n\r?\n|$)/i, "").trim();
+}
+function parsePresenterResponse(rawText, opts) {
+  let text = rawText.trim();
+  if (!text) return null;
+  let suggestedTitle = null;
+  let revisionNote = null;
+  const metaMatch = /<pr_meta>\s*([\s\S]*?)\s*<\/pr_meta>/i.exec(text);
+  if (metaMatch) {
+    text = `${text.slice(0, metaMatch.index)}${text.slice(metaMatch.index + metaMatch[0].length)}`.trim();
+    try {
+      const parsed = JSON.parse(metaMatch[1] ?? "{}");
+      if (opts.allowTitleOverride && typeof parsed.suggested_title === "string") {
+        const cleanTitle = parsed.suggested_title.trim().replace(/\s+/g, " ").slice(0, 80);
+        if (cleanTitle.length >= 6) suggestedTitle = cleanTitle;
+      }
+      if (opts.updatingExistingPr && typeof parsed.revision_note === "string") {
+        const cleanNote = parsed.revision_note.trim();
+        if (cleanNote.length > 0) revisionNote = cleanNote;
+      }
+    } catch {
+    }
+  }
+  const generatedJsx = [];
+  const generatedMedia = [];
+  const jsxFenceRe = /```(?:jsx-artifact|tsx-artifact)([^\r\n]*)\r?\n([\s\S]*?)```/g;
+  let idx = 0;
+  const knownSecretValues = Object.values(opts.sandboxSecrets ?? {});
+  text = text.replace(jsxFenceRe, (_match, rawAttrs, rawCode) => {
+    idx += 1;
+    const code = rawCode.trim();
+    if (!code) return "";
+    const secretHits = scanDiffForSecrets(code, knownSecretValues);
+    if (secretHits.length > 0) return "";
+    const titleMatch = /title\s*=\s*"([^"]+)"/i.exec(rawAttrs ?? "");
+    const title = titleMatch?.[1]?.trim() || `Interactive Visualization ${idx}`;
+    const slug = slugify(title, idx);
+    const filename = `presenter-${slug}.jsx`;
+    const path2 = `runs/${opts.runId}/media/${filename}`;
+    generatedJsx.push({ slug, title, filename, path: path2, code });
+    generatedMedia.push({ name: filename, kind: "jsx", path: path2, role: "presenter", caption: title });
+    const url = buildDashboardRunUrl(opts.dashboardUrl, opts.runId, filename);
+    return `> **Interactive Visualization:** [${title} \u2014 Open in Dashboard \u2192](${url})`;
+  });
+  text = stripLeadingDuplicateBanner(text);
+  if (!text) return null;
+  const mdSecrets = scanDiffForSecrets(text, knownSecretValues);
+  if (mdSecrets.length > 0) return null;
+  if (revisionNote && scanDiffForSecrets(revisionNote, knownSecretValues).length > 0) {
+    revisionNote = null;
+  }
+  return {
+    markdown: text,
+    suggestedTitle,
+    revisionNote,
+    generatedJsx,
+    generatedMedia
+  };
+}
+async function runPrPresenter(input) {
+  if (!input.apiKey.trim()) return null;
+  const systemPrompt = loadPrPresenterPrompt(input.repoDir);
+  const userMessage = buildPresenterUserMessage(input);
+  const fetchFn = input.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45e3);
+  try {
+    const res = await fetchFn("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": input.apiKey,
+        "anthropic-version": "2023-06-01"
+      },
+      body: JSON.stringify({
+        model: input.model,
+        max_tokens: 2048,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userMessage }]
+      })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rawText = (data.content ?? []).filter((c) => c.type === "text" && typeof c.text === "string").map((c) => c.text ?? "").join("\n").trim();
+    return parsePresenterResponse(rawText, {
+      runId: input.runId,
+      dashboardUrl: normalizeDashboardUrl(input.dashboardUrl),
+      allowTitleOverride: isGenericScheduledTitle(input.title),
+      updatingExistingPr: input.updatingExistingPr,
+      sandboxSecrets: input.sandboxSecrets
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // src/work/work-loop.ts
 function gitOut(cwd, args) {
@@ -20951,34 +21357,56 @@ function classifyMediaKind(filename) {
   if (ext2 === ".png" || ext2 === ".jpg" || ext2 === ".jpeg" || ext2 === ".webp" || ext2 === ".gif") return "image";
   if (ext2 === ".json") return "json";
   if (ext2 === ".cast") return "cast";
+  if (ext2 === ".jsx" || ext2 === ".tsx") return "jsx";
   return "text";
 }
-function collectMediaFiles(outDir, role, runId, attempt) {
-  const mediaDir = join9(outDir, "media");
-  if (!existsSync6(mediaDir)) return { records: [], uploads: [] };
+function isTextMediaKind(kind) {
+  return kind === "text" || kind === "json" || kind === "svg" || kind === "cast" || kind === "jsx";
+}
+function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
+  const mediaDir = join10(outDir, "media");
+  if (!existsSync7(mediaDir)) return { records: [], uploads: [] };
   const records = [];
   const uploads = [];
   for (const name of readdirSync4(mediaDir).sort()) {
-    const full = join9(mediaDir, name);
+    const full = join10(mediaDir, name);
     if (!statSync2(full).isFile()) continue;
+    const kind = classifyMediaKind(name);
+    const bytes = readFileSync9(full);
+    if (isTextMediaKind(kind)) {
+      const hits = scanDiffForSecrets(bytes.toString("utf8"), Object.values(sandboxSecrets ?? {}));
+      if (hits.length > 0) continue;
+    }
     const path2 = `runs/${runId}/media/attempt-${attempt}-${role}-${name}`;
-    records.push({ name, kind: classifyMediaKind(name), path: path2, role });
-    uploads.push({ path: path2, bytes: readFileSync8(full) });
+    records.push({ name, kind, path: path2, role });
+    uploads.push({ path: path2, bytes });
   }
   return { records, uploads };
 }
+function parseShortStat(shortstat) {
+  const filesMatch = /(\d+)\s+files?\s+changed/.exec(shortstat);
+  if (!filesMatch) return null;
+  const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(shortstat);
+  const delMatch = /(\d+)\s+deletions?\(-\)/.exec(shortstat);
+  return {
+    filesChanged: Number(filesMatch[1] ?? 0),
+    insertions: Number(insMatch?.[1] ?? 0),
+    deletions: Number(delMatch?.[1] ?? 0),
+    summaryLine: shortstat.trim()
+  };
+}
 function loadPromptTemplate(repoDir, name) {
-  for (const p of [join9(repoDir, ".factory", "prompts", name), join9(repoDir, "templates", "prompts", name)]) {
-    if (existsSync6(p)) return readFileSync8(p, "utf8").trim();
+  for (const p of [join10(repoDir, ".factory", "prompts", name), join10(repoDir, "templates", "prompts", name)]) {
+    if (existsSync7(p)) return readFileSync9(p, "utf8").trim();
   }
   return name === "builder.md" ? 'Complete the task cleanly, verify it yourself, and write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"..."}.' : 'Independently verify the built artifact from the spec and write $BSF_OUT_DIR/result.json as {"verdict":"pass"|"fail"|"blocked","breakdown":"..."}.';
 }
 function findClaudeSessionFile(homeDir, sessionId) {
-  const projectsDir = join9(homeDir, ".claude", "projects");
-  if (!existsSync6(projectsDir)) return null;
+  const projectsDir = join10(homeDir, ".claude", "projects");
+  if (!existsSync7(projectsDir)) return null;
   for (const sub of readdirSync4(projectsDir)) {
-    const candidate = join9(projectsDir, sub, `${sessionId}.jsonl`);
-    if (existsSync6(candidate)) return candidate;
+    const candidate = join10(projectsDir, sub, `${sessionId}.jsonl`);
+    if (existsSync7(candidate)) return candidate;
   }
   return null;
 }
@@ -21030,10 +21458,10 @@ async function runWorkSupervisor(opts) {
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null
   });
-  const scratchRoot = join9(tmpdir2(), `bsf-run-${runId}`);
-  const builderHome = join9(scratchRoot, "builder-home");
-  const verifierHome = join9(scratchRoot, "verifier-home");
-  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join9(scratchRoot, "bsf-workspace"));
+  const scratchRoot = join10(tmpdir2(), `bsf-run-${runId}`);
+  const builderHome = join10(scratchRoot, "builder-home");
+  const verifierHome = join10(scratchRoot, "verifier-home");
+  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join10(scratchRoot, "bsf-workspace"));
   mkdirSync4(builderHome, { recursive: true });
   mkdirSync4(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
@@ -21061,9 +21489,9 @@ async function runWorkSupervisor(opts) {
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
-          const sessDir = join9(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
+          const sessDir = join10(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
           mkdirSync4(sessDir, { recursive: true });
-          writeFileSync6(join9(sessDir, `${builderSessionId}.jsonl`), restored);
+          writeFileSync6(join10(sessDir, `${builderSessionId}.jsonl`), restored);
         } catch {
           builderSessionId = null;
         }
@@ -21074,7 +21502,7 @@ async function runWorkSupervisor(opts) {
     let lastCleanSha = baseSha;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
-      const attemptOut = join9(scratchRoot, `attempt-${attempt}-builder-out`);
+      const attemptOut = join10(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
@@ -21084,7 +21512,7 @@ async function runWorkSupervisor(opts) {
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
         secrets: supervisor.secrets,
         omitThinking,
-        budgetFile: join9(opts.repoDir, ".bsf-budget"),
+        budgetFile: join10(opts.repoDir, ".bsf-budget"),
         pollSteer: async () => {
           const items = await pollInboxEnvelopes(opts.gh);
           return items.filter((x) => x.envelope.kind === "steer" && x.envelope.run_id === runId).map((x) => ({ id: x.ref, note: x.envelope.kind === "steer" ? x.envelope.note : "" }));
@@ -21123,11 +21551,11 @@ ${envSheet}`;
       totalSpent += builderProxy.spentUsd();
       if (builderOut.sessionId) builderSessionId = builderOut.sessionId;
       const builderResult = readBuilderResult(attemptOut, builderOut.finalText);
-      const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt);
+      const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt, sandboxSecrets);
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
-      rmSync3(join9(opts.repoDir, ".bsf-budget"), { force: true });
+      rmSync3(join10(opts.repoDir, ".bsf-budget"), { force: true });
       const creditLow = /credit balance is too low/i.test(builderOut.finalText) || /credit balance is too low/i.test(builderResult.report);
       if (builderResult.owner_setup_needed || creditLow) {
         blockedReason = creditLow ? "Anthropic API credit balance is too low. Top up ANTHROPIC_API_KEY billing and re-run." : builderResult.owner_setup_needed ?? "Owner setup needed.";
@@ -21231,8 +21659,8 @@ ${f.detail}`);
       }
       live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const verifierWorktree = join9(scratchRoot, `verifier-worktree-${attempt}`);
-      const verifierOut = join9(scratchRoot, `attempt-${attempt}-verifier-out`);
+      const verifierWorktree = join10(scratchRoot, `verifier-worktree-${attempt}`);
+      const verifierOut = join10(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
@@ -21281,7 +21709,7 @@ ${f.detail}`);
       }
       totalSpent += verifierProxy.spentUsd();
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
-      const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt);
+      const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
       const verifierTrajPath = `runs/${runId}/trajectories/verifier-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: verifierTrajPath, bytes: verifierProxy.exportTrajectoryGz() });
@@ -21323,12 +21751,14 @@ ${f.detail}`);
       if (sessFile) {
         const encryptSecret = opts.repoIsPublic && config.data.sessions === "auto" ? opts.appPrivateKey : void 0;
         sessionBlobPath = `runs/${runId}/sessions/builder-session.jsonl.gz`;
-        mediaUploads.push({ path: sessionBlobPath, bytes: sealSessionBlob(readFileSync8(sessFile), encryptSecret) });
+        mediaUploads.push({ path: sessionBlobPath, bytes: sealSessionBlob(readFileSync9(sessFile), encryptSecret) });
       }
     }
-    await store.uploadMediaFiles(mediaUploads, `media: ${runId}`);
+    let mediaCommitSha = await store.uploadMediaFiles(mediaUploads, `media: ${runId}`);
     const headSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
     let prNumber = item.pr;
+    let presenterSummary = null;
+    const presenterMedia = [];
     if (headSha !== baseSha) {
       const pushToken = await opts.gh.accessToken();
       if (pushToken) {
@@ -21356,25 +21786,98 @@ ${f.detail}`);
       } else {
         gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
       }
-      const lastAttempt = attempts[attempts.length - 1];
-      const prBody = [
-        renderGateBadges(lastGates),
-        "",
-        "## What Changed",
-        "",
-        lastAttempt?.builder_report ?? "See commits for details.",
-        "",
-        "## Independent Verification",
-        "",
-        lastAttempt?.verifier_breakdown ?? "Verification not reached.",
-        "",
-        ...item.issue ? [`Closes #${item.issue}`] : []
-      ].join("\n");
+      const diffShortStat = gitOut(opts.repoDir, ["diff", "--shortstat", `${baseSha}..HEAD`]);
+      const diffStat = parseShortStat(diffShortStat);
+      const diffStatText = gitOut(opts.repoDir, ["diff", "--stat", `${baseSha}..HEAD`]);
+      let diffExcerpt = "";
+      try {
+        diffExcerpt = gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]);
+      } catch {
+        diffExcerpt = diffStatText;
+      }
+      const uploadByPath = new Map(mediaUploads.map((u) => [u.path, u.bytes]));
+      const collectedMedia = attempts.flatMap((a) => [...a.media]);
+      const presenterArtifacts = collectedMedia.map((m) => {
+        const bytes = uploadByPath.get(m.path);
+        const textExcerpt = bytes && (m.kind === "text" || m.kind === "json") ? bytes.toString("utf8").slice(0, 1200) : void 0;
+        return textExcerpt !== void 0 ? { media: m, textExcerpt } : { media: m };
+      });
+      const updatingExistingPr = prNumber !== null;
+      const presenter = await runPrPresenter({
+        repoDir: opts.repoDir,
+        repo: opts.gh.repo,
+        runId,
+        title: item.title,
+        pipeline: item.pipeline,
+        mode,
+        outcome: finalOutcome,
+        updatingExistingPr,
+        specMarkdown: item.spec_markdown,
+        diffStatText,
+        diffStat,
+        diffExcerpt,
+        gates: lastGates,
+        attempts,
+        blockedReason,
+        artifacts: presenterArtifacts,
+        mediaCommitSha,
+        apiKey: opts.anthropicApiKey,
+        model: config.models.chief_of_staff,
+        sandboxSecrets
+      });
+      if (presenter && presenter.generatedJsx.length > 0) {
+        const jsxUploads = presenter.generatedJsx.map((j) => ({
+          path: j.path,
+          bytes: Buffer.from(j.code, "utf8")
+        }));
+        const nextSha = await store.uploadMediaFiles(jsxUploads, `media: ${runId} presenter visuals`);
+        if (nextSha) mediaCommitSha = nextSha;
+        presenterMedia.push(...presenter.generatedMedia);
+        if (attempts.length > 0) {
+          const lastIdx = attempts.length - 1;
+          const prevLast = attempts[lastIdx];
+          attempts[lastIdx] = {
+            ...prevLast,
+            media: [...prevLast.media, ...presenter.generatedMedia]
+          };
+        }
+      }
+      const allMediaForPr = [...collectedMedia, ...presenterMedia];
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt.getTime()) / 1e3));
+      const prBody = renderPrBody({
+        repo: opts.gh.repo,
+        runId,
+        pipeline: item.pipeline,
+        outcome: finalOutcome,
+        gates: lastGates,
+        attempts,
+        durationSec: elapsedSec,
+        costUsd: Math.round(totalSpent * 100) / 100,
+        diffStat,
+        blockedReason,
+        presenterMarkdown: presenter?.markdown ?? null,
+        media: allMediaForPr,
+        mediaCommitSha,
+        chatId: item.chat_id ?? null,
+        actionsRunId: opts.actionsRunId ?? null,
+        issue: item.issue
+      });
+      const prTitle = presenter?.suggestedTitle ?? item.title;
+      if (presenter?.markdown) {
+        presenterSummary = presenter.markdown.replace(/^#+\s+.*$/gm, "").trim().slice(0, 1200);
+      }
       if (prNumber) {
-        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: item.title, body: prBody });
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody });
+        if (presenter?.revisionNote) {
+          await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${prNumber}/comments`, {
+            body: `**Revision update:**
+
+${presenter.revisionNote}`
+          }).catch(() => void 0);
+        }
       } else {
         const pr = await opts.gh.send("POST", `repos/${opts.gh.repo}/pulls`, {
-          title: item.title,
+          title: prTitle,
           head: workBranch,
           base: baseBranch,
           body: prBody,
@@ -21401,7 +21904,8 @@ ${f.detail}`);
       outcome: finalOutcome,
       gates: lastGates,
       attempts,
-      sandbox_edits: [...supervisor.recordedEdits]
+      sandbox_edits: [...supervisor.recordedEdits],
+      ...mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {}
     };
     const nextItem = {
       ...item,
@@ -21423,7 +21927,7 @@ ${f.detail}`);
         if (chat) {
           const lastAttempt = attempts[attempts.length - 1];
           const cardOutcome = finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
-          const summaryText = (cardOutcome === "blocked" ? blockedReason : lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+          const summaryText = (cardOutcome === "blocked" ? blockedReason : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
           const prPart = prNumber ? ` (PR #${prNumber})` : "";
           const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${blockedReason ?? "setup required"}. Reply here once it is ready or tell me how you want to proceed.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
           const proofMedia = lastAttempt?.media ?? [];
@@ -21473,15 +21977,15 @@ ${f.detail}`);
 }
 
 // src/chat/chief-of-staff.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync5, readdirSync as readdirSync5, readFileSync as readFileSync9, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename, extname as extname2, join as join10, posix } from "node:path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync5, readdirSync as readdirSync5, readFileSync as readFileSync10, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { basename, extname as extname2, join as join11, posix } from "node:path";
 import { tmpdir as tmpdir3 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
-  for (const p of [join10(repoDir, ".factory", "prompts", "chief-of-staff.md"), join10(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
-    if (existsSync7(p)) return readFileSync9(p, "utf8").trim();
+  for (const p of [join11(repoDir, ".factory", "prompts", "chief-of-staff.md"), join11(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
+    if (existsSync8(p)) return readFileSync10(p, "utf8").trim();
   }
   return "You are the Software Factory Chief of Staff. Answer questions plainly, propose specs for work, or delegate directly when asked.";
 }
@@ -21529,11 +22033,11 @@ function sanitizeFilename(name) {
   return base || "artifact.bin";
 }
 function collectFilesRecursive(dir, prefix2 = "") {
-  if (!existsSync7(dir)) return [];
+  if (!existsSync8(dir)) return [];
   const out = [];
   for (const name of readdirSync5(dir).sort()) {
     if (name.startsWith(".")) continue;
-    const full = join10(dir, name);
+    const full = join11(dir, name);
     const st = statSync3(full);
     const rel = prefix2 ? `${prefix2}/${name}` : name;
     if (st.isDirectory()) out.push(...collectFilesRecursive(full, rel));
@@ -21542,7 +22046,7 @@ function collectFilesRecursive(dir, prefix2 = "") {
   return out;
 }
 function collectChatArtifacts(opts) {
-  const artifactsDir = join10(opts.outDir, "artifacts");
+  const artifactsDir = join11(opts.outDir, "artifacts");
   const files = collectFilesRecursive(artifactsDir);
   const records = [];
   const uploads = [];
@@ -21557,7 +22061,7 @@ function collectChatArtifacts(opts) {
       warnings.push(`Skipped artifact ${f.rel} (turn total exceeds 50 MB limit).`);
       continue;
     }
-    const bytes = readFileSync9(f.full);
+    const bytes = readFileSync10(f.full);
     const meta = classifyAttachment(f.rel);
     if (meta.isText) {
       const hits = scanDiffForSecrets(bytes.toString("utf8"), opts.secrets);
@@ -21622,8 +22126,8 @@ function validateDefinitionEdits(opts) {
       errors.push(`Schema validation failed for ${norm}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
     }
-    const abs = join10(opts.repoDir, norm);
-    const prev = existsSync7(abs) ? readFileSync9(abs, "utf8") : void 0;
+    const abs = join11(opts.repoDir, norm);
+    const prev = existsSync8(abs) ? readFileSync10(abs, "utf8") : void 0;
     resolved.push({
       path: norm,
       content: raw.content,
@@ -21631,8 +22135,8 @@ function validateDefinitionEdits(opts) {
     });
   }
   if (syncedGuardrailsMd !== null && !resolved.some((e) => e.path === ".factory/guardrails/GUARDRAILS.md")) {
-    const mdAbs = join10(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
-    const prevMd = existsSync7(mdAbs) ? readFileSync9(mdAbs, "utf8") : void 0;
+    const mdAbs = join11(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
+    const prevMd = existsSync8(mdAbs) ? readFileSync10(mdAbs, "utf8") : void 0;
     resolved.push({
       path: ".factory/guardrails/GUARDRAILS.md",
       content: syncedGuardrailsMd,
@@ -21675,15 +22179,14 @@ async function applyDefinitionEdit(opts) {
     ref: `refs/heads/${branchName}`,
     sha: commit.sha
   });
-  const prBody = [
-    `Applied directly by Chief of Staff for **${opts.actor}**.`,
-    "",
-    `### Summary`,
-    opts.edit.summary,
-    "",
-    `### Files Updated`,
-    ...check.resolvedEdits.map((e) => `- \`${e.path}\``)
-  ].join("\n");
+  const prBody = renderDefinitionEditPrBody({
+    repo: opts.gh.repo,
+    actor: opts.actor,
+    summary: opts.edit.summary,
+    edits: check.resolvedEdits,
+    autoMerged: config.pipelines.definition.auto_merge,
+    chatId: opts.chat.id
+  });
   const pr = await opts.gh.send("POST", `repos/${opts.gh.repo}/pulls`, {
     title: `factory(definition): ${opts.edit.summary}`,
     head: branchName,
@@ -21900,11 +22403,11 @@ async function handleChatTurn(opts) {
   const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join10(tmpdir3(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
-  const homeDir = join10(scratchDir, "home");
-  const inDir = join10(scratchDir, "in");
-  const outDir = join10(scratchDir, "out");
-  const artifactsDir = join10(outDir, "artifacts");
+  const scratchDir = join11(tmpdir3(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const homeDir = join11(scratchDir, "home");
+  const inDir = join11(scratchDir, "in");
+  const outDir = join11(scratchDir, "out");
+  const artifactsDir = join11(outDir, "artifacts");
   mkdirSync5(homeDir, { recursive: true });
   mkdirSync5(inDir, { recursive: true });
   mkdirSync5(artifactsDir, { recursive: true });
@@ -21914,7 +22417,7 @@ async function handleChatTurn(opts) {
     try {
       const rawB64 = await opts.store.media.read(att.path);
       if (!rawB64) continue;
-      const localPath = join10(inDir, sanitizeFilename(att.name));
+      const localPath = join11(inDir, sanitizeFilename(att.name));
       writeFileSync7(localPath, Buffer.from(rawB64, "base64"));
       materializedFiles.push(`- \`${localPath}\` (${att.mime}, ${att.size} bytes)`);
     } catch {
@@ -22375,12 +22878,12 @@ async function handleMainlineCiFailure(opts) {
 }
 
 // src/commands/schedule.ts
-import { existsSync as existsSync8, readFileSync as readFileSync10 } from "node:fs";
-import { join as join11 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync11 } from "node:fs";
+import { join as join12 } from "node:path";
 function readTrustedFactoryRepo(repoDir) {
-  const wf = join11(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync8(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync10(wf, "utf8"));
+  const wf = join12(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync9(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync11(wf, "utf8"));
   return m?.[1] ?? null;
 }
 async function runScheduleJob(opts) {
@@ -22464,15 +22967,15 @@ async function runScheduleJob(opts) {
 
 // src/local/memex-sync.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync11, mkdirSync as mkdirSync8, readFileSync as readFileSync12, writeFileSync as writeFileSync10 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync13, writeFileSync as writeFileSync10 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join14, resolve as resolve3 } from "node:path";
+import { dirname as dirname4, join as join15, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
 import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync11, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync6, readFileSync as readFileSync12, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname3, join as join12 } from "node:path";
+import { dirname as dirname3, join as join13 } from "node:path";
 
 // src/commands/corrections.ts
 function redact(text) {
@@ -22587,18 +23090,18 @@ function captureLocal(input, who, now) {
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
-var saidPath = (repo, home = homedir()) => join12(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+var saidPath = (repo, home = homedir()) => join13(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
-  if (!existsSync9(path2)) return false;
+  if (!existsSync10(path2)) return false;
   rmSync5(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
-var seenPath = (home = homedir()) => join12(home, ".cache", "bsf", "sent-corrections.json");
+var seenPath = (home = homedir()) => join13(home, ".cache", "bsf", "sent-corrections.json");
 function readSent(path2 = seenPath()) {
   let doc;
   try {
-    doc = JSON.parse(readFileSync11(path2, "utf8"));
+    doc = JSON.parse(readFileSync12(path2, "utf8"));
   } catch {
     return [];
   }
@@ -22642,9 +23145,9 @@ function renderSent(sent) {
 // src/local/memex-bin.ts
 import { createHash as createHash3 } from "node:crypto";
 import { spawn as spawn4 } from "node:child_process";
-import { chmodSync, existsSync as existsSync10, mkdirSync as mkdirSync7, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync9 } from "node:fs";
+import { chmodSync, existsSync as existsSync11, mkdirSync as mkdirSync7, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir2, tmpdir as tmpdir4 } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
   { platform: "win32", arch: "x64", file: "memex-0.36.0-windows-x86_64.zip", sha256: "f834c651c27f5b4d0a17ba36d791841c262986c4f04cd7b3cf89bf83b74d5afe" },
@@ -22667,14 +23170,14 @@ function runCmd(bin, args) {
   });
 }
 async function memexVersionOk(binary) {
-  if (!existsSync10(binary)) return false;
+  if (!existsSync11(binary)) return false;
   const r = await runCmd(binary, ["--version"]);
   return r.code === 0 && r.stdout.includes(MEMEX_VERSION);
 }
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
   for (const e of readdirSync6(dir, { withFileTypes: true })) {
-    const full = join13(dir, e.name);
+    const full = join14(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
       if (nested) return nested;
@@ -22683,13 +23186,13 @@ function findBinary(dir) {
   return null;
 }
 async function ensureMemex(home = homedir2()) {
-  const dir = join13(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join13(dir, process.platform === "win32" ? "memex.exe" : "memex");
+  const dir = join14(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join14(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
   mkdirSync7(dir, { recursive: true });
-  const archive = join13(tmpdir4(), asset.file);
+  const archive = join14(tmpdir4(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -22709,12 +23212,12 @@ async function ensureMemex(home = homedir2()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
-var consentFilePath = (home = homedir3()) => join14(home, ".config", "bsf", "local-hook.json");
+var consentFilePath = (home = homedir3()) => join15(home, ".config", "bsf", "local-hook.json");
 function readLocalConsents(home = homedir3()) {
   const file = consentFilePath(home);
-  if (!existsSync11(file)) return [];
+  if (!existsSync12(file)) return [];
   try {
-    const parsed = JSON.parse(readFileSync12(file, "utf8"));
+    const parsed = JSON.parse(readFileSync13(file, "utf8"));
     return Array.isArray(parsed.consents) ? parsed.consents : [];
   } catch {
     return [];
@@ -22732,14 +23235,14 @@ function resolveGitHooksDir(repoPath) {
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
-  return join14(repoPath, ".git", "hooks");
+  return join15(repoPath, ".git", "hooks");
 }
 function removeGitHookBlock(content) {
   return content.replace(new RegExp(`\\r?\\n?${HOOK_START}[\\s\\S]*?${HOOK_END}\\r?\\n?`, "g"), "\n");
 }
 function injectGitHook(hookFile, snippet) {
   mkdirSync8(dirname4(hookFile), { recursive: true });
-  const existing = existsSync11(hookFile) ? readFileSync12(hookFile, "utf8") : "#!/bin/sh\n";
+  const existing = existsSync12(hookFile) ? readFileSync13(hookFile, "utf8") : "#!/bin/sh\n";
   const next = `${removeGitHookBlock(existing).trimEnd()}
 
 ${HOOK_START}
@@ -22759,9 +23262,9 @@ function installLocalHook(opts) {
   writeLocalConsents(consents, opts.home);
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
-  injectGitHook(join14(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${absRepo}" >/dev/null 2>&1 &); fi`);
+  injectGitHook(join15(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${absRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
-    injectGitHook(join14(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
+    injectGitHook(join15(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }
   return `Installed universal memex local-hook for ${opts.repo} (covers all 21+ harnesses via background git hook).`;
 }
@@ -22770,9 +23273,9 @@ function uninstallLocalHook(repoPath, home = homedir3()) {
   writeLocalConsents(readLocalConsents(home).filter((c) => resolve3(c.repoPath) !== absRepo), home);
   const hooksDir = resolveGitHooksDir(absRepo);
   for (const name of ["post-commit", "pre-push"]) {
-    const file = join14(hooksDir, name);
-    if (!existsSync11(file)) continue;
-    writeFileSync10(file, removeGitHookBlock(readFileSync12(file, "utf8")), "utf8");
+    const file = join15(hooksDir, name);
+    if (!existsSync12(file)) continue;
+    writeFileSync10(file, removeGitHookBlock(readFileSync13(file, "utf8")), "utf8");
   }
   return `Removed local-hook for ${absRepo}.`;
 }
@@ -22921,8 +23424,8 @@ function printHelp() {
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
-    const versionFile = join15(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
-    const out = existsSync12(versionFile) ? readFileSync13(versionFile, "utf8").trim() : VERSION;
+    const versionFile = join16(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
+    const out = existsSync13(versionFile) ? readFileSync14(versionFile, "utf8").trim() : VERSION;
     process.stdout.write(`${out}
 `);
     return 0;
@@ -22935,7 +23438,7 @@ async function main() {
   const repoDir = strFlag(flags, "repo-path") ?? process.cwd();
   switch (cmd) {
     case "schema-surface": {
-      const frozenPath = join15(SCHEMA_DIR, SURFACE_FILE);
+      const frozenPath = join16(SCHEMA_DIR, SURFACE_FILE);
       const live = surfaceForDirectory(SCHEMA_DIR);
       if (flags["freeze"] === true) {
         const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -22944,7 +23447,7 @@ async function main() {
 `);
         return 0;
       }
-      if (!existsSync12(frozenPath)) {
+      if (!existsSync13(frozenPath)) {
         process.stderr.write(`${frozenPath} does not exist; run bsf schema-surface --freeze
 `);
         return 1;
@@ -23162,6 +23665,79 @@ async function main() {
         process.stdout.write(`${j}: ${r.status}
 `);
       }
+      return 0;
+    }
+    case "preview-pr": {
+      const base = strFlag(flags, "base") ?? "main";
+      const title = strFlag(flags, "title") ?? "Preview PR";
+      const pipeline = strFlag(flags, "pipeline") ?? "product_work";
+      const specPath = strFlag(flags, "spec");
+      const noLlm = Boolean(flags["no-llm"]);
+      const specMarkdown = specPath && existsSync13(specPath) ? readFileSync14(specPath, "utf8") : title;
+      const diffShort = execFileSync6("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync6("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync6("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
+      const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
+      const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
+      const diffStat = filesMatch ? { filesChanged: Number(filesMatch[1] ?? 0), insertions: Number(insMatch?.[1] ?? 0), deletions: Number(delMatch?.[1] ?? 0), summaryLine: diffShort } : null;
+      const gates = { static: "pass", formal: "skip", prose: "skip", verifier: "pass" };
+      const attempts = [{
+        attempt: 1,
+        builder_report: diffStatText || "Local diff preview.",
+        builder_complete: true,
+        gates,
+        verifier_verdict: "pass",
+        verifier_breakdown: "Local preview run.",
+        media: [],
+        trajectories: {},
+        cost_usd: 0,
+        duration_sec: 1
+      }];
+      let repo = "owner/repo";
+      try {
+        repo = detectRepoSlug(repoDir);
+      } catch {
+      }
+      const apiKey = noLlm ? "" : process.env["ANTHROPIC_API_KEY"] ?? "";
+      let model = "claude-sonnet-4-5";
+      try {
+        model = loadFactoryConfig(repoDir).models.chief_of_staff;
+      } catch {
+      }
+      const presenter = apiKey ? await runPrPresenter({
+        repoDir,
+        repo,
+        runId: "run_preview",
+        title,
+        pipeline,
+        mode: "standard",
+        outcome: "passed",
+        updatingExistingPr: false,
+        specMarkdown,
+        diffStatText,
+        diffStat,
+        diffExcerpt,
+        gates,
+        attempts,
+        artifacts: [],
+        apiKey,
+        model
+      }) : null;
+      const rendered = renderPrBody({
+        repo,
+        runId: "run_preview",
+        pipeline,
+        outcome: "passed",
+        gates,
+        attempts,
+        durationSec: 60,
+        costUsd: 0,
+        diffStat,
+        presenterMarkdown: presenter?.markdown ?? null
+      });
+      process.stdout.write(`${rendered}
+`);
       return 0;
     }
     case "doctor": {

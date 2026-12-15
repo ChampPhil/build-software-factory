@@ -1588,6 +1588,27 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .jsx-loading, .jsx-err { padding: .85rem; font-size: .85rem; color: var(--ink-3); }
 .jsx-err { color: var(--stop, #b91c1c); }
 
+/* ---------- Run Proof Gallery & Attempt History ---------- */
+.run-proof-gallery { display: flex; flex-direction: column; gap: 12px; }
+.run-interactive-list { display: flex; flex-direction: column; gap: 14px; }
+.run-media-card.highlighted { outline: 2px solid var(--you); border-radius: 10px; padding: 4px; }
+.run-visual-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.run-proof-figure { margin: 0; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--sheet); }
+.run-proof-img-btn { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.run-proof-img-btn img { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; background: var(--paper); }
+.run-proof-img-btn img.zoomed { max-height: none; cursor: zoom-out; }
+.run-proof-video { display: block; width: 100%; max-height: 360px; background: #000; }
+.run-proof-placeholder { padding: 28px 14px; text-align: center; }
+.run-proof-figure figcaption { padding: 8px 10px; border-top: 1px solid var(--rule); }
+.run-log-list { display: flex; flex-direction: column; gap: 8px; }
+.run-log-item { border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow: hidden; }
+.run-log-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.run-log-pre { margin: 0; padding: 12px; border-top: 1px solid var(--rule); font-family: var(--mono); font-size: 12px; overflow-x: auto; max-height: 360px; white-space: pre-wrap; word-break: break-word; }
+.run-attempts-list { display: flex; flex-direction: column; gap: 10px; }
+.run-attempt-card { border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; background: var(--sheet); }
+.run-attempt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.run-attempt-body { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; }
+
 @media (max-width: 760px) {
   .chat-sidebar.open { position: absolute; z-index: 15; top: 0; bottom: 0; left: 0; width: min(280px, 84vw); box-shadow: var(--shadow); }
   .chat-starters { grid-template-columns: 1fr; }
