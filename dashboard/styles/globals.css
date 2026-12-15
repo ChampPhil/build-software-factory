@@ -276,7 +276,7 @@ body { overflow-wrap: anywhere; }
 .toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: 1.25rem; }
 .toolbar .find { flex: 1; min-width: 14rem; max-width: 24rem; }
 .seg { display: flex; flex-wrap: wrap; gap: .25rem; background: var(--sheet); padding: .25rem; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--rule); }
-.seg button { border: 0; background: none; border-radius: 9px; padding: .45rem .8rem; cursor: pointer; color: var(--ink-2); font-weight: 550; min-height: 2.25rem; }
+.seg button { border: 0; background: none; border-radius: 9px; padding: .45rem .8rem; cursor: pointer; color: var(--ink-2); font-weight: 550; min-height: 2.25rem; white-space: nowrap; flex-shrink: 0; }
 .seg button span { color: var(--ink-3); font-weight: 500; margin-left: .15rem; }
 .seg button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
 .seg button[aria-selected="true"] span { color: inherit; opacity: .7; }

@@ -577,6 +577,8 @@ export function ChatWorkspace() {
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
   const prevLiveRef = useRef<boolean>(false);
+  const sendingRef = useRef<boolean>(false);
+  const steeringRef = useRef<boolean>(false);
   const approvedSpecsRef = useRef<Set<string>>(new Set());
   const appliedEditsRef = useRef<Set<string>>(new Set());
   const [showJumpDown, setShowJumpDown] = useState(false);
@@ -604,6 +606,8 @@ export function ChatWorkspace() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const storageKey = `bsf:active-chat:${app.repo ?? "default"}`;
+    const prefill = params.get("prefill");
+    if (prefill) setInput(prefill);
     if (params.get("new") === "1") {
       setActiveChatId(null);
       setOptimisticTurns([]);
@@ -752,7 +756,8 @@ export function ChatWorkspace() {
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     const hasFiles = !textOverride && pendingUploads.length > 0;
-    if ((!text && !hasFiles) || !client || app.demo || sending) return;
+    if ((!text && !hasFiles) || !client || app.demo || sending || sendingRef.current) return;
+    sendingRef.current = true;
 
     const chatId = activeChatId ?? randomId("chat");
     if (!activeChatId) selectChat(chatId);
@@ -824,6 +829,7 @@ export function ChatWorkspace() {
       setAwaitingReply(false);
       setUploadError(err instanceof Error ? err.message : "Could not send message.");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -891,15 +897,20 @@ export function ChatWorkspace() {
   };
 
   const steerRun = async (runId: string, note: string) => {
-    if (!client || app.demo) return;
-    await client.writeInboxEnvelope({
-      id: randomId("inb"),
-      kind: "steer",
-      run_id: runId,
-      actor: "owner",
-      note,
-      at: new Date().toISOString(),
-    });
+    if (!client || app.demo || steeringRef.current) return;
+    steeringRef.current = true;
+    try {
+      await client.writeInboxEnvelope({
+        id: randomId("inb"),
+        kind: "steer",
+        run_id: runId,
+        actor: "owner",
+        note,
+        at: new Date().toISOString(),
+      });
+    } finally {
+      steeringRef.current = false;
+    }
   };
 
   const groups = useMemo(() => groupByRecency(state?.recent_chats ?? []), [state]);

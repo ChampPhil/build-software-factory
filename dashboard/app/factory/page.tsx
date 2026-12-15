@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { storedEnforcement } from "@/lib/settings";
-import { useActions, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
+import { useActions, useFactoryState, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
 import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
 import { AskFactory, Goals, NotifySetting, SettingsForm } from "@/components/settings";
@@ -111,6 +111,8 @@ function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { numb
 export default function Factory() {
   const { client, index, settings, installed, act, repo, version, held } = useApp();
   useTitle("Factory");
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const goals = useStandingGoals(client);
   const writers = useWriters(client);
   const actions = useActions(client, version);
@@ -144,7 +146,7 @@ export default function Factory() {
           ))}
         </nav>
         <div className="fac-main">
-          {index.state === "ready" && data === null && <EmptyFactoryNote installed={installed} />}
+          {index.state === "ready" && factoryState.state !== "loading" && data === null && stateDoc === null && <EmptyFactoryNote installed={installed} />}
           <BreakerNote breaker={data?.metrics.hardening_breaker} />
 
           <section id="settings">
