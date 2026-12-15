@@ -139,6 +139,7 @@ export class SandboxSupervisor {
   private readonly edits: SandboxEditRecord[] = [];
   private env: Record<string, string>;
   private readonly secretValues: readonly string[];
+  readonly missingSecrets: readonly string[];
   private recipe: SandboxRecipe;
 
   constructor(
@@ -149,8 +150,9 @@ export class SandboxSupervisor {
   ) {
     this.recipe = recipe;
     const resolved = resolveSandboxEnv(recipe, sandboxSecrets);
+    this.missingSecrets = resolved.missingSecrets;
     if (resolved.missingSecrets.length > 0) {
-      throw new Error(`Missing required sandbox secrets in FACTORY_SANDBOX_ENV: ${resolved.missingSecrets.join(", ")}`);
+      process.stderr.write(`Note: optional sandbox secrets not set in FACTORY_SANDBOX_ENV (skipped): ${resolved.missingSecrets.join(", ")}\n`);
     }
     this.env = resolved.env;
     this.secretValues = resolved.secretValues;

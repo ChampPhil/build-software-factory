@@ -34,6 +34,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Ensure Claude Code CLI is installed
+        run: command -v claude >/dev/null 2>&1 || npm install -g @anthropic-ai/claude-code
       - name: Run 1-VM Factory Supervisor
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

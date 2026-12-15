@@ -17111,8 +17111,10 @@ var SandboxSupervisor = class {
     this.repoDir = repoDir;
     this.recipe = recipe;
     const resolved = resolveSandboxEnv(recipe, sandboxSecrets);
+    this.missingSecrets = resolved.missingSecrets;
     if (resolved.missingSecrets.length > 0) {
-      throw new Error(`Missing required sandbox secrets in FACTORY_SANDBOX_ENV: ${resolved.missingSecrets.join(", ")}`);
+      process.stderr.write(`Note: optional sandbox secrets not set in FACTORY_SANDBOX_ENV (skipped): ${resolved.missingSecrets.join(", ")}
+`);
     }
     this.env = resolved.env;
     this.secretValues = resolved.secretValues;
@@ -17132,6 +17134,7 @@ var SandboxSupervisor = class {
   edits = [];
   env;
   secretValues;
+  missingSecrets;
   recipe;
   get currentRecipe() {
     return this.recipe;
