@@ -348,7 +348,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       const verifierOut = join(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
-      await supervisor.startDaemons(verifierWorktree);
+      await supervisor.startDaemons(opts.repoDir);
 
       const runtimeRules = matchingRuntimeGuardrails(changedFiles, guardrails);
       const verifierEnvSheet = supervisor.renderEnvCheatSheet(verifierWorktree, verifierOut);
