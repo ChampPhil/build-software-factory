@@ -18,20 +18,28 @@ The setup skill (`build-software-factory`) turns an existing repo into a running
 - **Everything it installs arrives as one setup PR** (plus cleanup PRs later), so the user can review exactly what changed.
 - **Plain-language progress** at every phase: what it found, what it's doing, what it needs.
 
-## Installing the skill
+## Installing the CLI & Skill
+
+Run the standalone `npx` CLI directly in your repository:
+
+```bash
+npx build-software-factory init
+```
+
+Or add the lightweight pure-Markdown agent skill so your coding agent drives sandbox discovery and setup automatically:
 
 ```bash
 npx skills add ChampPhil/build-software-factory -g
 ```
 
-This copies the skill folder to the user's machine and links it into their agent. It needs Node 22.20 or later, which is the `skills` installer's own requirement. `-g` keeps it out of the repository being set up. The skill carries everything it writes into a repository (the runner, the workflow templates with their compiled locks, the definition, guardrail and issue-form templates, the rule packs) in its own `assets/` and `runner/` folders, so nothing is cloned. `npx skills update -g` brings it up to date and `npx skills remove build-software-factory -g` removes it. `assets/` is generated from `templates/` and `rules/` by `npm run bundle:skill`, and CI fails when it is stale.
+`npx build-software-factory` ships the runner, workflow templates, schemas, and 1-click GitHub App creator inside one zero-dependency npm package (`cli/`). The skill (`skill/SKILL.md`) is pure Markdown with zero bundled executables. `npx skills update -g` updates the skill and `npx skills remove build-software-factory -g` removes it.
 
 ## Preconditions and inputs
 
-The skill checks these before starting and tells the user exactly what's missing.
+The installer checks these before starting and tells the user exactly what's missing.
 
 1. **A git repo hosted on GitHub**, with the user's `gh` CLI signed in and admin rights on the repo.
-2. **Any agent harness** can run the skill (the setup agent is the local agent the user tells to set up the factory). The factory's own agents are different: the cloud agents and the conversation agent run on Claude Code and Anthropic only, so every repo needs an `ANTHROPIC_API_KEY` secret. It is the one harness whose spend gh-aw's credit cap is proven to stop ([Architecture](Architecture.md), Agent CLI adapters). The skill says this plainly on its first screen.
+2. **Any coding harness** — `./.factory/bin/bsf connect` auto-detects Claude Code (Pro/Max OAuth or API key), OpenAI Codex (ChatGPT Plus/Pro or API key), GitHub Copilot (`GITHUB_TOKEN`, zero secrets), or Google Antigravity (`self-hosted` Google AI Pro or `GEMINI_API_KEY`), and falls back to 16+ API-key providers via OpenCode when running on another editor/IDE (Cursor, Windsurf, Cline, Zed, Aider, etc.).
 3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C#, Ruby, PHP, Kotlin, Swift, C, C++, Scala, Elixir, Dart and shell. Repos mixing several are fine.
 4. **A clean working tree on main.** If there are uncommitted changes, the skill stops and asks the user to commit or stash them.
 5. Nothing else on their machine: phase 2 builds and checks the sandbox on GitHub's runners, so no Docker and no language toolchain.

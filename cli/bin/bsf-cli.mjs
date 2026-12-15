@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/**
+ * Publishable npx CLI for Build Software Factory.
+ *
+ * Usage:
+ *   npx build-software-factory init [--into PATH] [--force] [--dry-run] [--no-branch]
+ *   npx build-software-factory upgrade [--into PATH] [--force] [--dry-run] [--no-branch]
+ *   npx build-software-factory connect [--detect] [--refresh] [--driver ID] [--provider ID]
+ *   npx build-software-factory setup-app --repo OWNER/NAME [--org ORG] [--port 8787]
+ *   npx build-software-factory uninstall [--into PATH]
+ *   npx build-software-factory doctor | check-local | harness | sandbox | guardrails | ...
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PKG_ROOT = join(HERE, "..");
+const INSTALL_SCRIPT = join(PKG_ROOT, "scripts", "install-factory.mjs");
+const CREATE_APP_SCRIPT = join(PKG_ROOT, "scripts", "create-app.mjs");
+const RUNNER_ENTRY = join(PKG_ROOT, "runner", "bsf.mjs");
+
+function printHelp() {
+  const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
+  process.stdout.write(
+    [
+      `build-software-factory v${pkg.version} — Universal Autonomous Software Factory`,
+      "",
+      "Usage:",
+      "  npx build-software-factory <command> [options]",
+      "",
+      "Setup & Lifecycle Commands:",
+      "  init [--into DIR] [--force] [--dry-run] [--no-branch]   Install the factory into a git repository (default: .)",
+      "  upgrade [--into DIR] [--force] [--dry-run]              Upgrade an existing factory installation in place",
+      "  connect [--detect] [--refresh] [--driver ID]            Connect Claude Code, Codex, Copilot, Antigravity, or 16+ API providers",
+      "  setup-app --repo OWNER/NAME [--org ORG] [--port 8787]   1-click GitHub App creation & credential upload",
+      "  uninstall [--into DIR]                                  Remove .factory/, factory-* workflows, and local git hooks",
+      "",
+      "Factory Runner Commands (forwarded to bsf):",
+      "  doctor                                                  Validate factory.yaml, sandbox/2, and guardrails/2",
+      "  check-local [--prose]                                   Run sandbox checks and guardrails locally",
+      "  harness ensure|test                                     Install or smoke-test the configured coding harness",
+      "  sandbox checks|setup                                    Run universal sandbox/2 checks or setup locally",
+      "  guardrails sync|run-static|run-formal|run-prose         Sync GUARDRAILS.md or run guardrails",
+      "  local-hook --install|--uninstall|--sync|--sent          Manage the universal memex git hook (21+ harnesses)",
+      "",
+      "Docs & Dashboard: https://buildsoftwarefactory.com",
+      "",
+    ].join("\n"),
+  );
+}
+
+function runNodeScript(scriptPath, args) {
+  const res = spawnSync(process.execPath, [scriptPath, ...args], { stdio: "inherit" });
+  process.exit(res.status ?? 1);
+}
+
+function runUninstall(rest) {
+  const intoIdx = rest.indexOf("--into");
+  const targetDir = resolve(intoIdx >= 0 && rest[intoIdx + 1] ? rest[intoIdx + 1] : ".");
+  const removed = [];
+
+  for (const rel of [".factory", ".github/bsf", ".github/aw"]) {
+    const full = join(targetDir, rel);
+    if (existsSync(full)) {
+      rmSync(full, { recursive: true, force: true });
+      removed.push(rel);
+    }
+  }
+
+  const wfDir = join(targetDir, ".github", "workflows");
+  if (existsSync(wfDir)) {
+    for (const f of readdirSync(wfDir)) {
+      if (f.startsWith("factory-")) {
+        rmSync(join(wfDir, f), { force: true });
+        removed.push(`.github/workflows/${f}`);
+      }
+    }
+  }
+
+  for (const rel of [".gitattributes", "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", ".github/copilot-instructions.md", "CONVENTIONS.md"]) {
+    const full = join(targetDir, rel);
+    if (!existsSync(full)) continue;
+    const raw = readFileSync(full, "utf8");
+    const next = raw
+      .replace(/\r?\n?<!-- software factory: begin -->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n")
+      .replace(/\r?\n?# >>> software factory: line endings[\s\S]*?# <<< software factory: line endings\r?\n?/g, "\n");
+    if (next !== raw) {
+      writeFileSync(full, next, "utf8");
+      removed.push(`${rel} (cleaned factory markers)`);
+    }
+  }
+
+  for (const hook of ["post-commit", "pre-push"]) {
+    const hf = join(targetDir, ".git", "hooks", hook);
+    if (!existsSync(hf)) continue;
+    const raw = readFileSync(hf, "utf8");
+    const next = raw.replace(/\r?\n?# software factory: local-hook start[\s\S]*?# software factory: local-hook end\r?\n?/g, "\n");
+    if (next !== raw) {
+      writeFileSync(hf, next, "utf8");
+      removed.push(`.git/hooks/${hook} (removed local-hook)`);
+    }
+  }
+
+  if (removed.length === 0) {
+    process.stdout.write(`No factory files found in ${targetDir}.\n`);
+  } else {
+    process.stdout.write(`Removed Software Factory from ${targetDir}:\n${removed.map((r) => `  - ${r}`).join("\n")}\n`);
+  }
+}
+
+const argv = process.argv.slice(2);
+const cmd = argv[0];
+const rest = argv.slice(1);
+
+if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") {
+  printHelp();
+  process.exit(0);
+}
+
+if (cmd === "--version" || cmd === "-v") {
+  const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
+  process.stdout.write(`${pkg.version}\n`);
+  process.exit(0);
+}
+
+if (cmd === "init" || cmd === "install" || cmd === "upgrade") {
+  const hasInto = rest.includes("--into");
+  const args = hasInto ? rest : ["--into", ".", ...rest];
+  runNodeScript(INSTALL_SCRIPT, args);
+}
+
+if (cmd === "setup-app" || cmd === "create-app") {
+  runNodeScript(CREATE_APP_SCRIPT, rest);
+}
+
+if (cmd === "uninstall") {
+  runUninstall(rest);
+  process.exit(0);
+}
+
+// Forward all other commands (connect, doctor, check-local, harness, sandbox, guardrails, local-hook, preview-pr, etc.) to bundled bsf runner.
+runNodeScript(RUNNER_ENTRY, argv);

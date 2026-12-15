@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyText, SETUP_REQUEST, SKILL_INSTALL_COMMAND } from "../lib/install";
+import { CLI_INSTALL_COMMAND, copyText, SETUP_REQUEST, SKILL_INSTALL_COMMAND } from "../lib/install";
 
 /**
  * The install command is shown on the landing page, in the empty-factory note,
@@ -50,12 +50,14 @@ describe("copying the install command", () => {
 });
 
 describe("the words a person is told to use", () => {
-  it("install the skill for the user, not into the repository being set up", () => {
+  it("install the CLI and thin skill cleanly, not into the repository being set up", () => {
+    expect(CLI_INSTALL_COMMAND).toBe("npx build-software-factory init");
     expect(SKILL_INSTALL_COMMAND).toBe("npx skills add ChampPhil/build-software-factory -g");
   });
 
   it("are the same in the README and the Setup doc", () => {
     for (const file of ["README.md", "docs/Setup.md"]) {
+      expect(read(file), file).toContain(CLI_INSTALL_COMMAND);
       expect(read(file), file).toContain(SKILL_INSTALL_COMMAND);
     }
     expect(read("README.md")).toContain(SETUP_REQUEST.replace(/\.$/, ""));

@@ -64,7 +64,7 @@ export function bundleSkill(out, root = repo) {
     cpSync(join(root, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
     count++;
   }
-  writeFileSync(join(out, "MANIFEST"), manifest(out, join(root, "skill/runner")));
+  writeFileSync(join(out, "MANIFEST"), manifest(out, join(root, "cli/runner")));
   return count + 1;
 }
 
@@ -105,6 +105,6 @@ function countFiles(dir) {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = resolve(process.argv[2] ?? join(repo, "skill/assets"));
+  const out = resolve(process.argv[2] ?? join(repo, "cli/assets"));
   console.log(`bundled ${bundleSkill(out)} file(s) into ${out}`);
 }
