@@ -20843,13 +20843,15 @@ var FactoryStore = class {
     await this.data.updateAll(async () => {
       const state = await this.data.readJson("state.json") ?? emptyState();
       const lastTurn = chat.turns[chat.turns.length - 1];
+      const existingChat = state.recent_chats.find((c) => c.id === chat.id);
+      const activeWorkItem = lastTurn?.pipeline_result ? null : lastTurn?.launched_work_item ?? existingChat?.active_work_item ?? null;
       const summary = {
         id: chat.id,
         title: chat.title,
         issue: chat.issue ?? null,
         updated_at: chat.updated_at,
         spent_usd: Math.round(chat.spent_usd * 100) / 100,
-        active_work_item: lastTurn?.launched_work_item ?? null,
+        active_work_item: activeWorkItem,
         ...lastTurn?.text ? { last_preview: lastTurn.text.slice(0, 140) } : {}
       };
       const nextState = {
@@ -21415,6 +21417,45 @@ ${f.detail}`);
     };
     await store.recordSpend(totalSpent, endedAt);
     await store.saveWorkAndRun(nextItem, runDoc);
+    if (item.chat_id) {
+      try {
+        const chat = await store.readChat(item.chat_id);
+        if (chat) {
+          const lastAttempt = attempts[attempts.length - 1];
+          const cardOutcome = finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
+          const summaryText = (cardOutcome === "blocked" ? blockedReason : lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+          const prPart = prNumber ? ` (PR #${prNumber})` : "";
+          const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${blockedReason ?? "setup required"}. Reply here once it is ready or tell me how you want to proceed.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
+          const proofMedia = lastAttempt?.media ?? [];
+          const resultTurn = {
+            id: `t_${ulid()}`,
+            role: "assistant",
+            actor: "factory-pipeline",
+            at: endedAt.toISOString(),
+            text: replyText,
+            pipeline_result: {
+              work_item_id: item.id,
+              run_id: runId,
+              pipeline: item.pipeline,
+              title: item.title,
+              outcome: cardOutcome,
+              pr: prNumber,
+              gates: lastGates,
+              cost_usd: runDoc.cost_usd,
+              duration_sec: runDoc.duration_sec,
+              summary: summaryText.slice(0, 1200),
+              ...proofMedia.length > 0 ? { media: proofMedia } : {}
+            }
+          };
+          await store.saveChat({
+            ...chat,
+            updated_at: endedAt.toISOString(),
+            turns: [...chat.turns, resultTurn]
+          });
+        }
+      } catch {
+      }
+    }
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
         status: "completed",
@@ -21432,14 +21473,255 @@ ${f.detail}`);
 }
 
 // src/chat/chief-of-staff.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync9, rmSync as rmSync4 } from "node:fs";
-import { join as join10 } from "node:path";
+import { existsSync as existsSync7, mkdirSync as mkdirSync5, readdirSync as readdirSync5, readFileSync as readFileSync9, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { basename, extname as extname2, join as join10, posix } from "node:path";
 import { tmpdir as tmpdir3 } from "node:os";
+var import_yaml3 = __toESM(require_dist2(), 1);
+var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
+var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
   for (const p of [join10(repoDir, ".factory", "prompts", "chief-of-staff.md"), join10(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
     if (existsSync7(p)) return readFileSync9(p, "utf8").trim();
   }
   return "You are the Software Factory Chief of Staff. Answer questions plainly, propose specs for work, or delegate directly when asked.";
+}
+function classifyAttachment(filename) {
+  const ext2 = extname2(filename).toLowerCase();
+  const map = {
+    ".png": { kind: "image", mime: "image/png", isText: false },
+    ".jpg": { kind: "image", mime: "image/jpeg", isText: false },
+    ".jpeg": { kind: "image", mime: "image/jpeg", isText: false },
+    ".webp": { kind: "image", mime: "image/webp", isText: false },
+    ".gif": { kind: "image", mime: "image/gif", isText: false },
+    ".svg": { kind: "image", mime: "image/svg+xml", isText: true },
+    ".mp4": { kind: "video", mime: "video/mp4", isText: false },
+    ".webm": { kind: "video", mime: "video/webm", isText: false },
+    ".mov": { kind: "video", mime: "video/quicktime", isText: false },
+    ".mp3": { kind: "audio", mime: "audio/mpeg", isText: false },
+    ".wav": { kind: "audio", mime: "audio/wav", isText: false },
+    ".ogg": { kind: "audio", mime: "audio/ogg", isText: false },
+    ".m4a": { kind: "audio", mime: "audio/mp4", isText: false },
+    ".pdf": { kind: "document", mime: "application/pdf", isText: false },
+    ".docx": { kind: "document", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", isText: false },
+    ".pptx": { kind: "document", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", isText: false },
+    ".xlsx": { kind: "document", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", isText: false },
+    ".md": { kind: "document", mime: "text/markdown", isText: true },
+    ".txt": { kind: "document", mime: "text/plain", isText: true },
+    ".html": { kind: "document", mime: "text/html", isText: true },
+    ".csv": { kind: "data", mime: "text/csv", isText: true },
+    ".tsv": { kind: "data", mime: "text/tab-separated-values", isText: true },
+    ".json": { kind: "data", mime: "application/json", isText: true },
+    ".yaml": { kind: "data", mime: "text/yaml", isText: true },
+    ".yml": { kind: "data", mime: "text/yaml", isText: true },
+    ".js": { kind: "code", mime: "text/javascript", isText: true },
+    ".ts": { kind: "code", mime: "text/typescript", isText: true },
+    ".jsx": { kind: "code", mime: "text/jsx", isText: true },
+    ".tsx": { kind: "code", mime: "text/tsx", isText: true },
+    ".py": { kind: "code", mime: "text/x-python", isText: true },
+    ".sh": { kind: "code", mime: "text/x-shellscript", isText: true },
+    ".sql": { kind: "code", mime: "application/sql", isText: true },
+    ".css": { kind: "code", mime: "text/css", isText: true }
+  };
+  return map[ext2] ?? { kind: "file", mime: "application/octet-stream", isText: false };
+}
+function sanitizeFilename(name) {
+  const base = basename(name).replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+/, "");
+  return base || "artifact.bin";
+}
+function collectFilesRecursive(dir, prefix2 = "") {
+  if (!existsSync7(dir)) return [];
+  const out = [];
+  for (const name of readdirSync5(dir).sort()) {
+    if (name.startsWith(".")) continue;
+    const full = join10(dir, name);
+    const st = statSync3(full);
+    const rel = prefix2 ? `${prefix2}/${name}` : name;
+    if (st.isDirectory()) out.push(...collectFilesRecursive(full, rel));
+    else if (st.isFile()) out.push({ rel, full, size: st.size });
+  }
+  return out;
+}
+function collectChatArtifacts(opts) {
+  const artifactsDir = join10(opts.outDir, "artifacts");
+  const files = collectFilesRecursive(artifactsDir);
+  const records = [];
+  const uploads = [];
+  const warnings = [];
+  let totalBytes = 0;
+  for (const f of files) {
+    if (f.size > MAX_ARTIFACT_FILE_BYTES) {
+      warnings.push(`Skipped artifact ${f.rel} (exceeds 25 MB limit).`);
+      continue;
+    }
+    if (totalBytes + f.size > MAX_ARTIFACT_TOTAL_BYTES) {
+      warnings.push(`Skipped artifact ${f.rel} (turn total exceeds 50 MB limit).`);
+      continue;
+    }
+    const bytes = readFileSync9(f.full);
+    const meta = classifyAttachment(f.rel);
+    if (meta.isText) {
+      const hits = scanDiffForSecrets(bytes.toString("utf8"), opts.secrets);
+      if (hits.length > 0) {
+        warnings.push(`Blocked artifact ${f.rel} because it contained a secret (${hits[0]}).`);
+        continue;
+      }
+    }
+    totalBytes += f.size;
+    const safeRel = f.rel.split("/").map(sanitizeFilename).join("/");
+    const mediaPath = `chats/${opts.chatId}/artifacts/${opts.turnId}/${safeRel}`;
+    records.push({ name: basename(f.rel), mime: meta.mime, size: f.size, path: mediaPath, kind: meta.kind });
+    uploads.push({ path: mediaPath, bytes });
+  }
+  return { records, uploads, warnings };
+}
+function validateDefinitionEdits(opts) {
+  const errors = [];
+  const resolved = [];
+  let syncedGuardrailsMd = null;
+  if (opts.edits.length === 0) {
+    return { ok: false, errors: ["At least one file edit is required."], resolvedEdits: [] };
+  }
+  for (const raw of opts.edits) {
+    const norm = posix.normalize(raw.path.replace(/\\/g, "/").replace(/^\.\//, ""));
+    if (!norm || norm.startsWith("/") || norm.startsWith("..") || norm.includes("/../")) {
+      errors.push(`Invalid file path: ${raw.path}`);
+      continue;
+    }
+    if (norm.startsWith(".github/workflows/")) {
+      errors.push(`${norm} is a GitHub Actions workflow and must go through the full definition pipeline.`);
+      continue;
+    }
+    const isProtected = opts.policy.paths.protected.some((p) => minimatch(norm, p, { dot: true }));
+    if (isProtected) {
+      errors.push(`${norm} is a protected path and cannot be edited directly by Chief of Staff.`);
+      continue;
+    }
+    const isDefinition = opts.policy.paths.definition.some((p) => minimatch(norm, p, { dot: true }));
+    const isGuardrail = opts.policy.paths.guardrails.some((p) => minimatch(norm, p, { dot: true }));
+    if (!isDefinition && !isGuardrail) {
+      errors.push(`${norm} is outside factory definition/guardrails paths; use a pipeline for repository code changes.`);
+      continue;
+    }
+    const secretHits = scanDiffForSecrets(raw.content, opts.secrets);
+    if (secretHits.length > 0) {
+      errors.push(`${norm}: ${secretHits.join(" ")}`);
+      continue;
+    }
+    try {
+      if (norm === ".factory/definition/factory.yaml") {
+        assertValid("factory", import_yaml3.default.parse(raw.content));
+      } else if (norm === ".factory/definition/policy.yaml") {
+        assertValid("policy", import_yaml3.default.parse(raw.content));
+      } else if (norm === ".factory/sandbox.json") {
+        assertValid("sandbox", JSON.parse(raw.content));
+      } else if (norm === ".factory/guardrails/guardrails.yaml") {
+        const parsed = assertValid("guardrails", import_yaml3.default.parse(raw.content));
+        syncedGuardrailsMd = renderGuardrailsMarkdown(parsed);
+      }
+    } catch (err) {
+      errors.push(`Schema validation failed for ${norm}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    const abs = join10(opts.repoDir, norm);
+    const prev = existsSync7(abs) ? readFileSync9(abs, "utf8") : void 0;
+    resolved.push({
+      path: norm,
+      content: raw.content,
+      ...prev !== void 0 ? { previous_content: prev } : {}
+    });
+  }
+  if (syncedGuardrailsMd !== null && !resolved.some((e) => e.path === ".factory/guardrails/GUARDRAILS.md")) {
+    const mdAbs = join10(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
+    const prevMd = existsSync7(mdAbs) ? readFileSync9(mdAbs, "utf8") : void 0;
+    resolved.push({
+      path: ".factory/guardrails/GUARDRAILS.md",
+      content: syncedGuardrailsMd,
+      ...prevMd !== void 0 ? { previous_content: prevMd } : {}
+    });
+  }
+  return { ok: errors.length === 0, errors, resolvedEdits: resolved };
+}
+async function applyDefinitionEdit(opts) {
+  const config = loadFactoryConfig(opts.repoDir);
+  const policy = loadPolicyConfig(opts.repoDir);
+  const check = validateDefinitionEdits({ repoDir: opts.repoDir, edits: opts.edit.edits, policy, secrets: opts.secrets });
+  if (!check.ok) {
+    throw new Error(`Definition edit rejected: ${check.errors.join("; ")}`);
+  }
+  const repoInfo = await opts.gh.get(`repos/${opts.gh.repo}`);
+  const baseBranch = repoInfo.default_branch;
+  const baseRef = await opts.gh.get(`repos/${opts.gh.repo}/git/ref/heads/${encodeURIComponent(baseBranch)}`);
+  const baseSha = baseRef.object.sha;
+  const baseCommit = await opts.gh.get(`repos/${opts.gh.repo}/git/commits/${baseSha}`);
+  const treeEntries = [];
+  for (const file of check.resolvedEdits) {
+    const blob = await opts.gh.send("POST", `repos/${opts.gh.repo}/git/blobs`, {
+      content: file.content,
+      encoding: "utf-8"
+    });
+    treeEntries.push({ path: file.path, mode: "100644", type: "blob", sha: blob.sha });
+  }
+  const tree = await opts.gh.send("POST", `repos/${opts.gh.repo}/git/trees`, {
+    base_tree: baseCommit.tree.sha,
+    tree: treeEntries
+  });
+  const commit = await opts.gh.send("POST", `repos/${opts.gh.repo}/git/commits`, {
+    message: `factory(definition): ${opts.edit.summary}`,
+    tree: tree.sha,
+    parents: [baseSha]
+  });
+  const branchName = `factory/definition/chat-${opts.edit.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(-10).toLowerCase()}`;
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/git/refs`, {
+    ref: `refs/heads/${branchName}`,
+    sha: commit.sha
+  });
+  const prBody = [
+    `Applied directly by Chief of Staff for **${opts.actor}**.`,
+    "",
+    `### Summary`,
+    opts.edit.summary,
+    "",
+    `### Files Updated`,
+    ...check.resolvedEdits.map((e) => `- \`${e.path}\``)
+  ].join("\n");
+  const pr = await opts.gh.send("POST", `repos/${opts.gh.repo}/pulls`, {
+    title: `factory(definition): ${opts.edit.summary}`,
+    head: branchName,
+    base: baseBranch,
+    body: prBody
+  });
+  let merged = false;
+  if (config.pipelines.definition.auto_merge) {
+    try {
+      await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${pr.number}/merge`, {
+        merge_method: "squash"
+      });
+      merged = true;
+    } catch {
+    }
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const appliedEdit = {
+    ...opts.edit,
+    edits: check.resolvedEdits,
+    applied_pr: pr.number,
+    applied_sha: commit.sha,
+    auto_applied: merged
+  };
+  const confirmTurn = {
+    id: `t_${ulid()}`,
+    role: "assistant",
+    actor: "chief-of-staff",
+    at: now,
+    text: merged ? `Applied and merged **${opts.edit.summary}** in PR #${pr.number} (\`${commit.sha.slice(0, 7)}\`).` : `Opened PR #${pr.number} for **${opts.edit.summary}** (\`${commit.sha.slice(0, 7)}\`). It passed schema and policy validation and is ready to merge.`,
+    proposed_definition_edit: appliedEdit
+  };
+  await opts.store.saveChat({
+    ...opts.chat,
+    updated_at: now,
+    turns: [...opts.chat.turns, confirmTurn]
+  });
+  return { pr: pr.number, sha: commit.sha, merged };
 }
 async function launchWorkItemFromSpec(opts) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -21533,13 +21815,60 @@ function parseChiefReply(rawText) {
       if (action === "steer_active_run" && typeof obj["run_id"] === "string" && typeof obj["note"] === "string") {
         return { reply, steer: { run_id: obj["run_id"], note: obj["note"] } };
       }
+      if (action === "edit_factory_definition" && typeof obj["summary"] === "string" && Array.isArray(obj["edits"])) {
+        const edits = [];
+        for (const item of obj["edits"]) {
+          if (item && typeof item === "object" && typeof item["path"] === "string" && typeof item["content"] === "string") {
+            edits.push({
+              path: item["path"],
+              content: item["content"]
+            });
+          }
+        }
+        if (edits.length > 0) {
+          return {
+            reply,
+            definition_edit: {
+              summary: obj["summary"],
+              edits,
+              ...typeof obj["auto_apply"] === "boolean" ? { auto_apply: obj["auto_apply"] } : {}
+            }
+          };
+        }
+      }
     } catch {
     }
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
+function formatTurnForHistory(t) {
+  const parts = [
+    `${t.role === "user" ? `User (${t.actor})` : t.actor === "factory-pipeline" ? "Factory Pipeline Result" : "Chief of Staff"}:
+${t.text}`
+  ];
+  if (t.attachments && t.attachments.length > 0) {
+    parts.push(`Attached files: ${t.attachments.map((a) => `${a.name} (${a.mime}, ${a.size} bytes)`).join(", ")}`);
+  }
+  if (t.artifacts && t.artifacts.length > 0) {
+    parts.push(`Generated artifacts: ${t.artifacts.map((a) => `${a.name} (${a.mime})`).join(", ")}`);
+  }
+  if (t.launched_work_item) {
+    parts.push(`[Launched work item: ${t.launched_work_item}]`);
+  }
+  if (t.pipeline_result) {
+    const r = t.pipeline_result;
+    parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, $${r.cost_usd.toFixed(2)}: ${r.summary.slice(0, 400)}]`);
+  }
+  if (t.proposed_definition_edit) {
+    const d = t.proposed_definition_edit;
+    const status = d.applied_pr ? `applied in PR #${d.applied_pr}` : "awaiting approval";
+    parts.push(`[Definition edit (${status}): ${d.summary} (${d.edits.map((e) => e.path).join(", ")})]`);
+  }
+  return parts.join("\n");
+}
 async function handleChatTurn(opts) {
   const config = loadFactoryConfig(opts.repoDir);
+  const policy = loadPolicyConfig(opts.repoDir);
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const existing = await opts.store.readChat(opts.chatId);
   const chat = existing ?? {
@@ -21560,15 +21889,37 @@ async function handleChatTurn(opts) {
       return await opts.store.readChat(chat.id) ?? chat;
     }
   }
-  const userTurn = { id: `t_${ulid()}`, role: "user", actor: opts.actor, at: now, text: opts.text };
+  const userTurn = {
+    id: `t_${ulid()}`,
+    role: "user",
+    actor: opts.actor,
+    at: now,
+    text: opts.text,
+    ...opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}
+  };
   const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
   const scratchDir = join10(tmpdir3(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
   const homeDir = join10(scratchDir, "home");
+  const inDir = join10(scratchDir, "in");
   const outDir = join10(scratchDir, "out");
+  const artifactsDir = join10(outDir, "artifacts");
   mkdirSync5(homeDir, { recursive: true });
-  mkdirSync5(outDir, { recursive: true });
+  mkdirSync5(inDir, { recursive: true });
+  mkdirSync5(artifactsDir, { recursive: true });
+  const recentAttachments = withUser.turns.flatMap((t) => (t.attachments ?? []).map((a) => ({ turnId: t.id, att: a }))).slice(-10);
+  const materializedFiles = [];
+  for (const { att } of recentAttachments) {
+    try {
+      const rawB64 = await opts.store.media.read(att.path);
+      if (!rawB64) continue;
+      const localPath = join10(inDir, sanitizeFilename(att.name));
+      writeFileSync7(localPath, Buffer.from(rawB64, "base64"));
+      materializedFiles.push(`- \`${localPath}\` (${att.mime}, ${att.size} bytes)`);
+    } catch {
+    }
+  }
   opts.live.setStage("Chief of Staff thinking\u2026");
   await opts.live.flush();
   const proxy = await startAnthropicProxy({
@@ -21578,14 +21929,17 @@ async function handleChatTurn(opts) {
     onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s)
   });
   try {
-    const history = withUser.turns.map((t) => `${t.role === "user" ? `User (${t.actor})` : "Chief of Staff"}:
-${t.text}`).join("\n\n---\n\n");
+    const history = withUser.turns.map(formatTurnForHistory).join("\n\n---\n\n");
     const state = await opts.store.readState();
     const prompt = [
       "## Current Factory State Summary",
       "```json",
       JSON.stringify({ metrics: state.metrics, open_items: state.open_items.slice(0, 10), recent_runs: state.recent_runs.slice(0, 10) }, null, 2),
       "```",
+      ...materializedFiles.length > 0 ? ["", "## Attached Files Available in $BSF_IN_DIR", ...materializedFiles] : [],
+      "",
+      `## Artifacts Output Directory`,
+      `Write any files you want to deliver to the user (documents, images, videos, charts, data) into \`${artifactsDir}\` (\`$BSF_OUT_DIR/artifacts\`).`,
       "",
       "## Conversation",
       history
@@ -21602,20 +21956,61 @@ ${t.text}`).join("\n\n---\n\n");
       proxyToken: proxy.token,
       readOnly: true,
       timeoutMs: 18e4,
-      forbiddenSecrets: [opts.anthropicApiKey]
+      forbiddenSecrets: [opts.anthropicApiKey],
+      extraEnv: { BSF_IN_DIR: inDir }
     });
     const parsed = parseChiefReply(run2.finalText);
     const turnSpent = proxy.spentUsd();
     await opts.store.recordSpend(turnSpent);
+    const turnId = `t_${ulid()}`;
+    const collected = collectChatArtifacts({
+      outDir,
+      chatId: chat.id,
+      turnId,
+      secrets: [opts.anthropicApiKey]
+    });
+    if (collected.uploads.length > 0) {
+      await opts.store.uploadMediaFiles(collected.uploads, `chat-artifacts: ${chat.id}/${turnId}`);
+    }
+    let replyText = parsed.reply;
+    if (collected.warnings.length > 0) {
+      replyText = `${replyText}
+
+> ${collected.warnings.join(" ")}`.trim();
+    }
+    let proposedDefEdit;
+    let shouldAutoApplyDefEdit = false;
+    if (parsed.definition_edit) {
+      const check = validateDefinitionEdits({
+        repoDir: opts.repoDir,
+        edits: parsed.definition_edit.edits,
+        policy,
+        secrets: [opts.anthropicApiKey]
+      });
+      if (!check.ok) {
+        replyText = `${replyText}
+
+**Could not prepare direct factory edit:** ${check.errors.join(" ")}`.trim();
+      } else {
+        proposedDefEdit = {
+          id: `def_${ulid().slice(0, 12).toLowerCase()}`,
+          summary: parsed.definition_edit.summary,
+          edits: check.resolvedEdits
+        };
+        shouldAutoApplyDefEdit = config.pipelines.definition.auto_merge && parsed.definition_edit.auto_apply !== false;
+      }
+    }
     const pills = opts.live.snapshot().tool_pills;
     const assistantTurn = {
-      id: `t_${ulid()}`,
+      id: turnId,
       role: "assistant",
       actor: "chief-of-staff",
       at: (/* @__PURE__ */ new Date()).toISOString(),
-      text: parsed.reply,
+      text: replyText,
       ...pills && pills.length > 0 ? { tool_summary: pills } : {},
-      ...parsed.proposed_spec ? { proposed_spec: parsed.proposed_spec } : {}
+      ...parsed.proposed_spec ? { proposed_spec: parsed.proposed_spec } : {},
+      ...collected.records.length > 0 ? { artifacts: collected.records } : {},
+      ...proposedDefEdit && !shouldAutoApplyDefEdit ? { proposed_definition_edit: proposedDefEdit } : {}
     };
     const nextChat = {
       ...withUser,
@@ -21624,6 +22019,17 @@ ${t.text}`).join("\n\n---\n\n");
       turns: [...withUser.turns, assistantTurn]
     };
     await opts.store.saveChat(nextChat);
+    if (proposedDefEdit && shouldAutoApplyDefEdit) {
+      await applyDefinitionEdit({
+        gh: opts.gh,
+        repoDir: opts.repoDir,
+        store: opts.store,
+        chat: nextChat,
+        edit: proposedDefEdit,
+        actor: opts.actor,
+        secrets: [opts.anthropicApiKey]
+      });
+    }
     if (parsed.launch) {
       await launchWorkItemFromSpec({
         gh: opts.gh,
@@ -21634,7 +22040,7 @@ ${t.text}`).join("\n\n---\n\n");
       });
     }
     if (nextChat.issue) {
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${nextChat.issue}/comments`, { body: parsed.reply }).catch(() => void 0);
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${nextChat.issue}/comments`, { body: replyText }).catch(() => void 0);
     }
     return nextChat;
   } finally {
@@ -21645,6 +22051,7 @@ ${t.text}`).join("\n\n---\n\n");
 async function runChiefOfStaff(opts) {
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
+  const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
   if (opts.mode === "approve") {
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match2 = envelopes.find((e) => e.envelope.kind === "approve" && (!opts.inboxId || e.envelope.id === opts.inboxId));
@@ -21662,6 +22069,31 @@ async function runChiefOfStaff(opts) {
     await deleteInboxRef(opts.gh, match2.ref);
     return;
   }
+  if (opts.mode === "apply-edit") {
+    const envelopes = await pollInboxEnvelopes(opts.gh);
+    const match2 = envelopes.find((e) => e.envelope.kind === "apply_definition_edit" && (!opts.inboxId || e.envelope.id === opts.inboxId));
+    if (!match2 || match2.envelope.kind !== "apply_definition_edit") return;
+    const chat = await store.readChat(match2.envelope.chat_id) ?? {
+      schema: "chat/1",
+      id: match2.envelope.chat_id,
+      title: match2.envelope.edit.summary,
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+      spent_usd: 0,
+      turns: []
+    };
+    await applyDefinitionEdit({
+      gh: opts.gh,
+      repoDir: opts.repoDir,
+      store,
+      chat,
+      edit: match2.envelope.edit,
+      actor: match2.envelope.actor,
+      secrets: apiKey ? [apiKey] : []
+    });
+    await deleteInboxRef(opts.gh, match2.ref);
+    return;
+  }
   const streamId = opts.chatId ?? `warm_${ulid().slice(0, 10).toLowerCase()}`;
   const live = new LivePublisher({
     gh: opts.gh,
@@ -21672,7 +22104,6 @@ async function runChiefOfStaff(opts) {
     debounceMs: 1500,
     actionsRunId: opts.actionsRunId ?? null
   });
-  const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
   try {
     if (opts.mode === "turn" && opts.messageText && opts.chatId) {
       await handleChatTurn({
@@ -21698,7 +22129,9 @@ async function runChiefOfStaff(opts) {
     });
     while (Date.now() - lastActivity < warmMs) {
       const items = await pollInboxEnvelopes(opts.gh);
-      const chatItems = items.filter((x) => x.envelope.kind === "chat_turn" || x.envelope.kind === "approve");
+      const chatItems = items.filter(
+        (x) => x.envelope.kind === "chat_turn" || x.envelope.kind === "approve" || x.envelope.kind === "apply_definition_edit"
+      );
       for (const item of chatItems) {
         lastActivity = Date.now();
         const env = item.envelope;
@@ -21714,6 +22147,25 @@ async function runChiefOfStaff(opts) {
             turns: []
           };
           await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
+        } else if (env.kind === "apply_definition_edit") {
+          const chat = await store.readChat(env.chat_id) ?? {
+            schema: "chat/1",
+            id: env.chat_id,
+            title: env.edit.summary,
+            created_at: (/* @__PURE__ */ new Date()).toISOString(),
+            updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+            spent_usd: 0,
+            turns: []
+          };
+          await applyDefinitionEdit({
+            gh: opts.gh,
+            repoDir: opts.repoDir,
+            store,
+            chat,
+            edit: env.edit,
+            actor: env.actor,
+            secrets: apiKey ? [apiKey] : []
+          });
         } else if (env.kind === "chat_turn") {
           await handleChatTurn({
             gh: opts.gh,
@@ -21724,6 +22176,7 @@ async function runChiefOfStaff(opts) {
             text: env.text,
             ...env.title ? { title: env.title } : {},
             issue: env.issue ?? null,
+            ...env.attachments ? { attachments: env.attachments } : {},
             anthropicApiKey: apiKey,
             live
           });
@@ -22011,13 +22464,13 @@ async function runScheduleJob(opts) {
 
 // src/local/memex-sync.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync11, mkdirSync as mkdirSync8, readFileSync as readFileSync12, writeFileSync as writeFileSync9 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync11, mkdirSync as mkdirSync8, readFileSync as readFileSync12, writeFileSync as writeFileSync10 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname4, join as join14, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
 import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync11, rmSync as rmSync5, statSync as statSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { appendFileSync, existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync11, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname as dirname3, join as join12 } from "node:path";
 
@@ -22167,7 +22620,7 @@ function markSent(key, path2 = seenPath(), about) {
     { key, at: about?.at ?? "", title: about?.title ?? "", repo: about?.repo ?? "" }
   ].slice(-SEEN_CAP);
   mkdirSync6(dirname3(path2), { recursive: true });
-  writeFileSync7(path2, JSON.stringify({ sent }, null, 2));
+  writeFileSync8(path2, JSON.stringify({ sent }, null, 2));
 }
 function renderSent(sent) {
   if (sent.length === 0) {
@@ -22189,7 +22642,7 @@ function renderSent(sent) {
 // src/local/memex-bin.ts
 import { createHash as createHash3 } from "node:crypto";
 import { spawn as spawn4 } from "node:child_process";
-import { chmodSync, existsSync as existsSync10, mkdirSync as mkdirSync7, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync8 } from "node:fs";
+import { chmodSync, existsSync as existsSync10, mkdirSync as mkdirSync7, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir2, tmpdir as tmpdir4 } from "node:os";
 import { join as join13 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
@@ -22220,7 +22673,7 @@ async function memexVersionOk(binary) {
 }
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
-  for (const e of readdirSync5(dir, { withFileTypes: true })) {
+  for (const e of readdirSync6(dir, { withFileTypes: true })) {
     const full = join13(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
@@ -22242,7 +22695,7 @@ async function ensureMemex(home = homedir2()) {
   const bytes = Buffer.from(await response.arrayBuffer());
   const digest = createHash3("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) throw new Error(`memex sha256 mismatch: got ${digest}, expected ${asset.sha256}`);
-  writeFileSync8(archive, bytes);
+  writeFileSync9(archive, bytes);
   await runCmd("tar", ["-xf", archive, "-C", dir]);
   const found = findBinary(dir);
   if (!found) throw new Error(`memex archive unpacked but no binary found in ${dir}`);
@@ -22270,7 +22723,7 @@ function readLocalConsents(home = homedir3()) {
 function writeLocalConsents(consents, home = homedir3()) {
   const file = consentFilePath(home);
   mkdirSync8(dirname4(file), { recursive: true });
-  writeFileSync9(file, `${JSON.stringify({ consents }, null, 2)}
+  writeFileSync10(file, `${JSON.stringify({ consents }, null, 2)}
 `, "utf8");
 }
 function resolveGitHooksDir(repoPath) {
@@ -22293,7 +22746,7 @@ ${HOOK_START}
 ${snippet}
 ${HOOK_END}
 `;
-  writeFileSync9(hookFile, next, "utf8");
+  writeFileSync10(hookFile, next, "utf8");
   if (process.platform !== "win32") chmodSync2(hookFile, 493);
 }
 function installLocalHook(opts) {
@@ -22319,7 +22772,7 @@ function uninstallLocalHook(repoPath, home = homedir3()) {
   for (const name of ["post-commit", "pre-push"]) {
     const file = join14(hooksDir, name);
     if (!existsSync11(file)) continue;
-    writeFileSync9(file, removeGitHookBlock(readFileSync12(file, "utf8")), "utf8");
+    writeFileSync10(file, removeGitHookBlock(readFileSync12(file, "utf8")), "utf8");
   }
   return `Removed local-hook for ${absRepo}.`;
 }
@@ -22451,7 +22904,7 @@ function printHelp() {
       `bsf ${VERSION} \u2014 Universal Software Factory Runner`,
       "",
       "Commands:",
-      "  bsf chat --mode warm|turn|approve [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
+      "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",

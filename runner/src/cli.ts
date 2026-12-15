@@ -101,7 +101,7 @@ function printHelp(): void {
       `bsf ${VERSION} — Universal Software Factory Runner`,
       "",
       "Commands:",
-      "  bsf chat --mode warm|turn|approve [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
+      "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
@@ -251,7 +251,7 @@ async function main(): Promise<number> {
     case "chat": {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const gh = await makeGitHubClient(repo);
-      const mode = (strFlag(flags, "mode") ?? "warm") as "warm" | "turn" | "approve";
+      const mode = (strFlag(flags, "mode") ?? "warm") as "warm" | "turn" | "approve" | "apply-edit";
       const issueStr = strFlag(flags, "issue");
       const chatId = strFlag(flags, "chat-id");
       const inboxId = strFlag(flags, "inbox-id");

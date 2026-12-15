@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import {
   budgetAllowance,
   renderGateBadges,
+  type ChatTurn,
   type GateSummary,
+  type PipelineResultCard,
   type ProofMedia,
   type ProofMediaKind,
   type RunAttempt,
@@ -499,6 +501,56 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
 
     await store.recordSpend(totalSpent, endedAt);
     await store.saveWorkAndRun(nextItem, runDoc);
+
+    if (item.chat_id) {
+      try {
+        const chat = await store.readChat(item.chat_id);
+        if (chat) {
+          const lastAttempt = attempts[attempts.length - 1];
+          const cardOutcome: PipelineResultCard["outcome"] =
+            finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
+          const summaryText =
+            (cardOutcome === "blocked"
+              ? blockedReason
+              : lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+          const prPart = prNumber ? ` (PR #${prNumber})` : "";
+          const replyText =
+            cardOutcome === "passed"
+              ? `Finished **${item.title}**${prPart} — all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.`
+              : cardOutcome === "blocked"
+                ? `**${item.title}** paused and needs your help${prPart}: ${blockedReason ?? "setup required"}. Reply here once it is ready or tell me how you want to proceed.`
+                : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
+          const proofMedia = lastAttempt?.media ?? [];
+          const resultTurn: ChatTurn = {
+            id: `t_${ulid()}`,
+            role: "assistant",
+            actor: "factory-pipeline",
+            at: endedAt.toISOString(),
+            text: replyText,
+            pipeline_result: {
+              work_item_id: item.id,
+              run_id: runId,
+              pipeline: item.pipeline,
+              title: item.title,
+              outcome: cardOutcome,
+              pr: prNumber,
+              gates: lastGates,
+              cost_usd: runDoc.cost_usd,
+              duration_sec: runDoc.duration_sec,
+              summary: summaryText.slice(0, 1200),
+              ...(proofMedia.length > 0 ? { media: proofMedia } : {}),
+            },
+          };
+          await store.saveChat({
+            ...chat,
+            updated_at: endedAt.toISOString(),
+            turns: [...chat.turns, resultTurn],
+          });
+        }
+      } catch {
+        /* non-fatal: work item and run are already persisted */
+      }
+    }
 
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {

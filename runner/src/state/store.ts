@@ -86,13 +86,17 @@ export class FactoryStore {
     await this.data.updateAll(async () => {
       const state = (await this.data.readJson<StateDoc>("state.json")) ?? emptyState();
       const lastTurn = chat.turns[chat.turns.length - 1];
+      const existingChat = state.recent_chats.find((c) => c.id === chat.id);
+      const activeWorkItem = lastTurn?.pipeline_result
+        ? null
+        : (lastTurn?.launched_work_item ?? existingChat?.active_work_item ?? null);
       const summary: StateChatSummary = {
         id: chat.id,
         title: chat.title,
         issue: chat.issue ?? null,
         updated_at: chat.updated_at,
         spent_usd: Math.round(chat.spent_usd * 100) / 100,
-        active_work_item: lastTurn?.launched_work_item ?? null,
+        active_work_item: activeWorkItem,
         ...(lastTurn?.text ? { last_preview: lastTurn.text.slice(0, 140) } : {}),
       };
       const nextState: StateDoc = {

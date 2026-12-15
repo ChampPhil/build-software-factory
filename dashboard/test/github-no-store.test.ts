@@ -13,7 +13,7 @@ const NOT_READS = new Set([
   "removeStandingGoal", "createIssue", "approvePull", "requestChanges", "comment", "addLabels", "mergePull",
   "setIssueState", "removeLabel", "rerunFailedJobs", "dropRequests", "retryRequest", "runWorkflowNow", "closePull",
   "createReviewComment", "cancelWorkflowRun", "putActionsSecret", "dispatchWorkflow", "writeInboxEnvelope",
-  "dispatchFactoryChat", "dispatchFactoryWork", "rateLimit", "repo", "request",
+  "uploadMediaFiles", "dispatchFactoryChat", "dispatchFactoryWork", "rateLimit", "repo", "request",
 ]);
 
 // How to call each read. Every other method on the client must be listed above or here.

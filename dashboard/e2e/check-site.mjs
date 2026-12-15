@@ -488,9 +488,28 @@ try {
     check((await page.getByRole("menu").count()) === 0, "Escape closes it");
     check(await avatar.evaluate((el) => el === document.activeElement), "and focus goes back to the avatar");
     await avatar.click();
-    await page.getByRole("button", { name: /New request/ }).click();
+    await page.getByRole("button", { name: /Search or do anything/ }).click();
     check((await page.getByRole("menu").count()) === 0, "a header button is not covered by the menu's backdrop");
     await page.keyboard.press("Escape");
+    check((await page.getByRole("button", { name: /New request/ }).count()) === 0, "redundant New request header button is removed");
+
+    // Chat layout fits 100dvh with zero outer scroll and unclipped sidebar header.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${base}/`);
+    await page.waitForTimeout(500);
+    const chatMetrics = await page.evaluate(() => {
+      const top = document.querySelector("header.top")?.getBoundingClientRect();
+      const sbTop = document.querySelector(".chat-sidebar-top")?.getBoundingClientRect();
+      return {
+        overflowY: document.documentElement.scrollHeight - window.innerHeight,
+        topBottom: top?.bottom ?? 0,
+        sbTopY: sbTop?.top ?? -1,
+      };
+    });
+    check(chatMetrics.overflowY <= 2, `desktop chat: zero outer vertical scroll (${chatMetrics.overflowY}px)`);
+    check(chatMetrics.sbTopY >= chatMetrics.topBottom - 2, `desktop chat: sidebar header is below top bar (${chatMetrics.sbTopY} >= ${chatMetrics.topBottom})`);
+    const chatNavBadge = await page.locator('.nav a[href="/"] .count').count();
+    check(chatNavBadge === 0, "Chat nav tab does not carry the Requests needs badge");
 
     // A wrong address is a page of the site, not a bare error.
     await page.goto(`${base}/no-such-page/`);
@@ -520,6 +539,11 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/`);
     await page.waitForTimeout(800);
+    check((await page.locator(".chat-sidebar.open").count()) === 0, "phone chat: sidebar is closed by default");
+    await page.getByRole("button", { name: "Open sidebar" }).click();
+    check((await page.locator(".chat-sidebar.open").count()) === 1 && (await page.locator(".chat-backdrop").count()) === 1, "phone chat: sidebar opens as a drawer with backdrop");
+    await page.locator(".chat-backdrop").click({ force: true });
+    check((await page.locator(".chat-sidebar.open").count()) === 0, "phone chat: tapping backdrop closes sidebar drawer");
     for (const label of ["Chat", "Requests", "Runs", "Guardrails", "Spend", "Factory"]) {
       const link = page.locator(".nav a", { hasText: label });
       await link.scrollIntoViewIfNeeded();
