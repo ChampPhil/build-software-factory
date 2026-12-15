@@ -53,7 +53,7 @@ export interface WorkRunOptions {
 }
 
 function gitOut(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
 function classifyMediaKind(filename: string): ProofMediaKind {
@@ -260,8 +260,11 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
       rmSync(join(opts.repoDir, ".bsf-budget"), { force: true });
 
-      if (builderResult.owner_setup_needed) {
-        blockedReason = builderResult.owner_setup_needed;
+      const creditLow = /credit balance is too low/i.test(builderOut.finalText) || /credit balance is too low/i.test(builderResult.report);
+      if (builderResult.owner_setup_needed || creditLow) {
+        blockedReason = creditLow
+          ? "Anthropic API credit balance is too low. Top up ANTHROPIC_API_KEY billing and re-run."
+          : (builderResult.owner_setup_needed ?? "Owner setup needed.");
         finalOutcome = "blocked";
         attempts.push({
           attempt, builder_report: builderResult.report, builder_complete: false, owner_setup_needed: blockedReason,
