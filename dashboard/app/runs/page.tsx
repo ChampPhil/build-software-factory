@@ -243,7 +243,9 @@ function costLabel(label: string): string {
 }
 
 function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highlightArtifact?: string | null }) {
-  const { client, live, stalled, repo } = useApp();
+  const { client, live, stalled, repo, version } = useApp();
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const run = useRun(client, id);
   const goingLive = live.state === "ready" ? live.data.find((l) => l.run === id) : undefined;
   // A run with a finished record is over, whatever a leftover live file says.
@@ -268,7 +270,14 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
       </main>
     );
   }
-  const title = titleOf(doc, undefined, wi ?? id);
+  const stateTitle =
+    stateDoc?.recent_runs.find((sr) => sr.id === id)?.title ??
+    (wi !== null ? stateDoc?.open_items.find((i) => i.id === wi)?.title : undefined);
+  const title = stateTitle ?? titleOf(doc, undefined, wi ?? id);
+  const isRunV2 = r !== null && (!Array.isArray(r.steps) || !Array.isArray(r.gates));
+  const v2Gates = isRunV2 && r !== null && r.gates && typeof r.gates === "object" && !Array.isArray(r.gates)
+    ? (r.gates as unknown as Record<string, string>)
+    : null;
   const gap = r === null ? null : costMismatch(r);
   const cost = r === null ? null : costBreakdown(r);
   // Model and token columns only appear when at least one step recorded them;
@@ -292,11 +301,28 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
           {r !== null && (
             <>
               {r.summary !== undefined && <p className="rest">{r.summary}</p>}
-              <h2 className="sect">Steps and gates</h2>
-              <StepsAndGates run={r} />
-              <PhaseTimes run={r} />
-              <h2 className="sect">What each step did</h2>
-              <RunActivity client={client} run={r} />
+              {!isRunV2 && (
+                <>
+                  <h2 className="sect">Steps and gates</h2>
+                  <StepsAndGates run={r} />
+                  <PhaseTimes run={r} />
+                  <h2 className="sect">What each step did</h2>
+                  <RunActivity client={client} run={r} />
+                </>
+              )}
+              {isRunV2 && v2Gates && (
+                <>
+                  <h2 className="sect">Checks &amp; verification</h2>
+                  <div className="chat-gate-row">
+                    {(["static", "formal", "prose", "verifier"] as const).map((k) => {
+                      const v = v2Gates[k] ?? "skip";
+                      const lbl = k === "static" ? "Static" : k === "formal" ? "Formal" : k === "prose" ? "Prose" : "Independent verifier";
+                      const val = v === "pass" ? "Passed" : v === "fail" ? "Failed" : v === "blocked" ? "Blocked" : "Skipped";
+                      return <span key={k} className={`chat-gate g-${v}`}>{lbl}: {val}</span>;
+                    })}
+                  </div>
+                </>
+              )}
               <RunProofGallery client={client} attempts={r.attempts} highlightArtifact={highlightArtifact} />
               {proof.state === "ready" &&
                 proof.data.filter((p) => reportOfRun(r, p.role, p.report) && hasEvidence(p.report)).map((p) => (
@@ -373,7 +399,7 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                 <dt>Cost</dt>
                 <dd>{usd(r.cost_usd)}</dd>
                 <dt>Done by</dt>
-                <dd>{r.actor.kind === "agent" ? (r.actor.harness ?? "an agent").replace(/-/g, " ") : (r.actor.login ?? "a person")}</dd>
+                <dd>{r.actor ? (r.actor.kind === "agent" ? (r.actor.harness ?? "an agent").replace(/-/g, " ") : (r.actor.login ?? "a person")) : "Factory agent"}</dd>
                 {r.pr != null && (
                   <>
                     <dt>Pull request</dt>
