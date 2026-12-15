@@ -43,3 +43,26 @@ export function spentIn(charges: readonly Charge[], w: Window): number {
   }, 0);
   return Math.round(total * 100) / 100;
 }
+
+export interface BudgetInput {
+  readonly monthlyCapUsd: number;
+  readonly monthlySpentUsd: number;
+  readonly perItemCapUsd: number;
+  readonly itemSpentUsd: number;
+  readonly hardStopPct: number;
+  readonly pipeline: string;
+  readonly stepCapUsd?: number;
+}
+
+/**
+ * Remaining spend allowance in USD for the current step.
+ * Product work and conflict rebuilds may use up to `hardStopPct` (default 110%)
+ * of the monthly cap so an active fix does not stop right before finishing.
+ */
+export function budgetAllowance(b: BudgetInput): number {
+  const mult = b.pipeline === "product_work" || b.pipeline === "conflict" ? b.hardStopPct / 100 : 1;
+  const monthlyRemaining = Math.max(0, b.monthlyCapUsd * mult - b.monthlySpentUsd);
+  const itemRemaining = Math.max(0, b.perItemCapUsd - b.itemSpentUsd);
+  const raw = Math.min(monthlyRemaining, itemRemaining, b.stepCapUsd ?? Number.POSITIVE_INFINITY);
+  return Math.round(raw * 100) / 100;
+}

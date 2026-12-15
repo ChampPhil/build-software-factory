@@ -42,16 +42,12 @@ function findSchemaDir(start: string): string {
 export const SCHEMA_DIR = findSchemaDir(here);
 
 export type SchemaName =
-  | "factory" | "policy" | "role" | "work-item" | "ledger" | "run" | "index"
-  | "live" | "baselines" | "coverage" | "rubric" | "review"
-  | "step-report" | "rulepack" | "sandbox" | "pr-report" | "install-record" | "brainstorm"
-  | "capture-profile" | "evidence-manifest" | "picture" | "guardrails" | "garden-audit";
+  | "factory" | "policy" | "sandbox" | "guardrails"
+  | "state" | "chat" | "work-item" | "run" | "live";
 
 export const SCHEMA_NAMES: readonly SchemaName[] = [
-  "factory", "policy", "role", "work-item", "ledger", "run", "index", "live",
-  "baselines", "coverage", "rubric", "review",
-  "step-report", "rulepack", "sandbox", "pr-report", "install-record", "brainstorm",
-  "capture-profile", "evidence-manifest", "picture", "guardrails", "garden-audit",
+  "factory", "policy", "sandbox", "guardrails",
+  "state", "chat", "work-item", "run", "live",
 ] as const;
 
 /**
@@ -61,7 +57,14 @@ export const SCHEMA_NAMES: readonly SchemaName[] = [
  * of the factory. `bsf schema-surface --freeze` refuses a breaking change that
  * does not.
  */
-const RAISED: Readonly<Partial<Record<SchemaName, number>>> = { "pr-report": 2, factory: 2 };
+const RAISED: Readonly<Partial<Record<SchemaName, number>>> = {
+  factory: 3,
+  sandbox: 2,
+  guardrails: 2,
+  "work-item": 2,
+  run: 2,
+  live: 2,
+};
 export const SCHEMA_MAJOR: Readonly<Record<SchemaName, number>> = Object.freeze(
   Object.fromEntries(SCHEMA_NAMES.map((n) => [n, RAISED[n] ?? 1])) as Record<SchemaName, number>,
 );

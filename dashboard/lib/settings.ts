@@ -26,7 +26,7 @@ export interface Setting {
 
 export const SETTINGS: readonly Setting[] = (catalogue as { settings: Setting[] }).settings;
 export const FACTORY_YAML = ".factory/definition/factory.yaml";
-export const GARDEN_WORKFLOW = ".github/workflows/factory-garden.yml";
+export const GARDEN_WORKFLOW = ".github/workflows/factory-schedule.yml";
 export const SETTINGS_LABEL = "factory:settings";
 
 export type SettingValue = number | boolean | null;
@@ -136,6 +136,8 @@ export function applySettings(yamlText: string, changes: SettingChanges): ApplyR
 }
 
 export function replaceCron(workflowText: string, cron: string): string | null {
+  const dailyRe = /^(\s*-\s*cron:\s*)"0 \d{1,2} \* \* \*"(\s*)$/m;
+  if (dailyRe.test(workflowText)) return workflowText.replace(dailyRe, `$1"${cron}"$2`);
   const re = /^(\s*-\s*cron:\s*)"[^"]*"(\s*)$/m;
   const matches = workflowText.match(new RegExp(re.source, "gm"));
   if (matches === null || matches.length !== 1) return null;

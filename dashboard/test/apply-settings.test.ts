@@ -5,7 +5,7 @@ import { GitHubClient, decodeBase64 } from "../lib/github.js";
 import { applySettingsChange } from "../lib/apply-settings.js";
 
 const template = readFileSync(new URL("../../templates/definition/factory.yaml", import.meta.url), "utf8");
-const garden = readFileSync(new URL("../../templates/workflows/factory-garden.yml", import.meta.url), "utf8");
+const garden = readFileSync(new URL("../../templates/workflows/factory-schedule.yml", import.meta.url), "utf8");
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
 interface Call { method: string; path: string; body: unknown }
@@ -30,7 +30,7 @@ function fakeGitHub(opts: {
     if (method === "GET" && path === "repos/o/r") return json({ default_branch: "main" });
     if (method === "GET" && path.endsWith("git/ref/heads/main")) return json({ object: { sha: "tipsha" } });
     if (method === "GET" && path.includes("contents/.factory/definition/factory.yaml")) return json({ content: b64(template), sha: "fsha" });
-    if (method === "GET" && path.includes("contents/.github/workflows/factory-garden.yml")) {
+    if (method === "GET" && (path.includes("contents/.github/workflows/factory-garden.yml") || path.includes("contents/.github/workflows/factory-schedule.yml"))) {
       return opts.noWorkflow === true ? json({}, 404) : json({ content: b64(opts.workflowText ?? garden), sha: "wsha" });
     }
     if (method === "POST" && path.endsWith("git/refs")) return json({});
@@ -58,7 +58,7 @@ describe("changing a setting from the dashboard", () => {
     const { client, calls } = fakeGitHub();
     const stages: string[] = [];
     const r = await applySettingsChange(client, { monthly_budget: 50 }, { ...fast, onStage: (s) => stages.push(s) });
-    expect(r).toMatchObject({ status: "applied", pr: 12, summary: ["Monthly budget: $35 -> $50"] });
+    expect(r).toMatchObject({ status: "applied", pr: 12, summary: ["Monthly budget: $70 -> $50"] });
     expect(stages).toEqual(["reading", "opening", "checking", "merging"]);
 
     const written = put(calls, "factory.yaml")!;
@@ -66,7 +66,6 @@ describe("changing a setting from the dashboard", () => {
     expect(written.branch).toMatch(/^factory-settings\//);
     const text = decodeBase64(written.content);
     expect((parseYaml(text) as { budget: { monthly_usd: number } }).budget.monthly_usd).toBe(50);
-    expect(text).toContain("The most the factory spends on models in a month");
 
     const label = calls.find((c) => c.path.endsWith("/labels"))!;
     expect(label.body).toEqual({ labels: ["factory:settings"] });
@@ -81,7 +80,7 @@ describe("changing a setting from the dashboard", () => {
     const { client, calls } = fakeGitHub();
     const r = await applySettingsChange(client, { gardening_hour: 3 }, fast);
     expect(r.status).toBe("applied");
-    const wf = decodeBase64(put(calls, "factory-garden.yml")!.content);
+    const wf = decodeBase64(put(calls, "factory-schedule.yml")!.content);
     expect(wf).toContain('- cron: "0 3 * * *"');
     expect(wf.replace('"0 3 * * *"', '"0 6 * * *"')).toBe(garden);
   });
@@ -117,7 +116,7 @@ describe("changing a setting from the dashboard", () => {
     expect(a.calls.every((c) => c.method === "GET")).toBe(true);
 
     const b = fakeGitHub();
-    expect(await applySettingsChange(b.client, { monthly_budget: 35 }, fast)).toEqual({ status: "unchanged" });
+    expect(await applySettingsChange(b.client, { monthly_budget: 70 }, fast)).toEqual({ status: "unchanged" });
     expect(b.calls.every((c) => c.method === "GET")).toBe(true);
   });
 

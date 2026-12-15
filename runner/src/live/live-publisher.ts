@@ -1,0 +1,168 @@
+import type { InboxEnvelope, LiveDoc, LiveLine, ToolSummaryPill } from "@bsf/shared";
+import type { GitHub } from "../lib/github.js";
+import { DataRefStore } from "../lib/dataref.js";
+
+export const MAX_CHECK_SUMMARY_BYTES = 48 * 1024;
+const MAX_LIVE_LINES = 80;
+
+export function capCheckSummary(markdown: string, maxBytes = MAX_CHECK_SUMMARY_BYTES): string {
+  const buf = Buffer.from(markdown, "utf8");
+  if (buf.length <= maxBytes) return markdown;
+  const notice = "...[earlier output trimmed for GitHub Check Run; view full output on the Dashboard]\n\n";
+  const tailBudget = Math.max(256, maxBytes - Buffer.byteLength(notice, "utf8"));
+  return notice + buf.subarray(buf.length - tailBudget).toString("utf8");
+}
+
+export interface LivePublisherOptions {
+  readonly gh: GitHub;
+  readonly id: string;
+  readonly kind: "chat" | "work";
+  readonly workItem?: string | null;
+  readonly chatId?: string | null;
+  readonly budgetUsd: number;
+  readonly debounceMs?: number;
+  readonly checkRunId?: number | null;
+  readonly actionsRunId?: number | null;
+}
+
+export class LivePublisher {
+  private readonly liveRef: string;
+  private readonly debounceMs: number;
+  private stage = "Starting…";
+  private attempt: number | undefined;
+  private maxAttempts: number | undefined;
+  private spentUsd = 0;
+  private streamingMarkdown = "";
+  private toolPills: ToolSummaryPill[] = [];
+  private lines: LiveLine[] = [];
+  private timer: NodeJS.Timeout | undefined;
+  private flushing: Promise<void> = Promise.resolve();
+  private closed = false;
+
+  constructor(private readonly opts: LivePublisherOptions) {
+    this.liveRef = `refs/factory/live/${opts.id}`;
+    this.debounceMs = opts.debounceMs ?? (opts.kind === "chat" ? 1_500 : 3_500);
+  }
+
+  get refName(): string { return this.liveRef; }
+
+  setStage(stage: string, attempt?: number, maxAttempts?: number): void {
+    this.stage = stage;
+    if (attempt !== undefined) this.attempt = attempt;
+    if (maxAttempts !== undefined) this.maxAttempts = maxAttempts;
+    this.pushLine({ at: new Date().toISOString(), kind: "stage", text: stage }, this.spentUsd);
+  }
+
+  pushLine(line: LiveLine, spentUsd: number): void {
+    this.spentUsd = spentUsd;
+    if (line.kind === "text") {
+      this.streamingMarkdown = line.text;
+    } else {
+      this.lines = [...this.lines.slice(-(MAX_LIVE_LINES - 1)), line];
+      if (line.kind === "tool" && line.tool) {
+        this.toolPills = [...this.toolPills.slice(-24), { tool: line.tool, label: line.text.slice(0, 120) }];
+      }
+    }
+    this.scheduleFlush();
+  }
+
+  snapshot(): LiveDoc {
+    return {
+      schema: "live/2",
+      id: this.opts.id,
+      kind: this.opts.kind,
+      ...(this.opts.workItem !== undefined ? { work_item: this.opts.workItem } : {}),
+      ...(this.opts.chatId !== undefined ? { chat_id: this.opts.chatId } : {}),
+      stage: this.stage,
+      ...(this.attempt !== undefined ? { attempt: this.attempt } : {}),
+      ...(this.maxAttempts !== undefined ? { max_attempts: this.maxAttempts } : {}),
+      spent_usd: Math.round(this.spentUsd * 100) / 100,
+      budget_usd: this.opts.budgetUsd,
+      updated_at: new Date().toISOString(),
+      ...(this.streamingMarkdown ? { streaming_markdown: this.streamingMarkdown } : {}),
+      ...(this.toolPills.length > 0 ? { tool_pills: this.toolPills } : {}),
+      lines: this.lines,
+      ...(this.opts.actionsRunId !== undefined ? { actions_run_id: this.opts.actionsRunId } : {}),
+      ...(this.opts.checkRunId !== undefined ? { check_run_id: this.opts.checkRunId } : {}),
+    };
+  }
+
+  private scheduleFlush(): void {
+    if (this.closed || this.timer) return;
+    this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, this.debounceMs);
+    this.timer.unref();
+  }
+
+  async flush(): Promise<void> {
+    if (this.closed) return;
+    const doc = this.snapshot();
+    this.flushing = this.flushing.then(async () => {
+      try { await this.writeParentlessStatus(doc); } catch { /* non-fatal */ }
+      if (this.opts.checkRunId) {
+        try {
+          const summary = capCheckSummary(renderCheckSummary(doc));
+          await this.opts.gh.send("PATCH", `repos/${this.opts.gh.repo}/check-runs/${this.opts.checkRunId}`, {
+            output: { title: `${doc.stage} ($${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)})`, summary },
+          });
+        } catch { /* non-fatal */ }
+      }
+    });
+    await this.flushing;
+  }
+
+  private async writeParentlessStatus(doc: LiveDoc): Promise<void> {
+    const base = `repos/${this.opts.gh.repo}`;
+    const blob = await this.opts.gh.send<{ sha: string }>("POST", `${base}/git/blobs`, { content: `${JSON.stringify(doc, null, 2)}\n`, encoding: "utf-8" });
+    const tree = await this.opts.gh.send<{ sha: string }>("POST", `${base}/git/trees`, { tree: [{ path: "status.json", mode: "100644", type: "blob", sha: blob.sha }] });
+    const commit = await this.opts.gh.send<{ sha: string }>("POST", `${base}/git/commits`, { message: `live: ${doc.stage}`, tree: tree.sha, parents: [] });
+    const shortRef = this.liveRef.replace(/^refs\//, "");
+    try {
+      await this.opts.gh.send("PATCH", `${base}/git/refs/${shortRef}`, { sha: commit.sha, force: true });
+    } catch {
+      await this.opts.gh.send("POST", `${base}/git/refs`, { ref: this.liveRef, sha: commit.sha });
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
+    await this.flushing;
+    try {
+      await this.opts.gh.send("DELETE", `repos/${this.opts.gh.repo}/git/refs/${this.liveRef.replace(/^refs\//, "")}`);
+    } catch { /* already deleted */ }
+  }
+}
+
+function renderCheckSummary(doc: LiveDoc): string {
+  const parts: string[] = [
+    `**Stage:** ${doc.stage}${doc.attempt ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : ""} · **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
+    "",
+  ];
+  if (doc.streaming_markdown) parts.push(doc.streaming_markdown, "");
+  if (doc.lines.length > 0) parts.push("### Recent Activity", ...doc.lines.slice(-20).map((l) => `- \`${l.kind}\` ${l.text}`));
+  return parts.join("\n");
+}
+
+export interface InboxRefItem {
+  readonly ref: string;
+  readonly envelope: InboxEnvelope;
+}
+
+export async function pollInboxEnvelopes(gh: GitHub): Promise<readonly InboxRefItem[]> {
+  let refs: readonly { ref: string; object: { sha: string } }[] = [];
+  try { refs = await gh.get<{ ref: string; object: { sha: string } }[]>(`repos/${gh.repo}/git/matching-refs/factory/inbox`); } catch { return []; }
+  const out: InboxRefItem[] = [];
+  for (const r of refs) {
+    try {
+      const store = new DataRefStore(gh, r.ref);
+      const raw = await store.read("envelope.json");
+      if (!raw) continue;
+      out.push({ ref: r.ref, envelope: JSON.parse(raw) as InboxEnvelope });
+    } catch { /* skip */ }
+  }
+  return out.sort((a, b) => a.envelope.at.localeCompare(b.envelope.at));
+}
+
+export async function deleteInboxRef(gh: GitHub, ref: string): Promise<void> {
+  try { await gh.send("DELETE", `repos/${gh.repo}/git/refs/${ref.replace(/^refs\//, "")}`); } catch { /* ignore */ }
+}

@@ -1,5 +1,6 @@
 import type { IssueComment } from "./questions";
 import type { Dispatched } from "./dispatch-watch";
+import type { InboxEnvelope, LiveDoc } from "@bsf/shared";
 import { PERMISSIONS, missingPermissionMessage, permissionForRequest, type PermissionNeed } from "./permissions";
 /**
  * The dashboard's GitHub client, running in the browser with the user's own
@@ -309,6 +310,67 @@ export class GitHubClient {
     );
     if (res === null) return [];
     return res.map((r) => ({ ref: r.ref, sha: r.object.sha }));
+  }
+
+  /**
+   * Read an ephemeral live stream ref (`refs/factory/live/<id>`) using `contents: read`.
+   * Works identically on both fine-grained PATs (which GitHub blocks from `/check-runs`)
+   * and GitHub App OAuth sign-ins, with zero 64 KB ceiling.
+   */
+  async readLiveStream(id: string): Promise<LiveDoc | null> {
+    return await this.fileFromRef<LiveDoc>("status.json", `refs/factory/live/${id}`);
+  }
+
+  /**
+   * Write a conflict-free browser input envelope (`chat_turn`, `steer`, or `approve`)
+   * onto a unique ref `refs/factory/inbox/<id>` via the Git Data API (`contents: write`).
+   */
+  async writeInboxEnvelope(envelope: InboxEnvelope): Promise<void> {
+    const base = `repos/${this.auth.repo}`;
+    const blob = await this.send<{ sha: string }>("POST", `${base}/git/blobs`, {
+      content: `${JSON.stringify(envelope, null, 2)}\n`,
+      encoding: "utf-8",
+    });
+    const tree = await this.send<{ sha: string }>("POST", `${base}/git/trees`, {
+      tree: [{ path: "envelope.json", mode: "100644", type: "blob", sha: blob.sha }],
+    });
+    const commit = await this.send<{ sha: string }>("POST", `${base}/git/commits`, {
+      message: `inbox: ${envelope.kind}`,
+      tree: tree.sha,
+      parents: [],
+    });
+    await this.send("POST", `${base}/git/refs`, {
+      ref: `refs/factory/inbox/${envelope.id}`,
+      sha: commit.sha,
+    });
+  }
+
+  /** Dispatch Chief of Staff (`factory-chat.yml`) in `warm`, `turn`, or `approve` mode. */
+  async dispatchFactoryChat(
+    mode: "warm" | "turn" | "approve",
+    opts: { readonly chatId?: string; readonly inboxId?: string; readonly issue?: string } = {},
+  ): Promise<Dispatched> {
+    return await this.dispatchWorkflow(
+      "factory-chat.yml",
+      await this.defaultBranch(),
+      {
+        mode,
+        ...(opts.chatId ? { chat_id: opts.chatId } : {}),
+        ...(opts.inboxId ? { inbox_id: opts.inboxId } : {}),
+        ...(opts.issue ? { issue: opts.issue } : {}),
+      },
+      `Chief of Staff (${mode})`,
+    );
+  }
+
+  /** Dispatch the 1-VM execution supervisor (`factory-work.yml`) directly. */
+  async dispatchFactoryWork(workItem: string, pipeline = "product_work", mode = "standard"): Promise<Dispatched> {
+    return await this.dispatchWorkflow(
+      "factory-work.yml",
+      await this.defaultBranch(),
+      { work_item: workItem, pipeline, mode },
+      `Run ${workItem}`,
+    );
   }
 
   /* ------------------------------------------------------------------- pulls */

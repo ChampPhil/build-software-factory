@@ -1,294 +1,80 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://build-software-factory.dev/schema/guardrails.json",
-  "title": "Guardrails",
-  "description": "The one list of everything the code must keep, in four kinds: static rules, formal checks, runtime checks and prose rules. Setup writes it, hardening and the guardrail finder extend it, gardening keeps the codebase true to it.",
+  "title": "Universal path-glob guardrails (guardrails/2)",
   "type": "object",
-  "required": [
-    "schema",
-    "guardrails"
-  ],
+  "required": ["schema", "guardrails"],
   "additionalProperties": false,
   "properties": {
-    "schema": {
-      "const": "guardrails/1"
-    },
+    "schema": { "const": "guardrails/2" },
     "guardrails": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "rule",
-          "why",
-          "origin",
-          "status"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
-          },
-          "kind": {
-            "enum": [
-              "static",
-              "formal",
-              "runtime",
-              "prose"
-            ]
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120,
-            "description": "A few plain words a person can scan."
-          },
-          "rule": {
-            "type": "string",
-            "minLength": 1,
-            "description": "What the code must keep or never do, in plain words."
-          },
-          "scope": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Static, formal and prose: path globs. Runtime: names of parts of the product, as the picture names them."
-          },
-          "why": {
-            "type": "string",
-            "minLength": 1
-          },
-          "origin": {
-            "enum": [
-              "setup",
-              "hardening",
-              "guardrail_finder",
-              "practice",
-              "mining"
-            ]
-          },
-          "status": {
-            "enum": [
-              "active",
-              "proposed"
-            ],
-            "description": "active: the factory holds the code to it. proposed: an idea waiting for a person to accept it; it needs only the common fields until it is built."
-          },
-          "bad": {
-            "type": "string",
-            "description": "Static and prose: code that breaks the rule."
-          },
-          "good": {
-            "type": "string",
-            "description": "Static and prose: code that keeps the rule."
-          },
-          "tool": {
+        "oneOf": [
+          {
             "type": "object",
-            "required": [
-              "id",
-              "rule"
-            ],
+            "required": ["id", "kind", "status", "title", "why", "paths", "command", "bad_example", "good_example"],
             "additionalProperties": false,
             "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "rule": {
-                "type": "string",
-                "minLength": 1
-              },
-              "config": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Where the tool's own config for this rule lives."
-              },
-              "command": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Runs the checker on one file; {file} stands for the file and {root} for the repository (the file is in a scratch folder, so a command that needs the repository's own config uses {root}). It must exit non-zero on the bad example and 0 on the good one."
-              },
-              "ext": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The extension the examples are written with when proving the command, such as .sh."
-              }
-            },
-            "description": "Static: which tool enforces it and under which rule id."
-          },
-          "spec": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Formal: the folder holding the spec, under .factory/guardrails/formal/<id>/."
-          },
-          "covers": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Formal: the code paths the spec is about."
-          },
-          "command": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Formal: how the checker is run, from the spec folder."
-          },
-          "time_limit_s": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3600
-          },
-          "seeded_violation": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Formal: a folder inside the spec folder with the same layout as the spec, holding only the files that break the property. It is laid over a copy of the spec, and the checker must fail on that copy."
-          },
-          "steps": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Runtime: what the verifier does in the sandbox."
-          },
-          "must_be_true": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Runtime: what must hold afterwards."
-          }
-        },
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "static"
-                },
-                "status": {
-                  "const": "active"
-                }
-              },
-              "required": [
-                "kind",
-                "status"
-              ]
-            },
-            "then": {
-              "required": [
-                "scope",
-                "bad",
-                "good",
-                "tool"
-              ],
-              "properties": {
-                "scope": true,
-                "bad": true,
-                "good": true,
-                "tool": true
-              }
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "static" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "command": { "type": "string", "minLength": 1 },
+              "bad_example": { "type": "string", "minLength": 1 },
+              "good_example": { "type": "string", "minLength": 1 },
+              "origin": { "type": "string" }
             }
           },
           {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "formal"
-                },
-                "status": {
-                  "const": "active"
-                }
-              },
-              "required": [
-                "kind",
-                "status"
-              ]
-            },
-            "then": {
-              "required": [
-                "scope",
-                "spec",
-                "covers",
-                "command",
-                "time_limit_s",
-                "seeded_violation"
-              ],
-              "properties": {
-                "scope": true,
-                "spec": true,
-                "covers": true,
-                "command": true,
-                "time_limit_s": true,
-                "seeded_violation": true
-              }
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "command", "seeded_violation_command"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "formal" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "command": { "type": "string", "minLength": 1 },
+              "seeded_violation_command": { "type": "string", "minLength": 1 },
+              "time_limit_s": { "type": "integer", "minimum": 1, "maximum": 3600 },
+              "origin": { "type": "string" }
             }
           },
           {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "runtime"
-                },
-                "status": {
-                  "const": "active"
-                }
-              },
-              "required": [
-                "kind",
-                "status"
-              ]
-            },
-            "then": {
-              "required": [
-                "scope",
-                "steps",
-                "must_be_true"
-              ],
-              "properties": {
-                "scope": true,
-                "steps": true,
-                "must_be_true": true
-              }
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "check"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "runtime" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "check": { "type": "string", "minLength": 1 },
+              "origin": { "type": "string" }
             }
           },
           {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "prose"
-                },
-                "status": {
-                  "const": "active"
-                }
-              },
-              "required": [
-                "kind",
-                "status"
-              ]
-            },
-            "then": {
-              "required": [
-                "scope",
-                "bad",
-                "good"
-              ],
-              "properties": {
-                "scope": true,
-                "bad": true,
-                "good": true
-              }
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "rule"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "prose" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "rule": { "type": "string", "minLength": 1 },
+              "bad_example": { "type": "string" },
+              "good_example": { "type": "string" },
+              "origin": { "type": "string" }
             }
           }
         ]

@@ -1,0 +1,469 @@
+/**
+ * Canonical TypeScript types for the streamlined Software Factory.
+ * Shared across @bsf/runner and @bsf/dashboard, matching the JSON schemas in /schema.
+ */
+
+export type Pipeline = "product_work" | "gardening" | "hardening" | "definition" | "conflict";
+
+export type GateVerdict = "pass" | "fail" | "skip" | "blocked";
+
+export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial";
+
+export type SessionPrivacy = "auto" | "always" | "never";
+
+/* ---------------------------------------------------------------- factory/3 */
+
+export interface FactoryConfig {
+  readonly schema: "factory/3";
+  readonly models: {
+    readonly chief_of_staff: string;
+    readonly builder: string;
+    readonly verifier: string;
+    readonly prose: string;
+  };
+  readonly budget: {
+    readonly monthly_usd: number;
+    readonly per_item_usd: number;
+    readonly product_work_hard_stop_pct: number;
+    readonly monthly_actions_minutes: number;
+  };
+  readonly pipelines: {
+    readonly product_work: { readonly auto_merge: boolean };
+    readonly gardening: { readonly auto_merge: boolean; readonly schedule: string };
+    readonly hardening: { readonly auto_merge: boolean; readonly schedule?: string };
+    readonly definition: { readonly auto_merge: boolean };
+    readonly conflict: { readonly auto_merge: boolean };
+  };
+  readonly limits: {
+    readonly chat_thread_usd: number;
+    readonly chat_warm_minutes: number;
+    readonly max_attempts: number;
+    readonly max_revisions: number;
+    readonly step_time_budget_sec: number;
+    readonly concurrency: { readonly max_runs: number };
+    readonly files_per_tidy_pr: number;
+    readonly hardening_review_hours: number;
+  };
+  readonly sandbox: {
+    readonly image_cache: boolean;
+    readonly open_network: boolean;
+    readonly amendments_auto_merge: boolean;
+  };
+  readonly data: {
+    readonly location: "same_repo";
+    readonly sessions: SessionPrivacy;
+  };
+  readonly triggers?: {
+    readonly issue_comments?: boolean;
+    readonly pr_reviews?: boolean;
+    readonly ci_failures?: boolean;
+  };
+  readonly enforcement?: {
+    readonly mode: "enforce" | "advisory";
+  };
+  readonly human_prs?: {
+    readonly run_gates: boolean;
+  };
+}
+
+/* ----------------------------------------------------------------- policy/1 */
+
+export interface PolicyConfig {
+  readonly schema: "policy/1";
+  readonly trust: {
+    readonly associations: readonly ("OWNER" | "MEMBER" | "COLLABORATOR")[];
+    readonly accept_label: string;
+    readonly require_write_access?: boolean;
+  };
+  readonly paths: {
+    readonly definition: readonly string[];
+    readonly guardrails: readonly string[];
+    readonly protected: readonly string[];
+    readonly tests?: readonly string[];
+  };
+  readonly pipelines: Readonly<Record<Pipeline, {
+    readonly may_change: readonly ("code" | "tests" | "guardrails:tighten" | "guardrails" | "definition" | "prose")[];
+    readonly requires?: "trusted_human_approval";
+  }>>;
+  readonly sandbox_repairs?: "automatic" | "reviewed";
+}
+
+/* ---------------------------------------------------------------- sandbox/2 */
+
+export interface SandboxService {
+  readonly name: string;
+  readonly image?: string;
+  readonly command?: string;
+  readonly port?: number;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly ready: string;
+  readonly timeout_sec?: number;
+}
+
+export interface SandboxDaemon {
+  readonly name: string;
+  readonly start: string;
+  readonly ready: string;
+  readonly port?: number;
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly timeout_sec?: number;
+}
+
+export interface SandboxCheck {
+  readonly name: string;
+  readonly command: string;
+  readonly cwd?: string;
+  readonly timeout_sec?: number;
+}
+
+export interface SandboxEnvVar {
+  readonly name: string;
+  readonly value?: string;
+  readonly secret?: string;
+  readonly why: string;
+}
+
+export interface SandboxRecipe {
+  readonly schema: "sandbox/2";
+  readonly runs_on: string | readonly string[];
+  readonly setup: readonly string[];
+  readonly services: readonly SandboxService[];
+  readonly daemons: readonly SandboxDaemon[];
+  readonly checks: readonly SandboxCheck[];
+  readonly env: readonly SandboxEnvVar[];
+  readonly egress: readonly string[];
+  readonly cache_inputs: readonly string[];
+  readonly caches: readonly string[];
+  readonly seed?: string;
+}
+
+/* ------------------------------------------------------------- guardrails/2 */
+
+export type GuardrailKind = "static" | "formal" | "runtime" | "prose";
+export type GuardrailStatus = "active" | "proposed" | "disabled";
+
+interface GuardrailBase {
+  readonly id: string;
+  readonly kind: GuardrailKind;
+  readonly status: GuardrailStatus;
+  readonly title: string;
+  readonly why: string;
+  readonly paths: readonly string[];
+  readonly origin?: string;
+}
+
+export interface StaticGuardrail extends GuardrailBase {
+  readonly kind: "static";
+  readonly command: string;
+  readonly bad_example: string;
+  readonly good_example: string;
+}
+
+export interface FormalGuardrail extends GuardrailBase {
+  readonly kind: "formal";
+  readonly command: string;
+  readonly seeded_violation_command: string;
+  readonly time_limit_s?: number;
+}
+
+export interface RuntimeGuardrail extends GuardrailBase {
+  readonly kind: "runtime";
+  readonly check: string;
+}
+
+export interface ProseGuardrail extends GuardrailBase {
+  readonly kind: "prose";
+  readonly rule: string;
+  readonly bad_example?: string;
+  readonly good_example?: string;
+}
+
+export type GuardrailEntry = StaticGuardrail | FormalGuardrail | RuntimeGuardrail | ProseGuardrail;
+
+export interface GuardrailList {
+  readonly schema: "guardrails/2";
+  readonly guardrails: readonly GuardrailEntry[];
+}
+
+/* ------------------------------------------------------------------- chat/1 */
+
+export interface ToolSummaryPill {
+  readonly tool: string;
+  readonly label: string;
+}
+
+export interface ProposedSpec {
+  readonly version: number;
+  readonly pipeline: Pipeline;
+  readonly title: string;
+  readonly spec_markdown: string;
+  readonly candidates?: 1 | 2;
+}
+
+export interface ChatTurn {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly actor: string;
+  readonly at: string;
+  readonly text: string;
+  readonly tool_summary?: readonly ToolSummaryPill[];
+  readonly proposed_spec?: ProposedSpec;
+  readonly launched_work_item?: string;
+}
+
+export interface ChatDoc {
+  readonly schema: "chat/1";
+  readonly id: string;
+  readonly title: string;
+  readonly issue?: number | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly spent_usd: number;
+  readonly turns: readonly ChatTurn[];
+}
+
+/* -------------------------------------------------------------- work-item/2 */
+
+export type WorkItemStatus =
+  | "proposed"
+  | "queued"
+  | "running"
+  | "pr_open"
+  | "merged"
+  | "blocked"
+  | "escalated"
+  | "dropped";
+
+export interface WorkItemDoc {
+  readonly schema: "work-item/2";
+  readonly id: string;
+  readonly pipeline: Pipeline;
+  readonly status: WorkItemStatus;
+  readonly title: string;
+  readonly chat_id?: string | null;
+  readonly issue: number | null;
+  readonly pr: number | null;
+  readonly branch: string | null;
+  readonly spec_markdown: string;
+  readonly spec_version: number;
+  readonly candidates?: 1 | 2;
+  readonly latest_session_run_id?: string | null;
+  readonly builder_session_id?: string | null;
+  readonly revisions?: number;
+  readonly agreed_at: string | null;
+  readonly attempts: number;
+  readonly spent_usd: number;
+  readonly blocked_reason: string | null;
+  readonly waiting: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+/* -------------------------------------------------------------------- run/2 */
+
+export type ProofMediaKind = "video" | "image" | "text" | "json" | "svg" | "cast";
+
+export interface ProofMedia {
+  readonly name: string;
+  readonly kind: ProofMediaKind;
+  readonly path: string;
+  readonly role: "builder" | "verifier";
+  readonly caption?: string;
+}
+
+export interface GateSummary {
+  readonly static: GateVerdict;
+  readonly formal: GateVerdict;
+  readonly prose: GateVerdict;
+  readonly verifier: GateVerdict;
+}
+
+export interface SandboxEditRecord {
+  readonly label: "for_this_check" | "sandbox_is_wrong";
+  readonly why: string;
+  readonly changes: Readonly<Record<string, string>>;
+  readonly at: string;
+}
+
+export interface RunAttempt {
+  readonly attempt: number;
+  readonly candidate?: "A" | "B";
+  readonly builder_report: string;
+  readonly builder_complete: boolean;
+  readonly owner_setup_needed?: string | null;
+  readonly gates: GateSummary;
+  readonly verifier_verdict: "pass" | "fail" | "blocked" | "skip";
+  readonly verifier_breakdown: string;
+  readonly steer_notes_delivered?: readonly string[];
+  readonly media: readonly ProofMedia[];
+  readonly trajectories: {
+    readonly builder?: string;
+    readonly builder_b?: string;
+    readonly verifier?: string;
+  };
+  readonly builder_session_blob?: string | null;
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+}
+
+export interface RunDoc {
+  readonly schema: "run/2";
+  readonly id: string;
+  readonly work_item: string;
+  readonly pipeline: Pipeline;
+  readonly mode?: RunMode;
+  readonly pr: number | null;
+  readonly issue: number | null;
+  readonly head_sha: string | null;
+  readonly actions_run_id: number | null;
+  readonly started_at: string;
+  readonly ended_at: string | null;
+  readonly duration_sec: number;
+  readonly cost_usd: number;
+  readonly outcome: "passed" | "failed" | "blocked" | "running" | "cancelled";
+  readonly winner_candidate?: "A" | "B" | null;
+  readonly gates: GateSummary;
+  readonly attempts: readonly RunAttempt[];
+  readonly sandbox_edits: readonly SandboxEditRecord[];
+}
+
+/* ------------------------------------------------------------------ state/1 */
+
+export interface StateChatSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly issue?: number | null;
+  readonly updated_at: string;
+  readonly spent_usd: number;
+  readonly active_work_item?: string | null;
+  readonly last_preview?: string;
+}
+
+export interface StateRunSummary {
+  readonly id: string;
+  readonly work_item: string;
+  readonly pipeline: Pipeline;
+  readonly title: string;
+  readonly pr: number | null;
+  readonly outcome: RunDoc["outcome"];
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+  readonly started_at: string;
+  readonly ended_at: string | null;
+  readonly gates: GateSummary;
+}
+
+export interface StateWarmChat {
+  readonly live_ref: string;
+  readonly check_run_id?: number | null;
+  readonly heartbeat_at: string;
+  readonly actions_run_id?: number | null;
+  readonly active_chat_id?: string | null;
+}
+
+export interface StateDoc {
+  readonly schema: "state/1";
+  readonly updated_at: string;
+  readonly recent_chats: readonly StateChatSummary[];
+  readonly open_items: readonly WorkItemDoc[];
+  readonly recent_runs: readonly StateRunSummary[];
+  readonly merge_queue: readonly number[];
+  readonly warm_chat: StateWarmChat | null;
+  readonly metrics: {
+    readonly runs_30d: number;
+    readonly merged_30d: number;
+    readonly merged_without_edits_30d: number;
+    readonly total_cost_usd_30d: number;
+    readonly avg_duration_sec_30d: number;
+  };
+}
+
+/* ------------------------------------------------------------------- live/2 */
+
+export interface LiveLine {
+  readonly at: string;
+  readonly kind: "stage" | "tool" | "thinking" | "text" | "steer" | "gate" | "error";
+  readonly text: string;
+  readonly tool?: string;
+}
+
+export interface LiveDoc {
+  readonly schema: "live/2";
+  readonly id: string;
+  readonly kind: "chat" | "work";
+  readonly work_item?: string | null;
+  readonly chat_id?: string | null;
+  readonly stage: string;
+  readonly attempt?: number;
+  readonly max_attempts?: number;
+  readonly spent_usd: number;
+  readonly budget_usd: number;
+  readonly updated_at: string;
+  readonly streaming_markdown?: string;
+  readonly tool_pills?: readonly ToolSummaryPill[];
+  readonly lines: readonly LiveLine[];
+  readonly actions_run_id?: number | null;
+  readonly check_run_id?: number | null;
+}
+
+/* -------------------------------------------------------------------- inbox */
+
+export type InboxEnvelope =
+  | {
+      readonly id: string;
+      readonly kind: "chat_turn";
+      readonly chat_id: string;
+      readonly actor: string;
+      readonly text: string;
+      readonly title?: string;
+      readonly issue?: number | null;
+      readonly at: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "steer";
+      readonly run_id: string;
+      readonly actor: string;
+      readonly note: string;
+      readonly at: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "approve";
+      readonly chat_id: string;
+      readonly spec: ProposedSpec;
+      readonly actor: string;
+      readonly at: string;
+    };
+
+/* --------------------------------------------------- freehand agent outputs */
+
+export interface BuilderResult {
+  readonly complete: boolean;
+  readonly report: string;
+  readonly owner_setup_needed?: string | null;
+}
+
+export interface VerifierResult {
+  readonly verdict: "pass" | "fail" | "blocked";
+  readonly breakdown: string;
+  readonly winner?: "A" | "B" | null;
+  readonly owner_setup_needed?: string | null;
+}
+
+export interface TrajectoryEvent {
+  readonly at: string;
+  readonly turn: number;
+  readonly role: "builder" | "verifier" | "chief_of_staff" | "prose";
+  readonly kind: "thinking" | "text" | "tool_use" | "tool_result" | "steer" | "usage";
+  readonly text?: string;
+  readonly tool?: string;
+  readonly input?: unknown;
+  readonly is_error?: boolean;
+  readonly tokens_in?: number;
+  readonly tokens_out?: number;
+  readonly cache_read?: number;
+  readonly cache_write?: number;
+  readonly cost_usd?: number;
+}

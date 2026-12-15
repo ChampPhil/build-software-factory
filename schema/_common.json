@@ -15,35 +15,9 @@
       "type": "string",
       "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$"
     },
-    "reviewId": {
+    "chatId": {
       "type": "string",
-      "pattern": "^rev_[0-9]{8}$"
-    },
-    "phaseName": {
-      "type": "string",
-      "enum": ["waiting_for_runner", "starting_up", "working", "handing_over", "waiting_on_checks", "waiting_on_person", "paused", "blocked", "done"],
-      "description": "The moment between or inside steps a run is in. Set by the run's writer at each hand-off; no screen infers it."
-    },
-    "phaseNow": {
-      "type": "object",
-      "required": ["name", "since"],
-      "additionalProperties": false,
-      "properties": {
-        "name": { "$ref": "#/$defs/phaseName" },
-        "since": { "$ref": "#/$defs/timestamp" },
-        "until": { "$ref": "#/$defs/timestamp", "description": "When it is expected to end (a pause's reset time)." },
-        "next": { "type": "string", "maxLength": 120, "description": "What comes after, in a few words." }
-      }
-    },
-    "phaseEntry": {
-      "type": "object",
-      "required": ["name", "at", "ended_at"],
-      "additionalProperties": false,
-      "properties": {
-        "name": { "$ref": "#/$defs/phaseName" },
-        "at": { "$ref": "#/$defs/timestamp" },
-        "ended_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] }
-      }
+      "pattern": "^chat_[0-9A-Za-z_-]{4,40}$"
     },
     "timestamp": {
       "type": "string",
@@ -57,33 +31,9 @@
       "type": "integer",
       "minimum": 0
     },
-    "pct": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100
-    },
-    "ratio": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 1
-    },
-    "sha256": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
     "gitSha": {
       "type": "string",
       "pattern": "^[0-9a-f]{7,40}$"
-    },
-    "harness": {
-      "type": "string",
-      "enum": [
-        "claude-code",
-        "cursor-cli",
-        "kilo-code",
-        "pi",
-        "hermes-agent"
-      ]
     },
     "pipeline": {
       "type": "string",
@@ -92,39 +42,23 @@
         "gardening",
         "hardening",
         "definition",
-        "conflict",
-        "factory_health"
+        "conflict"
       ]
     },
-    "role": {
+    "gateVerdict": {
       "type": "string",
-      "enum": [
-        "triage",
-        "spec",
-        "builder",
-        "verifier",
-        "briefer",
-        "garden",
-        "hardener",
-        "scorer",
-        "picture",
-        "guardrail-finder",
-        "reproduce",
-        "brainstorm",
-        "talk",
-        "setup",
-        "other"
-      ]
+      "enum": ["pass", "fail", "skip", "blocked"]
     },
-    "triggerClass": {
-      "type": "string",
-      "enum": [
-        "request",
-        "dev_event",
-        "signal",
-        "scheduled",
-        "self"
-      ]
+    "gateSummary": {
+      "type": "object",
+      "required": ["static", "formal", "prose", "verifier"],
+      "additionalProperties": false,
+      "properties": {
+        "static": { "$ref": "#/$defs/gateVerdict" },
+        "formal": { "$ref": "#/$defs/gateVerdict" },
+        "prose": { "$ref": "#/$defs/gateVerdict" },
+        "verifier": { "$ref": "#/$defs/gateVerdict" }
+      }
     }
   }
 }

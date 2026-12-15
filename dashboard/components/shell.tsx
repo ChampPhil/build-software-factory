@@ -29,7 +29,7 @@ import { AppProvider, explain, useApp, useTalkBack, type App } from "@/component
 import { Chev, Dialog, Mark, SearchIcon } from "@/components/ui";
 
 const NAV = [
-  { href: "/", label: "Briefing" },
+  { href: "/", label: "Chat" },
   { href: "/requests/", label: "Requests" },
   { href: "/runs/", label: "Runs" },
   { href: "/guardrails/", label: "Guardrails" },
@@ -40,7 +40,7 @@ const NAV = [
 /** Which top-level section a path belongs to, so a request's page lights up Requests. A path that is no section (the 404 page) lights up none. */
 function sectionOf(path: string): string {
   const p = path.endsWith("/") ? path : `${path}/`;
-  if (p === "/") return "/";
+  if (p === "/" || p === "/chat/") return "/";
   if (p.startsWith("/request")) return "/requests/";
   return NAV.find((n) => n.href !== "/" && p.startsWith(n.href))?.href ?? "";
 }

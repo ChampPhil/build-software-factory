@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatDoc, LiveDoc, StateDoc } from "@bsf/shared";
 import type { BudgetFile, StepRecord } from "./spend";
 import type { AuditFile } from "./audit";
 import { isFactoryHealthIssue } from "./view";
@@ -684,4 +685,22 @@ interface RequestWaiting {
 export function useRequestWaiting(client: GitHubClient | null, workItem: string | null): Loaded<RequestWaiting | null> {
   const load = client === null || workItem === null ? null : () => client.fileFromRef<RequestWaiting>(`work-items/${workItem}.json`).catch(() => null);
   return usePolled(load, 30_000, [client?.repo, workItem]);
+}
+
+/** Single atomic `state.json` poll every 10s (replaces double polling of index + ledger). */
+export function useFactoryState(client: GitHubClient | null, version = 0): Loaded<StateDoc | null> {
+  const load = client === null ? null : () => client.fileFromRef<StateDoc>("state.json").catch(() => null);
+  return usePolled(load, 10_000, [client?.repo, version]);
+}
+
+/** Poll one Chief-of-Staff chat thread (`chats/<chatId>.json`). */
+export function useChatThread(client: GitHubClient | null, chatId: string | null, version = 0): Loaded<ChatDoc | null> {
+  const load = client === null || chatId === null ? null : () => client.fileFromRef<ChatDoc>(`chats/${chatId}.json`).catch(() => null);
+  return usePolled(load, 5_000, [client?.repo, chatId, version]);
+}
+
+/** Poll an ephemeral live stream (`refs/factory/live/<id>`) at 1.5s (chat) or 4s (work). */
+export function useLiveStream(client: GitHubClient | null, id: string | null, fast = false): Loaded<LiveDoc | null> {
+  const load = client === null || id === null ? null : () => client.readLiveStream(id).catch(() => null);
+  return usePolled(load, fast ? 1_500 : 4_000, [client?.repo, id, fast]);
 }

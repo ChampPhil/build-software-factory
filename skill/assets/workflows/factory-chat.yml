@@ -1,0 +1,76 @@
+name: factory-chat
+
+on:
+  issues:
+    types: [opened, reopened, closed]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "warm | turn | approve"
+        required: false
+        default: "warm"
+      chat_id:
+        required: false
+        default: ""
+      inbox_id:
+        required: false
+        default: ""
+      issue:
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  fast-event:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'warm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: factory-chat-fast-${{ github.event.issue.number || inputs.inbox_id || github.run_id }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Run Chief of Staff event
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          ./.factory/bin/bsf chat \
+            --mode "${{ inputs.mode || 'turn' }}" \
+            --chat-id "${{ inputs.chat_id || format('chat_issue_{0}', github.event.issue.number || '0') }}" \
+            --inbox-id "${{ inputs.inbox_id }}" \
+            --issue "${{ inputs.issue || github.event.issue.number || '' }}" \
+            --actor "${{ github.actor }}"
+
+  warm-daemon:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'warm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: factory-chat-warm
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Run warm Chief of Staff daemon
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+        run: |
+          ./.factory/bin/bsf chat \
+            --mode warm \
+            --chat-id "${{ inputs.chat_id }}" \
+            --actor "${{ github.actor }}"

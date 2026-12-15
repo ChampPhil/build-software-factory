@@ -89,7 +89,6 @@ await build({
 });
 
 cpSync(join(repo, "schema"), join(out, "schema"), { recursive: true });
-cpSync(join(runner, "vendor", "gh-aw"), join(out, "vendor", "gh-aw"), { recursive: true });
 chmodSync(join(out, "bsf.mjs"), 0o755);
 
 const version = JSON.parse(readFileSync(join(runner, "package.json"), "utf8")).version;
@@ -112,7 +111,7 @@ function treeFiles(dir) {
     if (!statSync(abs).isDirectory()) return [rel];
     return readdirSync(abs).flatMap((name) => walk(`${rel}/${name}`));
   };
-  const all = ["bsf.mjs", ...walk("schema"), ...walk("vendor")];
+  const all = ["bsf.mjs", ...walk("schema")];
   return all.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
@@ -160,7 +159,7 @@ writeFileSync(
     '  tmp=$(mktemp -d "$base/bsf-unpack.XXXXXX")',
     '  tar -xzf "$here/runner.tgz" -C "$tmp"',
     '  if mkdir "$dir" 2>/dev/null; then',
-    '    mv "$tmp/schema" "$tmp/vendor" "$dir/"',
+    '    mv "$tmp/schema" "$dir/"',
     '    mv "$tmp/bsf.mjs" "$dir/bsf.mjs"',
     '    rmdir "$tmp"',
     '  else',
@@ -204,8 +203,6 @@ writeFileSync(
     'mkdir "%CACHE%" >nul 2>&1',
     "if errorlevel 1 goto loser",
     'move /y "%STAGE%\\schema" "%CACHE%\\" >nul 2>&1',
-    "if errorlevel 1 goto cleanup_loser",
-    'move /y "%STAGE%\\vendor" "%CACHE%\\" >nul 2>&1',
     "if errorlevel 1 goto cleanup_loser",
     'move /y "%STAGE%\\bsf.mjs" "%CACHE%\\bsf.mjs" >nul 2>&1',
     "if errorlevel 1 goto cleanup_loser",

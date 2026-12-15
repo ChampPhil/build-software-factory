@@ -34,14 +34,9 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BUNDLE = [
   ["templates/definition", "definition"],
   ["templates/guardrails", "guardrails"],
-  ["templates/issue-forms", "issue-forms"],
+  ["templates/prompts", "prompts"],
   ["templates/workflows", "workflows"],
-  ["templates/compiled", "compiled"],
-  ["templates/bsf", "bsf"],
-  ["templates/aw", "aw"],
   ["templates/agent-block", "agent-block"],
-  ["templates/runner-pin", "runner-pin"],
-  ["rules", "rules"],
 ];
 
 /**
@@ -77,12 +72,8 @@ export function bundleSkill(out, root = repo) {
 export const INSTALLED = [
   ["definition", ".factory/definition"],
   ["guardrails", ".factory/guardrails"],
-  ["rules", ".factory/rules"],
-  ["issue-forms", ".github/ISSUE_TEMPLATE"],
+  ["prompts", ".factory/prompts"],
   ["workflows", ".github/workflows"],
-  ["compiled", ".github/workflows"],
-  ["bsf", ".github/bsf"],
-  ["aw", ".github/aw"],
 ];
 
 /**

@@ -118,22 +118,8 @@ const unchanged = (target, data) => existsSync(target) && sameText(readFileSync(
 const PLAN = [
   [join(assets, "definition"), ".factory/definition"],
   [join(assets, "guardrails"), ".factory/guardrails"],
-  // The rule packs setup installs from: each rule with the code it must fail
-  // on and the code it must pass.
-  [join(assets, "rules"), ".factory/rules"],
-  // The four request forms: a form field replaces the label a person would
-  // otherwise have to know.
-  [join(assets, "issue-forms"), ".github/ISSUE_TEMPLATE"],
+  [join(assets, "prompts"), ".factory/prompts"],
   [join(assets, "workflows"), ".github/workflows"],
-  [join(assets, "compiled"), ".github/workflows"],
-  // What each role's agent is told. A role workflow imports its file from here
-  // when a run starts, so a new release can change a prompt without changing a
-  // workflow file, which only a person may do. The daily upgrade pull request
-  // (factory-upgrade.yml) writes this folder.
-  [join(assets, "bsf"), ".github/bsf"],
-  // gh-aw's pins for the actions the locks use, so a recompile in the
-  // repository resolves the same SHAs the shipped locks were compiled with.
-  [join(assets, "aw"), ".github/aw"],
 ];
 
 function files(dir) {
@@ -167,7 +153,7 @@ function runnerTreeFiles(dir) {
     if (!statSync(join(dir, rel)).isDirectory()) return [rel];
     return readdirSync(join(dir, rel)).flatMap((name) => walk(`${rel}/${name}`));
   };
-  return ["bsf.mjs", ...walk("schema"), ...walk("vendor")].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return ["bsf.mjs", ...walk("schema")].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
 /**
@@ -256,18 +242,17 @@ function packRunner(dir) {
  */
 const OWNED = [
   { dir: ".factory/bin", match: () => true },
-  // The repository keeps its own rule packs beside the shipped ones, so here
-  // only a file an earlier release shipped is the factory's to remove.
+  { dir: ".factory/prompts", match: () => true },
   { dir: ".factory/rules", match: (name) => /\.ya?ml$/.test(name), shared: true },
   { dir: ".github/workflows", match: (name) => /^factory-.*\.(md|ya?ml)$/.test(name) },
   { dir: ".github/bsf", match: () => true },
+  { dir: ".github/aw", match: () => true },
+  { dir: ".github/ISSUE_TEMPLATE", match: (name) => /\.ya?ml$/.test(name), shared: true },
 ];
 
 // Where this factory's releases come from (see below). skill/RUNNER_PIN holds
 // "<owner/repo> <version>", written in the same commit as the release it names.
 const pinFile = arg("pin-file") ?? join(skill, "RUNNER_PIN");
-const PIN_WORKFLOW = ".github/workflows/factory-runner-pin.yml";
-const pinWorkflow = join(into, PIN_WORKFLOW);
 const pinText = existsSync(pinFile) ? readFileSync(pinFile, "utf8").trim() : "";
 const pin = /^([\w.-]+\/[\w.-]+) (v\d+\.\d+\.\d+\S*)$/.exec(pinText);
 if (pin === null) {
@@ -278,7 +263,6 @@ if (pin === null) {
 const MANIFEST = "MANIFEST";
 
 const shipped = new Set([...RUNNER_LOOSE, "runner.tgz", MANIFEST].map((f) => join(RUNNER_DEST, f)));
-shipped.add(join(PIN_WORKFLOW));
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) continue;
   for (const file of files(src)) shipped.add(join(dest, relative(src, file)));
@@ -389,7 +373,11 @@ for (const [src, dest] of PLAN) {
     }
     // Only a real difference is written, so an upgrade's diff is what changed.
     const raw = readFileSync(file);
-    const data = withBranch(raw);
+    const [, runnerRepo] = pin;
+    const withRepo = raw.toString("utf8").includes("__RUNNER_REPO__")
+      ? Buffer.from(raw.toString("utf8").replaceAll("__RUNNER_REPO__", runnerRepo))
+      : raw;
+    const data = withBranch(withRepo);
     if (unchanged(target, data)) {
       same++;
       continue;
@@ -448,39 +436,30 @@ else {
 }
 for (const f of RUNNER_LOOSE) put(`${RUNNER_DEST}/${f}`, readFileSync(join(runnerSrc, f)));
 if (existsSync(join(assets, MANIFEST))) put(`${RUNNER_DEST}/${MANIFEST}`, readFileSync(join(assets, MANIFEST)));
-// The one place the factory's releases come from (docs/Architecture.md, "Upgrades
-// open themselves"). The pin workflow names the trusted repository and nothing
-// else: the daily upgrade finds the newest release and its commit at upgrade
-// time. Only a person can change this file, because GitHub refuses the
-// factory's App anything under .github/workflows/.
+// Immutable trust anchor is now folded directly into .github/workflows/factory-schedule.yml
+// (`FACTORY_REPOSITORY: __RUNNER_REPO__`), eliminating the 5th factory-runner-pin.yml workflow.
 if (!dryRun) {
   const [, repo] = pin;
-  const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
-  put(PIN_WORKFLOW, withBranch(Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo))));
-  console.log(`releases come from ${repo} (named in ${relative(into, pinWorkflow)})`);
+  console.log(`releases come from ${repo} (named in .github/workflows/factory-schedule.yml)`);
 }
 
-// The short note in the files a person's own coding agent reads first (AGENTS.md,
-// CLAUDE.md and the like): it tells that agent a factory is here, to load the
-// factory's skill, and to ask whether the work is done here or through the
-// factory. The runner writes it, so the list of files is the one the factory's
-// prose budget already uses; an upgrade replaces what is between the markers.
+// Dynamically detect whichever agent-instruction files already exist in this repo
+// and write one static 5-line marked pointer to .factory/guardrails/GUARDRAILS.md and bsf check-local.
 {
-  const note = join(assets, "agent-block/always-read-block.md");
-  if (!existsSync(note)) {
-    console.error(`missing ${relative(skill, note)} in the skill folder; the skill is incomplete. Reinstall it with: npx skills add ChampPhil/build-software-factory -g`);
-    process.exit(1);
-  }
-  try {
-    const said = execFileSync(
-      process.execPath,
-      [join(runnerSrc, "bsf.mjs"), "agent-block", "write", "--text", note, "--root", into, ...(dryRun ? ["--dry-run"] : [])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
-    console.log(said.trim());
-  } catch (e) {
-    console.error(`could not write the factory's note for coding agents: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
-    process.exit(1);
+  const candidates = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", ".github/copilot-instructions.md", "CONVENTIONS.md"];
+  const found = candidates.filter((c) => existsSync(join(into, c)));
+  const block = [
+    "<!-- software factory: begin -->",
+    "This repository has a Software Factory installed (`.factory/definition/factory.yaml`).",
+    "Read `.factory/guardrails/GUARDRAILS.md` for active repository rules and run `./.factory/bin/bsf check-local` before pushing.",
+    "<!-- software factory: end -->",
+  ].join("\n");
+  for (const rel of found) {
+    const p = join(into, rel);
+    const cur = readFileSync(p, "utf8");
+    const stripped = cur.replace(/\r?\n?<!-- software factory: begin -->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n").trimEnd();
+    const next = `${stripped}\n\n${block}\n`;
+    if (next !== cur && !dryRun) writeFileSync(p, next, "utf8");
   }
 }
 
@@ -508,19 +487,8 @@ if (!dryRun) {
 // mid-test every time the runner wrote it, and the walkthrough failed on the
 // restart. Ignored files do not restart tools that honour .gitignore, and the
 // file is never part of a commit. The lines sit between markers so uninstall
-// can take exactly them out again.
-const IGNORE_BEGIN = "# >>> software factory: runner files";
-const IGNORE_END = "# <<< software factory: runner files";
-if (!dryRun) {
-  const ignore = join(into, ".gitignore");
-  const was = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
-  if (!was.includes(IGNORE_BEGIN)) {
-    const nl = was.includes("\r\n") ? "\r\n" : "\n";
-    const sep = was === "" ? "" : was.endsWith("\n") ? nl : nl + nl;
-    writeFileSync(ignore, `${was}${sep}${[IGNORE_BEGIN, "/.playwright/", IGNORE_END].join(nl)}${nl}`);
-    console.log("kept the runner's browser settings out of the product's folder watchers in .gitignore");
-  }
-}
+// Zero workspace or .gitignore tool pollution: temporary runtime tool configs
+// live strictly in $RUNNER_TEMP / /tmp/bsf-run/, never in the user's repo.
 
 // The launcher has to be executable on GitHub's Linux runners, where every
 // pipeline step calls it. `chmod` alone is not enough: on Windows the
@@ -583,81 +551,24 @@ if (existsSync(cfgPath) && !dryRun) {
   }
 }
 
-// On an update, the settings follow the new release's defaults wherever their
-// owner never chose a value: a value that is only an older default moves, a
-// value the owner picked stays, and a setting the release adds is written. The
-// new runner does it with the same rule the daily upgrade pull request uses
-// (bsf upgrade merge), so a repository brought up to date by hand and one
-// brought up to date by the factory end in the same place.
-let settingsReport = [];
-// Installing the release a repository already has changes no default, so no
-// setting has an older default to follow: whatever the owner wrote stays, even
-// when it equals a value an earlier release once shipped.
-const newVersion = readFileSync(join(runnerSrc, "VERSION"), "utf8").trim().split(/\s+/)[0];
-const assetManifest = join(assets, MANIFEST);
-const newManifest = existsSync(assetManifest) ? readFileSync(assetManifest, "utf8").replace(/\r\n/g, "\n") : null;
-if (isUpdate && !dryRun && (had !== newVersion || oldManifest !== newManifest)) {
-  try {
-    const said = execFileSync(process.execPath, [join(runnerSrc, "bsf.mjs"), "upgrade", "merge", "--assets", assets, "--root", into], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    settingsReport = said.split("\n").filter((l) => l.trim() !== "");
-    for (const l of settingsReport) console.log(`settings: ${l}`);
-  } catch (e) {
-    settingsReport = [`The settings could not be moved to the new defaults (${e instanceof Error ? e.message.split("\n")[0] : String(e)}). They were left as they are.`];
-    console.error(settingsReport[0]);
-  }
-}
+const settingsReport = [];
 
-// The pull request's body, written here rather than composed by the agent.
-//
-// A body the agent composed once arrived with a mangled link and a drifted
-// attribution; a body nobody types cannot be mistyped, and the attribution
-// comes from `bsf attribution`. It goes to the machine's temp folder: written
-// into the repository it ended up committed.
 if (!dryRun) {
-  let attribution = "";
-  try {
-    const bsfBin = join(into, ".factory/bin", process.platform === "win32" ? "bsf.cmd" : "bsf");
-    attribution =
-      process.platform === "win32"
-        ? execFileSync("cmd.exe", ["/d", "/s", "/c", `""${bsfBin}" attribution"`], {
-            encoding: "utf8",
-            windowsVerbatimArguments: true,
-          }).trim()
-        : execFileSync(bsfBin, ["attribution"], { encoding: "utf8" }).trim();
-  } catch {
-    attribution = "";
-  }
   const install = [
-    "## The factory, installed but not running",
+    "## Software Factory installed",
     "",
-    "This adds the factory to the repository: the packed runner in `.factory/bin`,",
-    "its definition and guardrails under `.factory/`, and the workflows that run it.",
-    "Nothing runs until this is merged.",
+    "This adds the streamlined Software Factory: the packed runner in `.factory/bin`,",
+    "its definition and guardrails under `.factory/`, the 3 freehand prompts in",
+    "`.factory/prompts/`, and the 4 workflows in `.github/workflows/`.",
     "",
-    "**Merging this is the approval.** It touches protected paths, so no check can",
-    "stand in for a person reading it.",
+    "### Next steps",
     "",
-    "### What to look at",
-    "",
-    "- `assessment.md` — what the factory found in this repository, and what it",
-    "  concluded. Read it here; the final setup PR cleans it up on merge.",
-    "- `.factory/definition/context/fundamentals.md` — the product answers, in your",
-    "  words. Everything the factory builds is judged against these.",
-    "- `.factory/definition/policy.yaml` — what the factory may change, and what",
-    "  is protected from it.",
-    "",
-    "### What happens when you merge",
-    "",
-    "Nothing starts automatically on merge (so no surprise cloud spend). Your coding",
-    "agent continues setup locally on a `factory/setup` branch — designing the sandbox,",
-    "verifying it via `factory-setup-check.yml` on GitHub Actions, proving guardrails,",
-    "and opening the final setup PR that switches the factory on.",
+    "- Add `.factory/sandbox/sandbox.json` (`sandbox/2`) and `.factory/sandbox/how-to-verify.md`.",
+    "- Verify locally with `./.factory/bin/bsf doctor` and `./.factory/bin/bsf check-local`.",
+    "- Merge this PR and open the Chief of Staff dashboard at `https://buildsoftwarefactory.com`.",
     "",
   ];
-  const body = [...(isUpdate ? upgradeBody() : install), attribution, ""].join("\n");
+  const body = [...(isUpdate ? upgradeBody() : install), ""].join("\n");
   const bodyPath = join(mkdtempSync(join(tmpdir(), "factory-pr-")), isUpdate ? "upgrade-pr.md" : "bootstrap-pr.md");
   writeFileSync(bodyPath, body);
   console.log(`wrote the ${isUpdate ? "upgrade" : "bootstrap"} PR body to ${bodyPath}`);

@@ -38,7 +38,6 @@ jobs:
       - name: typecheck the pieces outside the workspaces
         run: |
           npx tsc -p worker/tsconfig.json
-          npx tsc -p adapters/tsconfig.json
 
       - name: lint
         run: npm run lint
@@ -111,7 +110,11 @@ jobs:
           mkdir -p "$iso" && cd "$iso" && git init -q
           node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into "$iso"
           grep -q "software factory: line endings" .gitattributes
-          test -f .github/aw/actions-lock.json
+          test -f .github/workflows/factory-chat.yml
+          test -f .github/workflows/factory-work.yml
+          test -f .github/workflows/factory-check.yml
+          test -f .github/workflows/factory-schedule.yml
+          test -f .factory/prompts/builder.md
           cmd.exe //d //c ".factory\\bin\\bsf.cmd --version"
 
   # The skill is installed with `npx skills add ChampPhil/build-software-factory`,

@@ -1,546 +1,145 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://build-software-factory.dev/schema/factory.json",
-  "title": "Factory config",
-  "description": "factory.yaml \u2014 how the factory runs. Part of the factory definition, so changes need a trusted human's approval. Doc 09.",
+  "title": "Factory configuration (factory/3)",
   "type": "object",
-  "required": [
-    "schema",
-    "harness",
-    "models",
-    "pipelines",
-    "limits",
-    "budget",
-    "data",
-    "enforcement"
-  ],
+  "required": ["schema", "models", "budget", "pipelines", "limits", "sandbox", "data"],
   "additionalProperties": false,
   "properties": {
-    "schema": {
-      "const": "factory/2"
-    },
-    "harness": {
-      "$ref": "_common.json#/$defs/harness"
-    },
+    "schema": { "const": "factory/3" },
     "models": {
       "type": "object",
-      "required": [
-        "builder",
-        "verifier",
-        "hardener",
-        "scorer"
-      ],
+      "required": ["chief_of_staff", "builder", "verifier", "prose"],
       "additionalProperties": false,
       "properties": {
-        "triage": {
-          "type": "string"
-        },
-        "spec": {
-          "type": "string"
-        },
-        "builder": {
-          "type": "string"
-        },
-        "verifier": {
-          "type": "string"
-        },
-        "hardener": {
-          "type": "string"
-        },
-        "scorer": {
-          "type": "string"
-        },
-        "briefer": {
-          "description": "Writes the briefing a person reads before the diff. Optional: a factory that names none uses the spec's model.",
-          "type": "string"
-        },
-        "picture": {
-          "description": "Reads the code and builds the picture of the repo. Optional: a factory that names none uses the builder's model.",
-          "type": "string"
-        },
-        "garden_flag": {
-          "description": "The small model the nightly gardening run uses to flag places in a file that may break a written rule. A stronger model checks each flag. Optional: a factory that names none uses the triage model.",
-          "type": "string"
-        },
-        "garden_confirm": {
-          "description": "The stronger model the nightly gardening run uses to confirm each place the small one flagged, before it counts as a violation. Optional: a factory that names none uses the builder's model.",
-          "type": "string"
-        },
-        "chief_of_staff": {
-          "type": "string"
-        },
-        "judge": {
-          "type": "string",
-          "description": "The one small, cheap call that judges and rewrites the text a person reads (failure explanations, plans, reports). No tools."
-        },
-        "brainstorm": {
-          "type": "string",
-          "description": "The model that talks a request through with the person who asked."
-        }
+        "chief_of_staff": { "type": "string", "minLength": 1 },
+        "builder": { "type": "string", "minLength": 1 },
+        "verifier": { "type": "string", "minLength": 1 },
+        "prose": { "type": "string", "minLength": 1 }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["monthly_usd", "per_item_usd", "product_work_hard_stop_pct", "monthly_actions_minutes"],
+      "additionalProperties": false,
+      "properties": {
+        "monthly_usd": { "$ref": "_common.json#/$defs/usd" },
+        "per_item_usd": { "$ref": "_common.json#/$defs/usd" },
+        "product_work_hard_stop_pct": { "type": "number", "minimum": 100, "maximum": 200 },
+        "monthly_actions_minutes": { "type": "integer", "minimum": 0 }
       }
     },
     "pipelines": {
       "type": "object",
-      "required": [
-        "product_work",
-        "gardening",
-        "hardening"
-      ],
+      "required": ["product_work", "gardening", "hardening", "definition", "conflict"],
       "additionalProperties": false,
       "properties": {
         "product_work": {
           "type": "object",
+          "required": ["auto_merge"],
           "additionalProperties": false,
-          "properties": {
-            "auto_merge": {
-              "type": "boolean"
-            }
-          }
+          "properties": { "auto_merge": { "type": "boolean" } }
         },
         "gardening": {
           "type": "object",
+          "required": ["auto_merge", "schedule"],
           "additionalProperties": false,
           "properties": {
-            "auto_merge": {
-              "type": "boolean"
-            },
-            "schedule": {
-              "type": "string"
-            }
+            "auto_merge": { "type": "boolean" },
+            "schedule": { "type": "string", "minLength": 1 }
           }
         },
         "hardening": {
           "type": "object",
+          "required": ["auto_merge"],
           "additionalProperties": false,
           "properties": {
-            "auto_merge": {
-              "type": "boolean"
-            }
+            "auto_merge": { "type": "boolean" },
+            "schedule": { "type": "string", "minLength": 1 }
           }
         },
-        "definition_change": {
+        "definition": {
           "type": "object",
+          "required": ["auto_merge"],
           "additionalProperties": false,
-          "description": "A person asked the factory to change its own definition. Starts with a person merging.",
-          "properties": {
-            "auto_merge": {
-              "type": "boolean"
-            }
-          }
+          "properties": { "auto_merge": { "type": "boolean" } }
         },
-        "conflict_fix": {
+        "conflict": {
           "type": "object",
+          "required": ["auto_merge"],
           "additionalProperties": false,
-          "description": "The factory rebuilds a pull request that no longer applies. Starts with a person merging.",
-          "properties": {
-            "auto_merge": {
-              "type": "boolean"
-            }
-          }
-        }
-      }
-    },
-    "context": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The picture of the repo (its surfaces, feature map, fundamentals, history, journeys), which an agent rebuilds from the code.",
-      "properties": {
-        "refresh_days": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Rebuild the picture when it is this many days old. Default 4."
-        }
-      }
-    },
-    "review": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "every_days": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "run_early_at_runs": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "skip_below_runs": {
-          "type": "integer",
-          "minimum": 0
+          "properties": { "auto_merge": { "type": "boolean" } }
         }
       }
     },
     "limits": {
       "type": "object",
       "required": [
-        "retry_cap",
+        "chat_thread_usd",
+        "chat_warm_minutes",
+        "max_attempts",
+        "max_revisions",
         "step_time_budget_sec",
-        "concurrency"
+        "concurrency",
+        "files_per_tidy_pr",
+        "hardening_review_hours"
       ],
       "additionalProperties": false,
       "properties": {
-        "retry_cap": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 3,
-          "description": "How many times one work item is tried before the factory stops and asks a person. Default 3."
-        },
-        "request_attempts": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 3,
-          "description": "Failed attempts at one request, in any pipeline, with no merge, before the factory stops and asks a person. It also stops the nightly hardening run after this many failures in a row. Default 3."
-        },
-        "max_step_usd": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "An owner's own limit on the allowance any one agent step is handed. Unset, a step's allowance comes from what its pipeline has left."
-        },
-        "step_time_budget_sec": {
-          "$ref": "_common.json#/$defs/seconds"
-        },
+        "chat_thread_usd": { "$ref": "_common.json#/$defs/usd" },
+        "chat_warm_minutes": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "max_revisions": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "step_time_budget_sec": { "type": "integer", "minimum": 60, "maximum": 14400 },
         "concurrency": {
           "type": "object",
-          "required": [
-            "max_runs"
-          ],
+          "required": ["max_runs"],
           "additionalProperties": false,
-          "properties": {
-            "max_runs": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
+          "properties": { "max_runs": { "type": "integer", "minimum": 1, "maximum": 20 } }
         },
-        "brainstorm_usd": {
-          "type": "number",
-          "minimum": 0,
-          "description": "The most one request's conversation may spend on its model."
-        },
-        "revisions": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 3,
-          "description": "How many times a reviewer's change request is acted on before the factory stops and asks a person. Default 3."
-        },
-        "reverifies": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 2,
-          "description": "How many times the verifier is run again when it could not run its checks, before the factory stops and asks a person. No attempt is used up by these. Default 2."
-        },
-        "sandbox_repair_attempts": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 2,
-          "description": "How many times the factory tries to repair its sandbox for one problem before it puts the problem to a person. Default 2."
-        },
-        "min_step_allowance_usd": {
-          "type": "number",
-          "minimum": 0,
-          "default": 0.5,
-          "description": "The least a step is given to spend when there is money left. Below this an agent cannot do anything useful. Default 0.5."
-        },
-        "least_step_allowance_usd": {
-          "type": "number",
-          "minimum": 0,
-          "default": 0.05,
-          "description": "Under this much left, nothing starts: it would not pay for one request. Default 0.05."
-        },
-        "files_per_tidy_pr": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 20,
-          "description": "The most files one tidy-up pull request touches. Keeps each one small enough to review. Default 20."
-        },
-        "conflict_retry_minutes": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 60,
-          "description": "How long a conflict rebuild that did not replace its pull request waits before the factory tries it again on an unchanged default branch. Default 60."
-        },
-        "progress_publish_seconds": {
-          "type": "integer",
-          "minimum": 5,
-          "default": 30,
-          "description": "How often a running step's progress line is updated on its check. Default 30."
-        },
-        "progress_heartbeat_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "default": 120,
-          "description": "How often a running step says it is still alive, so a person can tell it from a stuck one. Default 120."
-        },
-        "progress_comment_seconds": {
-          "type": "integer",
-          "minimum": 10,
-          "default": 120,
-          "description": "How often a running step's progress comment on the request is updated. Default 120."
-        },
-        "amendment_give_up_minutes": {
-          "type": "integer",
-          "minimum": 10,
-          "default": 180,
-          "description": "A sandbox repair that has not landed after this long has ended without landing. Default 180."
-        },
-        "amendment_ended_minutes": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 30,
-          "description": "Once no sandbox repair is running or open, it is counted as ended this long after it was started. Default 30."
-        },
-        "mining_correction_threshold": {
-          "type": "number",
-          "minimum": 0,
-          "default": 0.4,
-          "description": "How strongly a message must read as a correction before it is kept as one. Lower keeps more; higher keeps only clear ones. Default 0.4."
-        },
-        "mining_strong_confidence": {
-          "type": "number",
-          "minimum": 0,
-          "default": 0.7,
-          "description": "A message this clearly a correction skips the model's check and is kept at once. Default 0.7."
-        },
-        "hardening_review_hours": {
-          "type": "number",
-          "minimum": 1,
-          "default": 48,
-          "description": "How often hardening reviews everything captured since last time, across the whole repository: hook messages, PR comments and pushes onto factory branches. Default 48."
-        }
+        "files_per_tidy_pr": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "hardening_review_hours": { "type": "integer", "minimum": 1, "maximum": 720 }
       }
     },
-    "budget": {
+    "sandbox": {
       "type": "object",
-      "required": [
-        "monthly_usd"
-      ],
+      "required": ["image_cache", "open_network", "amendments_auto_merge"],
       "additionalProperties": false,
       "properties": {
-        "monthly_usd": {
-          "$ref": "_common.json#/$defs/usd"
-        },
-        "per_item_usd": {
-          "type": "number",
-          "minimum": 1,
-          "description": "Maximum model spend on one request across all its steps and retries."
-        },
-        "monthly_actions_minutes": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "product_work_hard_stop_pct": {
-          "type": "number",
-          "minimum": 100
-        }
+        "image_cache": { "type": "boolean" },
+        "open_network": { "type": "boolean" },
+        "amendments_auto_merge": { "type": "boolean" }
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": ["location", "sessions"],
+      "additionalProperties": false,
+      "properties": {
+        "location": { "const": "same_repo" },
+        "sessions": { "type": "string", "enum": ["auto", "always", "never"] }
       }
     },
     "triggers": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "issues": {
-          "type": "boolean"
-        },
-        "comments": {
-          "type": "boolean"
-        },
-        "ci_failure_on_main": {
-          "type": "boolean"
-        },
-        "dashboard_dispatch": {
-          "type": "boolean"
-        }
+        "issue_comments": { "type": "boolean" },
+        "pr_reviews": { "type": "boolean" },
+        "ci_failures": { "type": "boolean" }
       }
-    },
-    "data": {
-      "type": "object",
-      "required": [
-        "location",
-        "sessions"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "location": {
-          "type": "string",
-          "enum": [
-            "same_repo",
-            "repo"
-          ]
-        },
-        "repo": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "pattern": "^[^/]+/[^/]+$"
-        },
-        "sessions": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "off"
-          ]
-        },
-        "media_retention_months": {
-          "type": "integer",
-          "minimum": 1
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "location": {
-                "const": "repo"
-              }
-            },
-            "required": [
-              "location"
-            ]
-          },
-          "then": {
-            "properties": {
-              "repo": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "repo"
-            ]
-          }
-        }
-      ]
     },
     "enforcement": {
       "type": "object",
-      "required": [
-        "merge_queue",
-        "branch_protection"
-      ],
+      "required": ["mode"],
       "additionalProperties": false,
-      "properties": {
-        "merge_queue": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "native",
-            "fallback"
-          ]
-        },
-        "branch_protection": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "on",
-            "off"
-          ]
-        },
-        "audit_revert_pr": {
-          "type": "boolean"
-        }
-      }
-    },
-    "sandbox": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Set at setup from whether the repo's app needs an Actions services: sidecar. The weaker profile runs AWF with host privileges (spike \u00a74a).",
-      "properties": {
-        "agent_runtime": {
-          "type": "string",
-          "enum": [
-            "docker",
-            "docker-sudo-iptables"
-          ]
-        },
-        "allow_host_ports": {
-          "type": "array",
-          "items": {
-            "type": "integer"
-          }
-        },
-        "open_network": {
-          "type": "boolean",
-          "description": "The browser that drives the app runs outside the agent's firewall, with the runner's open network. Default true."
-        },
-        "amendments_auto_merge": {
-          "type": "boolean",
-          "description": "A sandbox repair that cannot widen what an agent may reach merges itself. Default true."
-        },
-        "secrets_guard": {
-          "type": "boolean",
-          "description": "A sandbox repair that passes a new secret waits for a person. Default true."
-        }
-      }
+      "properties": { "mode": { "type": "string", "enum": ["enforce", "advisory"] } }
     },
     "human_prs": {
       "type": "object",
+      "required": ["run_gates"],
       "additionalProperties": false,
-      "properties": {
-        "gates": {
-          "type": "string",
-          "enum": [
-            "deterministic",
-            "all"
-          ]
-        },
-        "verify_label": {
-          "type": "string"
-        }
-      }
-    },
-    "existing_ci": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "test_check": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "wait_minutes": {
-          "type": "integer",
-          "minimum": 1
-        }
-      }
-    },
-    "recompiler": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The second, minimal App that recompiles gh-aw lock files in Actions (spike \u00a75). Absent means the skill's repair mode is the upgrade path.",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "ghaw_version": {
-          "type": "string"
-        }
-      }
-    },
-    "brainstorm": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "effort": {
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "description": "How hard the conversation's model thinks."
-        },
-        "idle_minutes": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 300,
-          "description": "How long a conversation waits for a reply before it parks. A parked one wakes on the next reply."
-        }
-      }
+      "properties": { "run_gates": { "type": "boolean" } }
     }
   }
 }
