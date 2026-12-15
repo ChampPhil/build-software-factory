@@ -57,23 +57,24 @@ jobs:
       - name: the vendored runner matches the source
         run: |
           node runner/scripts/bundle.mjs /tmp/bundle-check
-          diff -r skill/runner /tmp/bundle-check || {
-            echo "::error::skill/runner is stale. Run: npm -w @bsf/runner run bundle"
+          diff -r cli/runner /tmp/bundle-check || {
+            echo "::error::cli/runner is stale. Run: npm -w @bsf/runner run bundle"
             exit 1
           }
 
       # And it runs on its own, with no node_modules and nothing of this repo
       # beside it — which is how every user's runner meets it. It goes in the
-      # way a user's does: the installer packs it into .factory/bin/runner.tgz,
+      # way a user's does: the npx CLI packs it into .factory/bin/runner.tgz,
       # so no loose JavaScript lands in the repository for its linters to find.
-      - name: the vendored runner works in isolation
+      - name: the npx CLI installs and runs in isolation
         run: |
           mkdir -p /tmp/iso && cd /tmp/iso && git init -q
-          node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into /tmp/iso
+          node "$GITHUB_WORKSPACE/cli/bin/bsf-cli.mjs" init --into /tmp/iso
           test -f .factory/bin/runner.tgz
           test -z "$(find . -name '*.mjs' -not -path './.git/*' -not -path './.factory/rules/*')" || { echo "::error::loose JavaScript in the installed repository"; find . -name '*.mjs' -not -path './.git/*'; exit 1; }
           ./.factory/bin/bsf --version
           ./.factory/bin/bsf schema-surface --check
+          (cd "$GITHUB_WORKSPACE/cli" && npm pack --dry-run)
 
   # Setup runs on the person's own machine, and many of them are Windows. The
   # bugs found there (arguments split by a bare shell, CRLF locks, `/retry`
@@ -108,7 +109,7 @@ jobs:
         run: |
           iso="$RUNNER_TEMP/iso"
           mkdir -p "$iso" && cd "$iso" && git init -q
-          node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into "$iso"
+          node "$GITHUB_WORKSPACE/cli/bin/bsf-cli.mjs" init --into "$iso"
           test -f .factory/prompts/pr-presenter.md
           test -f .github/workflows/factory-chat.yml
           test -f .github/workflows/factory-work.yml
@@ -134,15 +135,23 @@ jobs:
         with:
           node-version: 22
 
-      # skill/assets is the copy of templates/ and rules/ the skill carries.
+      # cli/assets is the copy of templates/ the npx CLI carries.
       # Rebuilding is deterministic, so a byte difference means stale.
-      - name: the skill's bundled files match the templates and rules
+      - name: the CLI bundled files match the templates
         run: |
           node scripts/bundle-skill.mjs /tmp/assets-check
-          diff -r skill/assets /tmp/assets-check || {
-            echo "::error::skill/assets is stale. Run: npm run bundle:skill"
+          diff -r cli/assets /tmp/assets-check || {
+            echo "::error::cli/assets is stale. Run: npm run bundle:cli"
             exit 1
           }
+
+      - name: the thin skill contains pure Markdown only (zero bundled JS or archives)
+        run: |
+          bad="$(find skill -type f ! -name '*.md')"
+          if [ -n "$bad" ]; then
+            echo "::error::skill/ must contain pure Markdown only; found: $bad"
+            exit 1
+          fi
 
       - name: the CLI finds exactly one skill
         run: |
@@ -152,7 +161,7 @@ jobs:
           grep -q "Found 1 skill" /tmp/list.txt
           grep -q "build-software-factory" /tmp/list.txt
 
-      - name: install it the way a user does, then run the installer from the copy
+      - name: install thin skill and run npx CLI into a fresh repo
         run: |
           export HOME=/tmp/home && mkdir -p "$HOME"
           npx --yes skills@1.9.1 add . -g -a claude-code -y
@@ -161,7 +170,7 @@ jobs:
           mkdir /tmp/target && cd /tmp/target && git init -q
           git config user.email ci@example.com && git config user.name ci
           git commit -q --allow-empty -m init
-          node "$skilldir/scripts/install-factory.mjs" --into /tmp/target
+          node "$GITHUB_WORKSPACE/cli/bin/bsf-cli.mjs" init --into /tmp/target
           ./.factory/bin/bsf --version
 
   # The dashboard in a real browser (dashboard/e2e), against a stand-in for

@@ -1,0 +1,42 @@
+{
+  "name": "build-software-factory",
+  "version": "1.2.0",
+  "description": "Turn any GitHub repository into a repo-agnostic autonomous software factory — universal sandbox/2, 4-kind guardrails, Chief of Staff chat UI, and any coding harness.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "build-software-factory": "./bin/bsf-cli.mjs",
+    "bsf": "./bin/bsf-cli.mjs"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "assets/",
+    "runner/",
+    "manifests/",
+    "RUNNER_PIN",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "software-factory",
+    "ai-agents",
+    "github-actions",
+    "claude-code",
+    "codex",
+    "copilot",
+    "antigravity",
+    "opencode"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ChampPhil/build-software-factory.git",
+    "directory": "cli"
+  },
+  "homepage": "https://buildsoftwarefactory.com",
+  "bugs": {
+    "url": "https://github.com/ChampPhil/build-software-factory/issues"
+  }
+}

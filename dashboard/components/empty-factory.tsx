@@ -27,9 +27,9 @@ export function EmptyFactoryNote({ installed }: { installed: boolean | null }) {
   return (
     <div className="callout">
       <p>
-      There is no factory on this repository yet. Setup is done by your coding agent, from your own
-      machine: add the setup skill with the command below, then ask it to set up the software factory
-      on this repository. The steps are in the{" "}
+      There is no factory on this repository yet. Run the <code>npx</code> CLI from your repository
+      folder — or add the thin agent skill and ask your coding agent to set it up. The full steps
+      are in the{" "}
       <a href={README} target="_blank" rel="noopener noreferrer">
         project README
       </a>

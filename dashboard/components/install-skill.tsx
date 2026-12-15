@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui";
-import { copyText, SETUP_README_URL, SETUP_REQUEST, SKILL_INSTALL_COMMAND } from "@/lib/install";
+import { CLI_INSTALL_COMMAND, copyText, SETUP_README_URL, SETUP_REQUEST, SKILL_INSTALL_COMMAND } from "@/lib/install";
 
 /** How long "Copied" stays on the button before it says "Copy" again. */
 const COPIED_FOR_MS = 2200;
@@ -84,19 +84,20 @@ export function CopyLine({ text, label, prompt }: { text: string; label: string;
   );
 }
 
-/** The two steps themselves, without a frame, so a page or a dialog can hold them. */
+/** The setup steps themselves, without a frame, so a page or a dialog can hold them. */
 export function InstallSteps() {
   return (
     <ol className="install-steps">
       <li>
-        <h3>Add the skill to your coding agent</h3>
-        <CopyLine text={SKILL_INSTALL_COMMAND} label="Install command" prompt="$" />
-        <p className="install-hint">Run it in any terminal. It works with Claude Code, Cursor, Codex and other agents, and needs Node 22.20 or later.</p>
+        <h3>Run the CLI in your repository</h3>
+        <CopyLine text={CLI_INSTALL_COMMAND} label="CLI install command" prompt="$" />
+        <p className="install-hint">Installs the workflows, prompts, and runner via npm (Node 22+). Then run <code>npx build-software-factory connect</code> to connect Claude Code, Codex, Copilot, Antigravity, or 16+ API providers.</p>
       </li>
       <li>
-        <h3>Open your repository and tell your agent</h3>
+        <h3>Or add the thin agent skill and let your coding agent set it up</h3>
+        <CopyLine text={SKILL_INSTALL_COMMAND} label="Install command" prompt="$" />
         <CopyLine text={SETUP_REQUEST} label="What to say to your agent" />
-        <p className="install-hint">It does the rest and tells you the one thing it needs at each step. About an hour (roughly ten minutes of your input up front).</p>
+        <p className="install-hint">Pure Markdown skill (zero bundled code). Works with Claude Code, Codex, Antigravity, Cursor, and Copilot — discovers your sandbox, connects your active harness, and opens one setup PR.</p>
       </li>
     </ol>
   );

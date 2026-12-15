@@ -6,8 +6,11 @@
  * string, so changing it here without the README (or the reverse) fails.
  */
 
+/** The standalone npx CLI command that installs the factory directly into a repository. */
+export const CLI_INSTALL_COMMAND = "npx build-software-factory init";
+
 /**
- * The one command that adds the setup skill to a person's coding agent.
+ * The one command that adds the thin pure-Markdown setup skill to a person's coding agent.
  *
  * `-g` installs it for the user rather than into the repository they happen to
  * be standing in, so nothing from the skill lands in the project being set up.
