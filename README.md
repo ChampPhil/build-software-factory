@@ -8,7 +8,7 @@ Turn **any** GitHub repository—web app, mobile app, CLI, library, backend API,
 npx skills add ChampPhil/build-software-factory -g
 ```
 
-Then ask your coding agent to install the software factory in your repository, or run:
+Then tell your coding agent: **"Set up the software factory on this repo"**, or run:
 
 ```bash
 node ~/.agents/skills/build-software-factory/scripts/install-factory.mjs --into .

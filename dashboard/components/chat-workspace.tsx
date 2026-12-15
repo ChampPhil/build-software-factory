@@ -417,7 +417,7 @@ export function ChatWorkspace() {
         </div>
       </aside>
 
-      <section className="chat-main">
+      <main className="chat-main">
         {!sidebarOpen && (
           <button type="button" className="chat-open-sidebar" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
             <PanelLeft size={18} />
@@ -539,7 +539,7 @@ export function ChatWorkspace() {
             </button>
           </div>
         </div>
-      </section>
+      </main>
 
       <TrajectoryDrawer
         client={client}
