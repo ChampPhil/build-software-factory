@@ -303,6 +303,52 @@ export class GitHubClient {
     return await res.blob();
   }
 
+  /**
+   * Commits one or more binary files to `refs/factory/media` using GitHub's Git Data API.
+   * Used by Chief of Staff chat to attach user-uploaded images, PDFs, or data files.
+   */
+  async uploadMediaFiles(
+    files: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+    message: string,
+    ref = "factory/media",
+  ): Promise<void> {
+    if (files.length === 0) return;
+    const base = `repos/${this.auth.repo}`;
+    const existingRef = await this.getOrNull<{ object: { sha: string } }>(`${base}/git/ref/${ref}`);
+    const parentSha: string | null = existingRef?.object.sha ?? null;
+    let baseTreeSha: string | undefined;
+    if (parentSha) {
+      const parentCommit = await this.get<{ tree: { sha: string } }>(`${base}/git/commits/${parentSha}`);
+      baseTreeSha = parentCommit.tree.sha;
+    }
+
+    const treeEntries: { path: string; mode: string; type: string; sha: string }[] = [];
+    for (const file of files) {
+      const blob = await this.send<{ sha: string }>("POST", `${base}/git/blobs`, {
+        content: encodeBase64(file.bytes),
+        encoding: "base64",
+      });
+      treeEntries.push({ path: file.path, mode: "100644", type: "blob", sha: blob.sha });
+    }
+
+    const tree = await this.send<{ sha: string }>("POST", `${base}/git/trees`, {
+      ...(baseTreeSha ? { base_tree: baseTreeSha } : {}),
+      tree: treeEntries,
+    });
+
+    const commit = await this.send<{ sha: string }>("POST", `${base}/git/commits`, {
+      message,
+      tree: tree.sha,
+      parents: parentSha ? [parentSha] : [],
+    });
+
+    if (parentSha) {
+      await this.send("PATCH", `${base}/git/refs/${ref}`, { sha: commit.sha, force: false });
+    } else {
+      await this.send("POST", `${base}/git/refs`, { ref: `refs/${ref}`, sha: commit.sha });
+    }
+  }
+
   /** Lists the live-status refs, one per run in flight. */
   async liveRefs(): Promise<readonly { readonly ref: string; readonly sha: string }[]> {
     const res = await this.getOrNull<{ ref: string; object: { sha: string } }[]>(
@@ -345,9 +391,9 @@ export class GitHubClient {
     });
   }
 
-  /** Dispatch Chief of Staff (`factory-chat.yml`) in `warm`, `turn`, or `approve` mode. */
+  /** Dispatch Chief of Staff (`factory-chat.yml`) in `warm`, `turn`, `approve`, or `apply-edit` mode. */
   async dispatchFactoryChat(
-    mode: "warm" | "turn" | "approve",
+    mode: "warm" | "turn" | "approve" | "apply-edit",
     opts: { readonly chatId?: string; readonly inboxId?: string; readonly issue?: string } = {},
   ): Promise<Dispatched> {
     return await this.dispatchWorkflow(
@@ -772,6 +818,18 @@ export function decodeBase64(input: string): string {
     return new TextDecoder().decode(bytes);
   }
   return Buffer.from(clean, "base64").toString("utf8");
+}
+
+export function encodeBase64(bytes: Uint8Array): string {
+  if (typeof btoa === "function") {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  return Buffer.from(bytes).toString("base64");
 }
 
 export interface PullSummary {

@@ -201,6 +201,46 @@ export interface ProposedSpec {
   readonly candidates?: 1 | 2;
 }
 
+export type ChatAttachmentKind = "image" | "video" | "audio" | "document" | "code" | "data" | "file";
+
+export interface ChatAttachment {
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly path: string;
+  readonly kind: ChatAttachmentKind;
+  readonly title?: string;
+}
+
+export interface PipelineResultCard {
+  readonly work_item_id: string;
+  readonly run_id: string;
+  readonly pipeline: Pipeline;
+  readonly title: string;
+  readonly outcome: "passed" | "failed" | "blocked" | "escalated";
+  readonly pr?: number | null;
+  readonly gates: GateSummary;
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+  readonly summary: string;
+  readonly media?: readonly ProofMedia[];
+}
+
+export interface DefinitionEditFile {
+  readonly path: string;
+  readonly content: string;
+  readonly previous_content?: string;
+}
+
+export interface ProposedDefinitionEdit {
+  readonly id: string;
+  readonly summary: string;
+  readonly edits: readonly DefinitionEditFile[];
+  readonly applied_pr?: number | null;
+  readonly applied_sha?: string | null;
+  readonly auto_applied?: boolean;
+}
+
 export interface ChatTurn {
   readonly id: string;
   readonly role: "user" | "assistant";
@@ -210,6 +250,10 @@ export interface ChatTurn {
   readonly tool_summary?: readonly ToolSummaryPill[];
   readonly proposed_spec?: ProposedSpec;
   readonly launched_work_item?: string;
+  readonly attachments?: readonly ChatAttachment[];
+  readonly artifacts?: readonly ChatAttachment[];
+  readonly pipeline_result?: PipelineResultCard;
+  readonly proposed_definition_edit?: ProposedDefinitionEdit;
 }
 
 export interface ChatDoc {
@@ -418,6 +462,7 @@ export type InboxEnvelope =
       readonly text: string;
       readonly title?: string;
       readonly issue?: number | null;
+      readonly attachments?: readonly ChatAttachment[];
       readonly at: string;
     }
   | {
@@ -433,6 +478,14 @@ export type InboxEnvelope =
       readonly kind: "approve";
       readonly chat_id: string;
       readonly spec: ProposedSpec;
+      readonly actor: string;
+      readonly at: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "apply_definition_edit";
+      readonly chat_id: string;
+      readonly edit: ProposedDefinitionEdit;
       readonly actor: string;
       readonly at: string;
     };

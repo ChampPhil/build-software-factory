@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/csp-hashes.mjs",
+    "build": "node scripts/build-sandbox-runtime.mjs && next build && node scripts/csp-hashes.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node e2e/check-site.mjs"
@@ -27,6 +27,7 @@
     "rehype-sanitize": "^6.0.0",
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
+    "sucrase": "^3.35.1",
     "tweetnacl": "^1.0.3",
     "tweetnacl-sealedbox-js": "^1.2.0",
     "yaml": "^2.9.1"

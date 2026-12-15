@@ -18,12 +18,11 @@ import type { Blocked, LiveFile } from "@/lib/types";
 import { blockedIndicator } from "@/lib/blocked";
 import { oppositeKey, runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
-import type { FirstRequest, PendingRequest } from "@/lib/request";
+import type { PendingRequest } from "@/lib/request";
 import { ACCOUNT_SETTINGS } from "@/lib/blocked";
 import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
-import { RequestForm } from "@/components/request-form";
 import { BrandCredit } from "@/components/brand-credit";
 import { AppProvider, explain, useApp, useTalkBack, type App } from "@/components/app";
 import { Chev, Dialog, Mark, SearchIcon } from "@/components/ui";
@@ -332,8 +331,10 @@ function SignedIn({
   }, [rawPending, ledger]);
 
   const { toast, ask, layer } = useTalkBack();
-  const [composing, setComposing] = useState<(FirstRequest & { kind?: string }) | null | false>(false);
   const [palette, setPalette] = useState(false);
+  const path = usePathname();
+  const router = useRouter();
+  const isChatPage = sectionOf(path) === "/";
 
   // What the page has already shown as done, until the records say so (or sixty seconds pass).
   const [held, setHeld] = useState<Held>({});
@@ -491,67 +492,66 @@ function SignedIn({
 
   const app: App = {
     repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
-    toast, act, held: (key) => key in held, heldAll: held, ask, compose: (initial) => setComposing(initial ?? null),
+    toast, act, held: (key) => key in held, heldAll: held, ask, compose: () => router.push("/?new=1"),
     pendingRequests, recordSentRequest,
   };
 
   return (
     <AppProvider value={app}>
-      <a className="skip" href="#content">
-        Skip to the page
-      </a>
-      <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} blocked={needsShown.filter((n) => n.kind === "blocked").length} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onCompose={() => setComposing(null)} onSignOut={onSignOut} onUseRepo={onSwitch} />
-      {repoBlock !== null && (
-        <div className="notes">
-          <p className="note" role="status">
-            <span>
-              <b>{repoBlock.reason.replace(/[.\s]+$/, "")}.</b> Nothing new starts until it is fixed. {repoBlock.action.replace(/[.\s]+$/, "")}.
-            </span>
-            {repoBlock.who === "account" && (
-              <a className="btn small" href={ACCOUNT_SETTINGS} target="_blank" rel="noreferrer">
-                Open GitHub billing
-              </a>
-            )}
-          </p>
-        </div>
-      )}
-      {(demo || linkRepo !== null) && (
-        <div className="notes">
-          {demo && (
-            <p className="note">
-              This is a demo with made-up records. Nothing here is saved, and nothing is sent to GitHub.{" "}
-              <button className="link" type="button" onClick={onSignOut}>
-                Leave the demo
-              </button>
-            </p>
-          )}
-          {linkRepo !== null && !demo && (
-            <p className="note">
+      <div className={isChatPage ? "app-chat-frame" : "app-page-frame"}>
+        <a className="skip" href="#content">
+          Skip to the page
+        </a>
+        <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} blocked={needsShown.filter((n) => n.kind === "blocked").length} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onSignOut={onSignOut} onUseRepo={onSwitch} />
+        {repoBlock !== null && (
+          <div className="notes">
+            <p className="note" role="status">
               <span>
-                This link is for <b>{linkRepo}</b>. You are connected to <b>{session.repo}</b>.
+                <b>{repoBlock.reason.replace(/[.\s]+$/, "")}.</b> Nothing new starts until it is fixed. {repoBlock.action.replace(/[.\s]+$/, "")}.
               </span>
-              <button className="btn small" type="button" onClick={() => onSwitch(linkRepo)}>
-                Switch to it
-              </button>
-              <button className="btn small quiet" type="button" onClick={onStay}>
-                Stay here
-              </button>
-              {switching !== null && <span className="warn">{switching}</span>}
+              {repoBlock.who === "account" && (
+                <a className="btn small" href={ACCOUNT_SETTINGS} target="_blank" rel="noreferrer">
+                  Open GitHub billing
+                </a>
+              )}
             </p>
-          )}
-        </div>
-      )}
-      <div id="content">{children}</div>
-      <footer className="foot">
-        <BrandCredit />
-        <BuildStamp />
-      </footer>
-      {composing !== false && (
-        <Dialog title="New request" onClose={() => setComposing(false)} size="sheet">
-          <RequestForm initial={composing ?? undefined} onCancel={() => setComposing(false)} />
-        </Dialog>
-      )}
-      {palette && <Palette onClose={() => setPalette(false)} onCompose={() => { setPalette(false); setComposing(null); }} />}
+          </div>
+        )}
+        {(demo || linkRepo !== null) && (
+          <div className="notes">
+            {demo && (
+              <p className="note">
+                This is a demo with made-up records. Nothing here is saved, and nothing is sent to GitHub.{" "}
+                <button className="link" type="button" onClick={onSignOut}>
+                  Leave the demo
+                </button>
+              </p>
+            )}
+            {linkRepo !== null && !demo && (
+              <p className="note">
+                <span>
+                  This link is for <b>{linkRepo}</b>. You are connected to <b>{session.repo}</b>.
+                </span>
+                <button className="btn small" type="button" onClick={() => onSwitch(linkRepo)}>
+                  Switch to it
+                </button>
+                <button className="btn small quiet" type="button" onClick={onStay}>
+                  Stay here
+                </button>
+                {switching !== null && <span className="warn">{switching}</span>}
+              </p>
+            )}
+          </div>
+        )}
+        <div id="content">{children}</div>
+        {!isChatPage && (
+          <footer className="foot">
+            <BrandCredit />
+            <BuildStamp />
+          </footer>
+        )}
+      </div>
+      {palette && <Palette onClose={() => setPalette(false)} />}
       {layer}
     </AppProvider>
   );
@@ -579,7 +579,7 @@ function BuildStamp() {
 }
 
 function TopBar({
-  repo, repos, needs, blocked, demo, repoNote, onPalette, onCompose, onSignOut, onUseRepo,
+  repo, repos, needs, blocked, demo, repoNote, onPalette, onSignOut, onUseRepo,
 }: {
   repo: string;
   repos: readonly string[];
@@ -589,7 +589,6 @@ function TopBar({
   demo: boolean;
   repoNote: string | null;
   onPalette: () => void;
-  onCompose: () => void;
   onSignOut: () => void;
   onUseRepo: (repo: string) => void;
 }) {
@@ -651,7 +650,7 @@ function TopBar({
           {NAV.map((n) => (
             <Link key={n.href} href={n.href} {...(here === n.href ? { "aria-current": "page" as const } : {})}>
               {n.label}
-              {n.href === "/" && needs > 0 && (
+              {n.href === "/requests/" && needs > 0 && (
                 <span className="count" aria-label={`${needs} waiting on you`}>
                   {needs}
                 </span>
@@ -661,7 +660,7 @@ function TopBar({
         </nav>
         <span className="gap" />
         {blockedIndicator(blocked) !== null && (
-          <Link className="blocked-flag" href="/#blocked" title="Open the Briefing, where each block says what clears it">
+          <Link className="blocked-flag" href="/requests/#blocked" title="Open Requests, where each block says what clears it">
             {blockedIndicator(blocked)}
           </Link>
         )}
@@ -669,10 +668,6 @@ function TopBar({
           <SearchIcon />
           <span className="lbl">Search or do anything</span>
           <kbd>/</kbd>
-        </button>
-        <button className="btn go" type="button" onClick={onCompose}>
-          <span aria-hidden="true">+</span>
-          <span className="lbl">New request</span>
         </button>
         <div className="menu-wrap" ref={wrap}>
           <button ref={avatar} className="avatar" type="button" aria-haspopup="menu" aria-expanded={menu} aria-label="Your account and settings" onClick={() => setMenu((m) => !m)}>
@@ -760,7 +755,7 @@ function TopBar({
  * every request by its title or number. The quickest way to anything for a
  * person who knows what they want.
  */
-function Palette({ onClose, onCompose }: { onClose: () => void; onCompose: () => void }) {
+function Palette({ onClose }: { onClose: () => void }) {
   const app = useApp();
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -780,7 +775,7 @@ function Palette({ onClose, onCompose }: { onClose: () => void; onCompose: () =>
     router.push(href);
   };
   const entries: Entry[] = [
-    { label: "New request", hint: "Ask the factory for something", run: onCompose },
+    { label: "New chat", hint: "Talk to Chief of Staff", run: go("/?new=1") },
     ...NAV.map((n) => ({ label: n.label, hint: "Page", run: go(n.href) })),
     { label: "Settings", hint: "Factory", run: go("/factory/#settings") },
     { label: "Standing goals", hint: "Factory", run: go("/factory/#goals") },

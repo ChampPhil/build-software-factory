@@ -8,6 +8,7 @@ runner/dist/
 .bsf-rule-check/
 dashboard/.next/
 dashboard/out/
+dashboard/public/sandbox-runtime.js
 
 # Python bytecode
 __pycache__/

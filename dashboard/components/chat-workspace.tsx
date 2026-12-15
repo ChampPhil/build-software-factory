@@ -12,20 +12,43 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
+  FileCode2,
+  FileText,
+  Film,
   GitPullRequest,
+  Image as ImageIcon,
+  Music,
   PanelLeft,
   PanelLeftClose,
+  Paperclip,
   Play,
   Plus,
   Send,
+  Settings2,
   Sparkles,
   Terminal,
   Wrench,
+  X,
 } from "lucide-react";
-import type { ChatDoc, ChatTurn, LiveDoc, ProposedSpec, StateChatSummary, WorkItemDoc } from "@bsf/shared";
+import type {
+  ChatAttachment,
+  ChatAttachmentKind,
+  ChatDoc,
+  ChatTurn,
+  LiveDoc,
+  PipelineResultCard,
+  ProposedDefinitionEdit,
+  ProposedSpec,
+  StateChatSummary,
+  WorkItemDoc,
+} from "@bsf/shared";
 import { useApp } from "@/components/app";
 import { useChatThread, useFactoryState, useLiveStream } from "@/lib/data";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
+import { Diagram } from "@/components/diagram";
+import { JsxSandbox } from "@/components/jsx-sandbox";
+import type { GitHubClient } from "@/lib/github";
 
 const STARTERS = [
   { label: "What shipped recently?", prompt: "What has the factory shipped or worked on in this repository recently?" },
@@ -34,11 +57,43 @@ const STARTERS = [
   { label: "Tighten guardrails", prompt: "Review our current guardrails and suggest improvements." },
 ] as const;
 
+const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_TOTAL_BYTES = 25 * 1024 * 1024;
+
+interface PendingUpload {
+  readonly id: string;
+  readonly file: File;
+  readonly kind: ChatAttachmentKind;
+  readonly previewUrl?: string;
+}
+
 function randomId(prefix: string): string {
   const bytes = new Uint8Array(8);
   if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
   else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function sanitizeFileName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+/, "") || "file.bin";
+}
+
+function classifyFileKind(file: { name: string; type: string }): ChatAttachmentKind {
+  const t = file.type.toLowerCase();
+  const n = file.name.toLowerCase();
+  if (t.startsWith("image/") || /\.(png|jpe?g|webp|gif|svg)$/.test(n)) return "image";
+  if (t.startsWith("video/") || /\.(mp4|webm|mov)$/.test(n)) return "video";
+  if (t.startsWith("audio/") || /\.(mp3|wav|ogg|m4a)$/.test(n)) return "audio";
+  if (/\.(pdf|docx?|pptx?|xlsx?|md|txt|html?)$/.test(n)) return "document";
+  if (/\.(csv|tsv|json|ya?ml)$/.test(n)) return "data";
+  if (/\.(jsx?|tsx?|py|sh|sql|css|go|rs|java)$/.test(n)) return "code";
+  return "file";
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function groupByRecency(chats: readonly StateChatSummary[]): readonly { readonly label: string; readonly items: readonly StateChatSummary[] }[] {
@@ -60,10 +115,118 @@ function groupByRecency(chats: readonly StateChatSummary[]): readonly { readonly
   ];
 }
 
+function useMediaBlobUrl(client: GitHubClient | null, path: string | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!client || !path) return;
+    let alive = true;
+    let objectUrl: string | null = null;
+    void client.mediaFile(path).then((blob) => {
+      if (!alive || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [client, path]);
+  return url;
+}
+
+function AttachmentIcon({ kind }: { readonly kind: ChatAttachmentKind }) {
+  if (kind === "image") return <ImageIcon size={15} />;
+  if (kind === "video") return <Film size={15} />;
+  if (kind === "audio") return <Music size={15} />;
+  if (kind === "code" || kind === "data") return <FileCode2 size={15} />;
+  return <FileText size={15} />;
+}
+
+function MediaArtifactCard({
+  client,
+  item,
+  compact,
+  onLightbox,
+}: {
+  readonly client: GitHubClient | null;
+  readonly item: ChatAttachment;
+  readonly compact?: boolean;
+  readonly onLightbox?: (url: string, name: string) => void;
+}) {
+  const blobUrl = useMediaBlobUrl(client, item.path);
+
+  if (item.kind === "image" && blobUrl) {
+    return (
+      <div className={`chat-artifact-img ${compact ? "compact" : ""}`}>
+        <button type="button" className="chat-artifact-img-btn" onClick={() => onLightbox?.(blobUrl, item.name)}>
+          <img src={blobUrl} alt={item.title ?? item.name} />
+        </button>
+        <div className="chat-artifact-meta">
+          <span title={item.name}>{item.name}</span>
+          <a href={blobUrl} download={item.name} className="chat-dl-link" aria-label={`Download ${item.name}`}>
+            <Download size={13} />
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (item.kind === "video" && blobUrl) {
+    return (
+      <div className="chat-artifact-media">
+        <video controls playsInline src={blobUrl} />
+        <div className="chat-artifact-meta">
+          <span>{item.name} · {formatBytes(item.size)}</span>
+          <a href={blobUrl} download={item.name} className="chat-dl-link">
+            <Download size={13} /> Download
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (item.kind === "audio" && blobUrl) {
+    return (
+      <div className="chat-artifact-media">
+        <audio controls src={blobUrl} />
+        <div className="chat-artifact-meta">
+          <span>{item.name} · {formatBytes(item.size)}</span>
+          <a href={blobUrl} download={item.name} className="chat-dl-link">
+            <Download size={13} /> Download
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="chat-file-card">
+      <AttachmentIcon kind={item.kind} />
+      <div className="chat-file-info">
+        <strong title={item.name}>{item.title ?? item.name}</strong>
+        <span>{item.mime} · {formatBytes(item.size)}</span>
+      </div>
+      {blobUrl && (
+        <a href={blobUrl} download={item.name} className="btn small">
+          <Download size={13} /> Download
+        </a>
+      )}
+    </div>
+  );
+}
+
 function CodeBlock({ children, className }: { readonly children?: React.ReactNode | undefined; readonly className?: string | undefined }) {
   const [copied, setCopied] = useState(false);
-  const lang = className?.replace(/^language-/, "") ?? "";
+  const lang = (className?.replace(/^language-/, "") ?? "").toLowerCase();
   const text = typeof children === "string" ? children : "";
+
+  if (lang === "mermaid" && text.trim()) {
+    return <Diagram source={text.trim()} />;
+  }
+  if ((lang === "jsx-artifact" || lang === "tsx-artifact" || lang === "react") && text.trim()) {
+    return <JsxSandbox code={text.trim()} />;
+  }
+
   const copy = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(text);
@@ -146,17 +309,87 @@ function SpecCard({
   );
 }
 
-function PipelineRunCard({
+function DefinitionEditCard({
+  edit,
+  disabled,
+  onApply,
+}: {
+  readonly edit: ProposedDefinitionEdit;
+  readonly disabled: boolean;
+  readonly onApply: () => Promise<void>;
+}) {
+  const [openFile, setOpenFile] = useState<string | null>(edit.edits[0]?.path ?? null);
+  const [applying, setApplying] = useState(false);
+  const [appliedLocal, setAppliedLocal] = useState(false);
+  const isDone = Boolean(edit.applied_pr || edit.applied_sha || appliedLocal);
+
+  const handleApply = async () => {
+    setApplying(true);
+    try {
+      await onApply();
+      setAppliedLocal(true);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div className="chat-def-card">
+      <div className="chat-def-head">
+        <div className="chat-def-title">
+          <Settings2 size={15} />
+          <strong>{edit.summary}</strong>
+        </div>
+        <span className="chat-pipe-badge">
+          {edit.applied_pr ? (edit.auto_applied ? `Merged · PR #${edit.applied_pr}` : `PR #${edit.applied_pr}`) : "factory definition"}
+        </span>
+      </div>
+      <div className="chat-def-files">
+        {edit.edits.map((f) => {
+          const isOpen = openFile === f.path;
+          return (
+            <div key={f.path} className="chat-def-file">
+              <button type="button" className="chat-def-file-btn" onClick={() => setOpenFile(isOpen ? null : f.path)}>
+                {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <code>{f.path}</code>
+              </button>
+              {isOpen && (
+                <pre className="chat-def-pre"><code>{f.content}</code></pre>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!isDone && (
+        <div className="chat-spec-foot">
+          <span className="muted small">Validated against policy &amp; JSON schemas.</span>
+          <button type="button" className="btn go small" disabled={disabled || applying} onClick={() => void handleApply()}>
+            <Check size={14} />
+            <span>{applying ? "Applying…" : "Apply Edit"}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LivePipelineCard({
+  client,
   item,
-  live,
+  liveId,
   onSteer,
   onOpenXray,
 }: {
-  readonly item: WorkItemDoc;
-  readonly live: LiveDoc | null;
+  readonly client: GitHubClient | null;
+  readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null };
+  readonly liveId: string | null;
   readonly onSteer: (runId: string, note: string) => Promise<void>;
   readonly onOpenXray?: () => void;
 }) {
+  const isRunning = item.status === "queued" || item.status === "running";
+  const liveRes = useLiveStream(client, liveId, isRunning && liveId !== null);
+  const live: LiveDoc | null = liveRes.state === "ready" ? liveRes.data : null;
+
   const [note, setNote] = useState("");
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
@@ -225,19 +458,121 @@ function PipelineRunCard({
   );
 }
 
+function PipelineResultView({
+  client,
+  result,
+  onOpenXray,
+  onQuickReply,
+  onLightbox,
+}: {
+  readonly client: GitHubClient | null;
+  readonly result: PipelineResultCard;
+  readonly onOpenXray: () => void;
+  readonly onQuickReply: (prompt: string) => void;
+  readonly onLightbox: (url: string, name: string) => void;
+}) {
+  const gates = result.gates;
+  return (
+    <div className={`chat-result-card res-${result.outcome}`}>
+      <div className="chat-run-top">
+        <div className="chat-run-title">
+          <span className={`chat-status-dot st-${result.outcome === "passed" ? "pr_open" : result.outcome}`} />
+          <strong>{result.title}</strong>
+          <span className="chat-pipe-badge">{result.pipeline.replace("_", " ")}</span>
+        </div>
+        <div className="chat-run-meta">
+          <span>${result.cost_usd.toFixed(2)} · {result.duration_sec}s</span>
+          {result.pr && (
+            <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}&tab=pr`} className="chat-pr-link">
+              <GitPullRequest size={14} /> PR #{result.pr}
+            </Link>
+          )}
+          <button type="button" className="link small" onClick={onOpenXray}>X-Ray</button>
+        </div>
+      </div>
+
+      <div className="chat-gate-row">
+        <span className={`chat-gate g-${gates.static}`}>Static: {gates.static}</span>
+        <span className={`chat-gate g-${gates.formal}`}>Formal: {gates.formal}</span>
+        <span className={`chat-gate g-${gates.prose}`}>Prose: {gates.prose}</span>
+        <span className={`chat-gate g-${gates.verifier}`}>Verifier: {gates.verifier}</span>
+      </div>
+
+      {result.summary && <p className="chat-result-summary">{result.summary}</p>}
+
+      {result.media && result.media.length > 0 && (
+        <div className="chat-artifacts-grid">
+          {result.media.slice(0, 4).map((m) => (
+            <MediaArtifactCard
+              key={m.path}
+              client={client}
+              compact
+              onLightbox={onLightbox}
+              item={{
+                name: m.name,
+                mime: m.kind === "video" ? "video/webm" : m.kind === "image" ? "image/png" : "text/plain",
+                size: 0,
+                path: m.path,
+                kind: m.kind === "video" ? "video" : m.kind === "image" || m.kind === "svg" ? "image" : "document",
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="chat-quick-replies">
+        <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Review the result of "${result.title}"${result.pr ? ` (PR #${result.pr})` : ""} and tell me what we should do next.`)}>
+          What should we do next?
+        </button>
+        <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Add a guardrail to protect the changes from "${result.title}".`)}>
+          Add a guardrail for this
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ChatWorkspace() {
   const app = useApp();
   const { client } = app;
+  const [isMobile, setIsMobile] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [pendingUploads, setPendingUploads] = useState<readonly PendingUpload[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [optimisticTurns, setOptimisticTurns] = useState<readonly ChatTurn[]>([]);
   const [sending, setSending] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
   const [showJumpDown, setShowJumpDown] = useState(false);
   const [xray, setXray] = useState<{ path: string; title: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Responsive sidebar default: open on desktop, closed on mobile phones (<= 760px)
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 760px)");
+    const sync = (matches: boolean) => {
+      setIsMobile(matches);
+      setSidebarOpen(!matches);
+    };
+    sync(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => sync(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // Support /?new=1 from Command Palette
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("new") === "1") {
+      setActiveChatId(null);
+      setOptimisticTurns([]);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   const stateRes = useFactoryState(client, app.version);
   const state = stateRes.state === "ready" ? stateRes.data : null;
@@ -258,7 +593,6 @@ export function ChatWorkspace() {
     return [...base, ...optimisticTurns.filter((t) => !ids.has(t.id))];
   }, [chatDoc, optimisticTurns]);
 
-  // Clear optimistic turns once persisted
   useEffect(() => {
     if (!chatDoc) return;
     const persisted = new Set(chatDoc.turns.map((t) => t.id));
@@ -281,7 +615,37 @@ export function ChatWorkspace() {
     setShowJumpDown(dist > 140);
   };
 
-  // First-keystroke pre-warm so GitHub Actions VM boots while user finishes typing.
+  const addFiles = (files: FileList | File[]) => {
+    setUploadError(null);
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    let total = pendingUploads.reduce((s, u) => s + u.file.size, 0);
+    const next: PendingUpload[] = [];
+    for (const file of list) {
+      if (file.size > MAX_UPLOAD_FILE_BYTES) {
+        setUploadError(`${file.name} is larger than 10 MB.`);
+        continue;
+      }
+      if (total + file.size > MAX_UPLOAD_TOTAL_BYTES) {
+        setUploadError("Attachments are limited to 25 MB per message.");
+        break;
+      }
+      total += file.size;
+      const kind = classifyFileKind(file);
+      const previewUrl = kind === "image" ? URL.createObjectURL(file) : undefined;
+      next.push({ id: randomId("up"), file, kind, ...(previewUrl ? { previewUrl } : {}) });
+    }
+    if (next.length > 0) setPendingUploads((prev) => [...prev, ...next]);
+  };
+
+  const removePendingUpload = (id: string) => {
+    setPendingUploads((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
   const handleInputChange = (val: string) => {
     setInput(val);
     const ta = textareaRef.current;
@@ -297,31 +661,73 @@ export function ChatWorkspace() {
 
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
-    if (!text || !client || app.demo || sending) return;
+    const hasFiles = !textOverride && pendingUploads.length > 0;
+    if ((!text && !hasFiles) || !client || app.demo || sending) return;
+
     const chatId = activeChatId ?? randomId("chat");
     if (!activeChatId) setActiveChatId(chatId);
 
     const turnId = randomId("t");
     const now = new Date().toISOString();
-    setOptimisticTurns((prev) => [...prev, { id: turnId, role: "user", actor: "you", at: now, text }]);
+    const messageBody = text || `Attached ${pendingUploads.length} ${pendingUploads.length === 1 ? "file" : "files"}.`;
+    const uploadsToSend = textOverride ? [] : [...pendingUploads];
+
     setInput("");
+    setPendingUploads([]);
+    setUploadError(null);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setSending(true);
+
     try {
+      const uploadedAttachments: ChatAttachment[] = [];
+      if (uploadsToSend.length > 0) {
+        const mediaBatch: { path: string; bytes: Uint8Array }[] = [];
+        for (const u of uploadsToSend) {
+          const safeName = sanitizeFileName(u.file.name);
+          const mediaPath = `chats/${chatId}/uploads/${turnId}/${safeName}`;
+          const bytes = new Uint8Array(await u.file.arrayBuffer());
+          mediaBatch.push({ path: mediaPath, bytes });
+          uploadedAttachments.push({
+            name: u.file.name,
+            mime: u.file.type || "application/octet-stream",
+            size: u.file.size,
+            path: mediaPath,
+            kind: u.kind,
+          });
+          if (u.previewUrl) URL.revokeObjectURL(u.previewUrl);
+        }
+        await client.uploadMediaFiles(mediaBatch, `chat-upload: ${chatId}/${turnId}`);
+      }
+
+      setOptimisticTurns((prev) => [
+        ...prev,
+        {
+          id: turnId,
+          role: "user",
+          actor: "you",
+          at: now,
+          text: messageBody,
+          ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
+        },
+      ]);
+
       const envId = randomId("inb");
       await client.writeInboxEnvelope({
         id: envId,
         kind: "chat_turn",
         chat_id: chatId,
         actor: "owner",
-        text,
-        title: text.slice(0, 72),
+        text: messageBody,
+        title: messageBody.slice(0, 72),
+        ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
         at: now,
       });
       if (!isWarm) {
         await client.dispatchFactoryChat("warm", { chatId, inboxId: envId });
       }
       app.bump();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Could not send message.");
     } finally {
       setSending(false);
     }
@@ -343,6 +749,22 @@ export function ChatWorkspace() {
     app.bump();
   };
 
+  const applyDefinitionEdit = async (edit: ProposedDefinitionEdit) => {
+    if (!client || app.demo) return;
+    const chatId = activeChatId ?? randomId("chat");
+    const envId = randomId("inb");
+    await client.writeInboxEnvelope({
+      id: envId,
+      kind: "apply_definition_edit",
+      chat_id: chatId,
+      edit,
+      actor: "owner",
+      at: new Date().toISOString(),
+    });
+    await client.dispatchFactoryChat("apply-edit", { chatId, inboxId: envId });
+    app.bump();
+  };
+
   const steerRun = async (runId: string, note: string) => {
     if (!client || app.demo) return;
     await client.writeInboxEnvelope({
@@ -356,19 +778,33 @@ export function ChatWorkspace() {
   };
 
   const groups = useMemo(() => groupByRecency(state?.recent_chats ?? []), [state]);
+  const activeTitle = chatDoc?.title ?? state?.recent_chats.find((c) => c.id === activeChatId)?.title ?? "Chief of Staff";
+  const buildSha = process.env["NEXT_PUBLIC_BUILD_SHA"] ?? "dev";
+
+  const startNewChat = () => {
+    setActiveChatId(null);
+    setOptimisticTurns([]);
+    if (isMobile) setSidebarOpen(false);
+  };
 
   return (
-    <div className="chat-shell">
-      <aside className={`chat-sidebar ${sidebarOpen ? "open" : "closed"}`}>
+    <div
+      className="chat-shell"
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+      }}
+    >
+      {isMobile && sidebarOpen && (
+        <div className="chat-backdrop" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
+      )}
+
+      <aside className={`chat-sidebar ${sidebarOpen ? "open" : "closed"}`} aria-label="Chat threads">
         <div className="chat-sidebar-top">
-          <button
-            type="button"
-            className="chat-new-btn"
-            onClick={() => {
-              setActiveChatId(null);
-              setOptimisticTurns([]);
-            }}
-          >
+          <button type="button" className="chat-new-btn" onClick={startNewChat}>
             <Plus size={16} />
             <span>New chat</span>
           </button>
@@ -392,6 +828,7 @@ export function ChatWorkspace() {
                   onClick={() => {
                     setActiveChatId(c.id);
                     setOptimisticTurns([]);
+                    if (isMobile) setSidebarOpen(false);
                   }}
                 >
                   {c.active_work_item && <span className="chat-pulse-dot" />}
@@ -414,14 +851,30 @@ export function ChatWorkspace() {
               <span>{state.open_items.length} open</span>
             </div>
           )}
+          <div className="chat-foot-build">
+            <span>Build <code>{buildSha === "dev" ? "dev" : buildSha.slice(0, 7)}</code></span>
+          </div>
         </div>
       </aside>
 
       <main className="chat-main">
-        {!sidebarOpen && (
-          <button type="button" className="chat-open-sidebar" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
-            <PanelLeft size={18} />
-          </button>
+        {(!sidebarOpen || isMobile) && (
+          <div className="chat-topbar">
+            <button type="button" className="chat-icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
+              <PanelLeft size={18} />
+            </button>
+            <span className="chat-topbar-title">{activeTitle}</span>
+            <button type="button" className="chat-icon-btn" onClick={startNewChat} aria-label="New chat">
+              <Plus size={18} />
+            </button>
+          </div>
+        )}
+
+        {dragging && (
+          <div className="chat-drop-overlay">
+            <Paperclip size={26} />
+            <span>Drop files to attach to Chief of Staff</span>
+          </div>
         )}
 
         <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
@@ -430,7 +883,7 @@ export function ChatWorkspace() {
               <div className="chat-welcome">
                 <div className="chat-welcome-icon"><Sparkles size={24} /></div>
                 <h1>What should the factory work on?</h1>
-                <p>Ask anything about your codebase, recent runs, or spend—or describe a feature, fix, or guardrail and I will scope and delegate it.</p>
+                <p>Ask anything about your codebase, recent runs, or spend—drop files, request interactive visuals, tweak factory settings, or launch a pipeline.</p>
                 <div className="chat-starters">
                   {STARTERS.map((s) => (
                     <button key={s.label} type="button" className="chat-starter-chip" onClick={() => void sendMessage(s.prompt)}>
@@ -443,25 +896,71 @@ export function ChatWorkspace() {
             ) : (
               <>
                 {mergedTurns.map((turn) => {
-                  const launchedItem = turn.launched_work_item
+                  const openItem: WorkItemDoc | null = turn.launched_work_item
                     ? state?.open_items.find((i) => i.id === turn.launched_work_item) ?? null
                     : null;
+                  const recentRun = turn.launched_work_item
+                    ? state?.recent_runs.find((r) => r.work_item === turn.launched_work_item) ?? null
+                    : null;
+                  const cardItem = openItem ?? (recentRun
+                    ? {
+                        id: recentRun.work_item,
+                        title: recentRun.title,
+                        pipeline: recentRun.pipeline,
+                        status: recentRun.outcome === "passed" ? "pr_open" : recentRun.outcome,
+                        spent_usd: recentRun.cost_usd,
+                        pr: recentRun.pr,
+                      }
+                    : null);
+                  const matchingLive = turn.launched_work_item && app.live.state === "ready"
+                    ? app.live.data.find((l) => l.work_item === turn.launched_work_item) ?? null
+                    : null;
+
                   return (
                     <article key={turn.id} className={`chat-turn chat-turn-${turn.role}`}>
                       {turn.role === "user" ? (
-                        <div className="chat-user-bubble">{turn.text}</div>
+                        <div className="chat-user-col">
+                          {turn.attachments && turn.attachments.length > 0 && (
+                            <div className="chat-artifacts-grid user-atts">
+                              {turn.attachments.map((att) => (
+                                <MediaArtifactCard
+                                  key={att.path}
+                                  client={client}
+                                  item={att}
+                                  compact
+                                  onLightbox={(url, name) => setLightbox({ url, name })}
+                                />
+                              ))}
+                            </div>
+                          )}
+                          <div className="chat-user-bubble">{turn.text}</div>
+                        </div>
                       ) : (
                         <div className="chat-assistant-body">
                           {turn.tool_summary && <ToolAccordion pills={turn.tool_summary} />}
-                          <div className="chat-prose">
-                            <ReactMarkdown
-                              remarkPlugins={[remarkGfm]}
-                              rehypePlugins={[rehypeHighlight]}
-                              components={{ code: CodeBlock }}
-                            >
-                              {turn.text}
-                            </ReactMarkdown>
-                          </div>
+                          {turn.text && (
+                            <div className="chat-prose">
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                rehypePlugins={[rehypeHighlight]}
+                                components={{ code: CodeBlock }}
+                              >
+                                {turn.text}
+                              </ReactMarkdown>
+                            </div>
+                          )}
+                          {turn.artifacts && turn.artifacts.length > 0 && (
+                            <div className="chat-artifacts-grid">
+                              {turn.artifacts.map((art) => (
+                                <MediaArtifactCard
+                                  key={art.path}
+                                  client={client}
+                                  item={art}
+                                  onLightbox={(url, name) => setLightbox({ url, name })}
+                                />
+                              ))}
+                            </div>
+                          )}
                           {turn.proposed_spec && (
                             <SpecCard
                               spec={turn.proposed_spec}
@@ -469,15 +968,31 @@ export function ChatWorkspace() {
                               onApprove={(c) => void approveSpec(turn.proposed_spec!, c)}
                             />
                           )}
-                          {launchedItem && (
-                            <PipelineRunCard
-                              item={launchedItem}
-                              live={null}
+                          {turn.proposed_definition_edit && (
+                            <DefinitionEditCard
+                              edit={turn.proposed_definition_edit}
+                              disabled={app.demo}
+                              onApply={() => applyDefinitionEdit(turn.proposed_definition_edit!)}
+                            />
+                          )}
+                          {cardItem && (
+                            <LivePipelineCard
+                              client={client}
+                              item={cardItem}
+                              liveId={matchingLive?.run ?? recentRun?.id ?? null}
                               onSteer={steerRun}
                               onOpenXray={() => {
-                                const run = state?.recent_runs.find((r) => r.work_item === launchedItem.id);
-                                if (run) setXray({ path: `runs/${run.id}/trajectories/builder-attempt-1.jsonl.gz`, title: launchedItem.title });
+                                if (recentRun) setXray({ path: `runs/${recentRun.id}/trajectories/builder-attempt-1.jsonl.gz`, title: cardItem.title });
                               }}
+                            />
+                          )}
+                          {turn.pipeline_result && (
+                            <PipelineResultView
+                              client={client}
+                              result={turn.pipeline_result}
+                              onOpenXray={() => setXray({ path: `runs/${turn.pipeline_result!.run_id}/trajectories/builder-attempt-1.jsonl.gz`, title: turn.pipeline_result!.title })}
+                              onQuickReply={(p) => void sendMessage(p)}
+                              onLightbox={(url, name) => setLightbox({ url, name })}
                             />
                           )}
                         </div>
@@ -512,7 +1027,45 @@ export function ChatWorkspace() {
         )}
 
         <div className="chat-composer-wrap">
+          {uploadError && <div className="chat-upload-err">{uploadError}</div>}
+          {pendingUploads.length > 0 && (
+            <div className="chat-pending-atts">
+              {pendingUploads.map((u) => (
+                <div key={u.id} className="chat-att-chip">
+                  {u.previewUrl ? (
+                    <img src={u.previewUrl} alt={u.file.name} className="chat-att-thumb" />
+                  ) : (
+                    <AttachmentIcon kind={u.kind} />
+                  )}
+                  <span className="chat-att-name">{u.file.name}</span>
+                  <button type="button" className="chat-att-rm" onClick={() => removePendingUpload(u.id)} aria-label={`Remove ${u.file.name}`}>
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="chat-composer">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="chat-attach-btn"
+              disabled={app.demo || sending}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Attach files"
+              title="Attach files, images, PDFs, or data"
+            >
+              <Paperclip size={17} />
+            </button>
             <textarea
               ref={textareaRef}
               rows={1}
@@ -521,6 +1074,10 @@ export function ChatWorkspace() {
               value={input}
               disabled={app.demo || sending}
               onChange={(e) => handleInputChange(e.target.value)}
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData?.files ?? []);
+                if (files.length > 0) addFiles(files);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -531,7 +1088,7 @@ export function ChatWorkspace() {
             <button
               type="button"
               className="chat-send-btn"
-              disabled={app.demo || sending || !input.trim()}
+              disabled={app.demo || sending || (!input.trim() && pendingUploads.length === 0)}
               onClick={() => void sendMessage()}
               aria-label="Send message"
             >
@@ -540,6 +1097,15 @@ export function ChatWorkspace() {
           </div>
         </div>
       </main>
+
+      {lightbox && (
+        <div className="chat-lightbox" onClick={() => setLightbox(null)} role="dialog" aria-label={lightbox.name}>
+          <button type="button" className="chat-lightbox-close" onClick={() => setLightbox(null)} aria-label="Close image">
+            <X size={20} />
+          </button>
+          <img src={lightbox.url} alt={lightbox.name} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
 
       <TrajectoryDrawer
         client={client}
