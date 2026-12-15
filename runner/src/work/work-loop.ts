@@ -201,6 +201,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
 
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
+    let lastCleanSha = baseSha;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
@@ -296,6 +297,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
       const secretHits = scanDiffForSecrets(fullDiff, [opts.anthropicApiKey, ...supervisor.secrets]);
       if (!policyCheck.ok || secretHits.length > 0) {
+        try { gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]); } catch { /* ignore */ }
         feedbackForNextAttempt = [...policyCheck.violations, ...secretHits].join("\n");
         lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
         attempts.push({
@@ -307,6 +309,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         });
         continue;
       }
+      lastCleanSha = candidateSha;
 
       const checksRes = await supervisor.runChecks(opts.repoDir);
       const staticGr = await runStaticGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets);
