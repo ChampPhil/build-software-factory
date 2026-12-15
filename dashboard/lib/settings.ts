@@ -11,7 +11,7 @@ import catalogue from "./settings.json";
  * file, keeping every comment.
  */
 
-export type SettingKind = "number" | "integer" | "boolean" | "cron_hour";
+export type SettingKind = "number" | "integer" | "boolean" | "cron_hour" | "string";
 
 export interface Setting {
   readonly id: string;
@@ -29,8 +29,8 @@ export const FACTORY_YAML = ".factory/definition/factory.yaml";
 export const GARDEN_WORKFLOW = ".github/workflows/factory-schedule.yml";
 export const SETTINGS_LABEL = "factory:settings";
 
-export type SettingValue = number | boolean | null;
-export type SettingChanges = Readonly<Record<string, number | boolean>>;
+export type SettingValue = number | boolean | string | null;
+export type SettingChanges = Readonly<Record<string, number | boolean | string>>;
 
 export interface SettingsProblem {
   readonly id: string | null;
@@ -62,6 +62,7 @@ function getPath(doc: unknown, path: string): unknown {
 
 function problemWith(s: Setting, v: unknown): string | null {
   if (s.kind === "boolean") return typeof v === "boolean" ? null : `${s.label} must be on or off.`;
+  if (s.kind === "string") return typeof v === "string" && v.trim().length > 0 ? null : `${s.label} cannot be empty.`;
   if (typeof v !== "number" || !Number.isFinite(v)) return `${s.label} must be a number.`;
   if ((s.kind === "integer" || s.kind === "cron_hour") && !Number.isInteger(v)) return `${s.label} must be a whole number.`;
   if (s.min !== undefined && v < s.min) return `${s.label} must be at least ${s.min}.`;
@@ -86,6 +87,7 @@ export function readSettings(yamlText: string): Readonly<Record<string, SettingV
   for (const s of SETTINGS) {
     const v = getPath(doc, s.path);
     if (s.kind === "cron_hour") out[s.id] = cronHour(v);
+    else if (s.kind === "string") out[s.id] = typeof v === "string" ? v : null;
     else out[s.id] = typeof v === "number" || typeof v === "boolean" ? v : null;
   }
   return out;
@@ -146,7 +148,7 @@ export function replaceCron(workflowText: string, cron: string): string | null {
 
 /** Only what differs from the current values; unchanged controls are not sent. */
 export function changesFrom(current: Readonly<Record<string, SettingValue>>, draft: Readonly<Record<string, SettingValue>>): SettingChanges {
-  const out: Record<string, number | boolean> = {};
+  const out: Record<string, number | boolean | string> = {};
   for (const s of SETTINGS) {
     const d = draft[s.id];
     if (d === null || d === undefined) continue;

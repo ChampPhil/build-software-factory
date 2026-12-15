@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { parse as parseYaml } from "yaml";
 import { applySettingsChange, type SettingsOutcome, type Stage } from "@/lib/apply-settings";
 import { SETTINGS, applySettings, changesFrom, describeValue, readSettings, type Setting, type SettingValue } from "@/lib/settings";
 import { saveButtonLabel, saveHint } from "@/lib/save-copy";
@@ -20,7 +21,37 @@ const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   merging: "Merging…",
 };
 
-const ORDER = ["monthly_budget", "per_item_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_secrets_guard", "gardening_hour"];
+const ORDER = ["monthly_budget", "per_item_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "sandbox_image_cache", "gardening_hour", "model_chief_of_staff", "model_builder", "model_verifier", "model_prose"];
+
+export function HarnessSummaryCard({ yaml }: { yaml: string }) {
+  const parsed = useMemo(() => {
+    try {
+      const doc = parseYaml(yaml) as { harness?: { driver?: string; auth?: string; provider?: string; base_url?: string } } | null;
+      const h = doc?.harness;
+      return {
+        driver: h?.driver ?? "claude-code",
+        auth: h?.auth ?? "api_key",
+        provider: h?.provider ?? "anthropic",
+        baseUrl: h?.base_url ?? "",
+      };
+    } catch {
+      return { driver: "claude-code", auth: "api_key", provider: "anthropic", baseUrl: "" };
+    }
+  }, [yaml]);
+
+  return (
+    <div className="setting" style={{ marginBottom: 16 }}>
+      <div>
+        <b>Connected harness</b>
+        <p className="muted small">
+          <b>{parsed.driver}</b> · {parsed.provider} ({parsed.auth.replace(/_/g, " ")})
+          {parsed.baseUrl ? ` · ${parsed.baseUrl}` : ""}. Switch harnesses or refresh subscription auth anytime with{" "}
+          <code>./.factory/bin/bsf connect</code>.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 /**
  * The settings a person may change, each with its own control. Saving opens a
@@ -99,6 +130,22 @@ export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement:
               </option>
             ))}
           </select>
+        </div>
+      );
+    }
+    if (s.kind === "string") {
+      return (
+        <div className="setting" key={id}>
+          {label}
+          <input
+            id={`s-${id}`}
+            className="field"
+            type="text"
+            value={typeof v === "string" ? v : ""}
+            disabled={busy}
+            onChange={(e) => set(id, e.target.value)}
+            style={{ minWidth: "22ch" }}
+          />
         </div>
       );
     }

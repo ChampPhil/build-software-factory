@@ -42,15 +42,16 @@ its own branch (factory/install, or factory/update when a factory is already
 there), so nothing is ever written to the default branch. --no-branch writes to
 the branch you are on. It uses plain git and works with any host.
 
-The factory runs its agents on Claude Code only: it is the one harness whose
-spend gh-aw's per-step cap is proven to stop, and the budget is built on that
-cap. A factory.yaml that names another harness is switched back to Claude Code.
+The factory supports any coding harness via \`./.factory/bin/bsf connect\`
+(Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, or 16+
+API-key providers via OpenCode).
 
-The runner (.factory/bin) and the factory-* workflows are the factory's own:
-they are replaced whole, and files the new version no longer ships are
-removed. The definition, context and guardrails are the user's once written,
-and are kept unless --force. Repo-specific content — the context files and the
-sandbox — is written afterwards by the setup agent, by reading the repo.`);
+The runner (.factory/bin), the 4 prompts (.factory/prompts) and the 4
+factory-* workflows are the factory's own: they are replaced whole, and files
+the new version no longer ships are removed. The definition and guardrails are
+the user's once written, and are kept unless --force. Repo-specific content —
+the sandbox recipe and verification guide — is written afterwards by the setup
+agent, by reading the repo.`);
   process.exit(0);
 }
 const into = arg("into");
@@ -463,22 +464,17 @@ if (!dryRun) {
   }
 }
 
-// The compiled locks and the prompts they were compiled from are checked by a
-// hash of their bytes. A Windows checkout with core.autocrlf on rewrote them as
-// CRLF, so every lock looked stale and recompiling one changed every line.
-// These lines keep them LF on every machine; they sit between markers so
-// uninstall can take exactly them out again.
+// Strip the retired gh-aw .lock.yml / factory-*.md line-ending marker block if present.
 const LF_BEGIN = "# >>> software factory: line endings";
 const LF_END = "# <<< software factory: line endings";
-const LF_BLOCK = [LF_BEGIN, ".github/workflows/*.lock.yml text eol=lf", ".github/workflows/factory-*.md text eol=lf", LF_END];
 if (!dryRun) {
   const attrs = join(into, ".gitattributes");
-  const was = existsSync(attrs) ? readFileSync(attrs, "utf8") : "";
-  if (!was.includes(LF_BEGIN)) {
-    const nl = was.includes("\r\n") ? "\r\n" : "\n";
-    const sep = was === "" ? "" : was.endsWith("\n") ? nl : nl + nl;
-    writeFileSync(attrs, `${was}${sep}${LF_BLOCK.join(nl)}${nl}`);
-    console.log("kept the factory's workflows LF in .gitattributes");
+  if (existsSync(attrs)) {
+    const was = readFileSync(attrs, "utf8");
+    if (was.includes(LF_BEGIN)) {
+      const stripped = was.replace(new RegExp(`\\r?\\n?${LF_BEGIN}[\\s\\S]*?${LF_END}\\r?\\n?`, "g"), "\n").trim();
+      writeFileSync(attrs, stripped ? `${stripped}\n` : "");
+    }
   }
 }
 
@@ -531,26 +527,6 @@ if (!dryRun) {
   }
 }
 
-// Claude Code is the only harness the budget can stop (doc 07, §Agent CLI
-// adapters). A factory.yaml left on another one, from an earlier version, is
-// switched back, models included: Cursor's "auto" names no Claude model.
-const cfgPath = join(into, ".factory/definition/factory.yaml");
-if (existsSync(cfgPath) && !dryRun) {
-  const text = readFileSync(cfgPath, "utf8");
-  const was = /^harness:\s*([\w-]+)/m.exec(text)?.[1];
-  if (was !== undefined && was !== "claude-code") {
-    const next = text
-      .replace(/^harness:\s*[\w-]+/m, "harness: claude-code")
-      .replace(/^(  (triage|verifier|scorer): )(?!claude-)\S+$/gm, "$1claude-haiku-5-5")
-      .replace(/^(  spec: )(?!claude-)\S+$/gm, "$1claude-opus-5-5")
-      .replace(/^(  (builder|hardener): )(?!claude-)\S+$/gm, "$1claude-sonnet-5-5")
-      .replace(/^(  garden_flag: )(?!claude-)\S+$/gm, "$1claude-haiku-5-5")
-      .replace(/^(  garden_confirm: )(?!claude-)\S+$/gm, "$1claude-sonnet-5-5");
-    writeFileSync(cfgPath, next);
-    console.log(`switched the harness from ${was} to claude-code: only Claude Code's spend can be capped`);
-  }
-}
-
 const settingsReport = [];
 
 if (!dryRun) {
@@ -558,12 +534,13 @@ if (!dryRun) {
     "## Software Factory installed",
     "",
     "This adds the streamlined Software Factory: the packed runner in `.factory/bin`,",
-    "its definition and guardrails under `.factory/`, the 3 freehand prompts in",
+    "its definition and guardrails under `.factory/`, the 4 freehand prompts in",
     "`.factory/prompts/`, and the 4 workflows in `.github/workflows/`.",
     "",
     "### Next steps",
     "",
     "- Add `.factory/sandbox/sandbox.json` (`sandbox/2`) and `.factory/sandbox/how-to-verify.md`.",
+    "- Connect your coding harness with `./.factory/bin/bsf connect`.",
     "- Verify locally with `./.factory/bin/bsf doctor` and `./.factory/bin/bsf check-local`.",
     "- Merge this PR and open the Chief of Staff dashboard at `https://buildsoftwarefactory.com`.",
     "",
@@ -582,14 +559,11 @@ function upgradeBody() {
   return [
     `## Upgrade the factory${had === undefined || had === now ? "" : ` from ${had}`} to ${now}`,
     "",
-    "Only the factory's own files change: the runner in `.factory/bin`, the shipped",
-    "rule packs, the text each agent reads in `.github/bsf` and the `factory-*`",
-    "workflows. Your context, guardrail baselines and the factory's records are",
-    "untouched, and so is every setting you chose (a setting that was only an old",
-    "default moves to the new one, and is listed below).",
+    "Only the factory's own files change: the runner in `.factory/bin`, the 4 prompts",
+    "in `.factory/prompts/`, and the 4 `factory-*` workflows. Your definition,",
+    "guardrails, sandbox recipe, and harness configuration are untouched.",
     "",
-    "`factory/gates` reports success when every changed file is exactly what the",
-    "release ships. `factory/policy` still waits for a trusted person's approval.",
+    "`factory/clear` checks the updated runner and sandbox; `factory/policy` waits for a trusted human's approval.",
     ...(settingsReport.length === 0 ? [] : ["", "### Your settings", "", ...settingsReport]),
     ...(notes.length === 0 ? [] : ["", "### What the release says", "", ...notes]),
     "",
