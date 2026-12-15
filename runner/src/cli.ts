@@ -369,9 +369,9 @@ async function main(): Promise<number> {
 
 void main()
   .then((code) => {
-    process.exitCode = code;
+    process.exit(code);
   })
   .catch((err: unknown) => {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
-    process.exitCode = 1;
+    process.exit(1);
   });

@@ -239,6 +239,11 @@ export class GitHub {
     return this.opts.repo;
   }
 
+  /** Mint/resolve the current GitHub token (Factory App installation token or env token). */
+  async accessToken(): Promise<string | undefined> {
+    return (await this.env())["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"];
+  }
+
   /** Waits already spent on the rate limit, so many calls cannot each wait the whole allowance. */
   private readonly waits: { at: number; ms: number }[] = [];
   private mirror: GitData | null | undefined;

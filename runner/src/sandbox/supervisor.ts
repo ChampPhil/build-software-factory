@@ -220,7 +220,14 @@ export class SandboxSupervisor {
   }
 
   private spawnBackground(name: string, command: string, cwd: string, env: Record<string, string>): void {
-    const proc = spawn(command, { cwd, env: { ...process.env, ...env }, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(command, {
+      cwd,
+      env: { ...process.env, ...env },
+      shell: true,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    proc.unref();
     const buf: string[] = [];
     this.daemonLogs.set(name, buf);
     const push = (chunk: Buffer): void => {
@@ -233,6 +240,8 @@ export class SandboxSupervisor {
   }
 
   private killTree(proc: ChildProcess): void {
+    try { proc.stdout?.destroy(); } catch { /* ignore */ }
+    try { proc.stderr?.destroy(); } catch { /* ignore */ }
     if (!proc.pid) return;
     if (process.platform === "win32") {
       try {
@@ -241,7 +250,9 @@ export class SandboxSupervisor {
         try { proc.kill("SIGKILL"); } catch { /* ignore */ }
       }
     } else {
-      try { proc.kill("SIGTERM"); } catch { /* ignore */ }
+      try { process.kill(-proc.pid, "SIGTERM"); } catch { /* ignore */ }
+      try { process.kill(-proc.pid, "SIGKILL"); } catch { /* ignore */ }
+      try { proc.kill("SIGKILL"); } catch { /* ignore */ }
     }
   }
 

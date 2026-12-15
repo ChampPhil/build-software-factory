@@ -423,6 +423,7 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
     },
     close: async () => {
       if (pollTimer) clearInterval(pollTimer);
+      server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
