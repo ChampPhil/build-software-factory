@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import type { Pipeline, RunMode } from "@bsf/shared";
+import type { HarnessAuthMode, HarnessDriverId, Pipeline, RunMode } from "@bsf/shared";
 import { GitHub } from "./lib/github.js";
 import { mintInstallationToken, tokenSource } from "./lib/app-token.js";
 import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
@@ -13,6 +13,8 @@ import { renderPrBody } from "./work/pr-body.js";
 import { runPrPresenter } from "./work/pr-presenter.js";
 import { runChiefOfStaff } from "./chat/chief-of-staff.js";
 import { runCheckLocal } from "./commands/check-local.js";
+import { runConnectCommand, runHarnessSmokeTest } from "./commands/connect.js";
+import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/index.js";
 import { handleMainlineCiFailure, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
 import { runScheduleJob } from "./commands/schedule.js";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
@@ -103,6 +105,8 @@ function printHelp(): void {
       `bsf ${VERSION} — Universal Software Factory Runner`,
       "",
       "Commands:",
+      "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
+      "  bsf harness ensure|test",
       "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
@@ -277,8 +281,11 @@ async function main(): Promise<number> {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const workItemId = strFlag(flags, "work-item");
       if (!workItemId) throw new Error("--work-item is required.");
-      const apiKey = process.env["ANTHROPIC_API_KEY"] ?? "";
-      if (!apiKey) throw new Error("ANTHROPIC_API_KEY is required.");
+      const cfg = loadFactoryConfig(repoDir);
+      const harness = resolveHarness(cfg);
+      if (!hasHarnessAuth(harness)) {
+        throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
+      }
       const gh = await makeGitHubClient(repo);
       const appPrivateKey = process.env["FACTORY_APP_PRIVATE_KEY"];
       const githubToken = process.env["GITHUB_TOKEN"];
@@ -287,13 +294,55 @@ async function main(): Promise<number> {
         repoDir,
         workItemId,
         mode: (strFlag(flags, "mode") ?? "standard") as RunMode,
-        anthropicApiKey: apiKey,
+        ...(harness.authSecret ? { anthropicApiKey: harness.authSecret } : {}),
         ...(appPrivateKey ? { appPrivateKey } : {}),
         ...(githubToken ? { githubToken } : {}),
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null,
       });
-      process.stdout.write(`Run ${run.id}: ${run.outcome} ($${run.cost_usd.toFixed(2)}, ${run.duration_sec}s)\n`);
+      const costText = run.billing_mode === "subscription" ? "subscription" : run.billing_mode === "credits" ? "credits" : `$${run.cost_usd.toFixed(2)}`;
+      process.stdout.write(`Run ${run.id}: ${run.outcome} (${costText}, ${run.duration_sec}s)\n`);
       return run.outcome === "passed" ? 0 : 1;
+    }
+
+    case "connect": {
+      const repo = strFlag(flags, "repo");
+      const driver = strFlag(flags, "driver") as HarnessDriverId | undefined;
+      const auth = strFlag(flags, "auth") as HarnessAuthMode | undefined;
+      const provider = strFlag(flags, "provider");
+      const baseUrl = strFlag(flags, "base-url");
+      const apiKey = strFlag(flags, "api-key");
+      await runConnectCommand({
+        repoDir,
+        ...(repo ? { repo } : {}),
+        detectOnly: Boolean(flags["detect"]),
+        refresh: Boolean(flags["refresh"]),
+        ...(driver ? { driver } : {}),
+        ...(auth ? { auth } : {}),
+        ...(provider ? { provider } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(apiKey ? { apiKey } : {}),
+        skipSecretUpload: Boolean(flags["skip-secret-upload"]),
+        skipSmokeTest: Boolean(flags["skip-smoke-test"]),
+        allowPublicSubscription: Boolean(flags["allow-public-subscription"]),
+      });
+      return 0;
+    }
+
+    case "harness": {
+      const sub = positionals[1];
+      if (sub === "ensure") {
+        let cfg;
+        try { cfg = loadFactoryConfig(repoDir); } catch { cfg = null; }
+        const res = ensureHarnessCli(cfg);
+        process.stdout.write(`${res.message}\n`);
+        return 0;
+      }
+      if (sub === "test") {
+        const res = await runHarnessSmokeTest(repoDir);
+        process.stdout.write(`${res.message}\n`);
+        return res.ok ? 0 : 1;
+      }
+      throw new Error(`Unknown harness subcommand: ${sub}`);
     }
 
     case "check-pr": {
@@ -385,14 +434,18 @@ async function main(): Promise<number> {
       }];
       let repo = "owner/repo";
       try { repo = detectRepoSlug(repoDir); } catch { /* local-only fallback */ }
-      const apiKey = noLlm ? "" : (process.env["ANTHROPIC_API_KEY"] ?? "");
       let model = "claude-sonnet-4-5";
-      try { model = loadFactoryConfig(repoDir).models.chief_of_staff; } catch { /* default model */ }
-      const presenter = apiKey
+      let harness = resolveHarness(null);
+      try {
+        const cfg = loadFactoryConfig(repoDir);
+        model = cfg.models.chief_of_staff;
+        harness = resolveHarness(cfg);
+      } catch { /* default model */ }
+      const presenter = !noLlm && hasHarnessAuth(harness)
         ? await runPrPresenter({
           repoDir, repo, runId: "run_preview", title, pipeline, mode: "standard", outcome: "passed",
           updatingExistingPr: false, specMarkdown, diffStatText, diffStat, diffExcerpt, gates, attempts,
-          artifacts: [], apiKey, model,
+          artifacts: [], harness, model,
         })
         : null;
       const rendered = renderPrBody({
@@ -404,10 +457,11 @@ async function main(): Promise<number> {
     }
 
     case "doctor": {
-      loadFactoryConfig(repoDir);
+      const cfg = loadFactoryConfig(repoDir);
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
-      process.stdout.write("Factory configuration, sandbox/2 recipe, and guardrails/2 are valid.\n");
+      const harness = resolveHarness(cfg);
+      process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).\n`);
       return 0;
     }
 

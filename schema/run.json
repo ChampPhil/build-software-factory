@@ -110,6 +110,8 @@
         }
       }
     },
-    "media_commit_sha": { "oneOf": [{ "$ref": "_common.json#/$defs/gitSha" }, { "type": "null" }] }
+    "media_commit_sha": { "oneOf": [{ "$ref": "_common.json#/$defs/gitSha" }, { "type": "null" }] },
+    "harness_driver": { "type": "string", "enum": ["claude-code", "codex", "copilot", "antigravity", "opencode"] },
+    "billing_mode": { "type": "string", "enum": ["api", "subscription", "credits"] }
   }
 }

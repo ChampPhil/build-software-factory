@@ -16,6 +16,8 @@ export interface SteerNote {
 
 export interface ProxyOptions {
   readonly realApiKey: string;
+  readonly authMode?: "api_key" | "oauth";
+  readonly billingMode?: "api" | "subscription";
   readonly role: TrajectoryEvent["role"];
   readonly budgetUsd: number;
   readonly initialSpentUsd?: number;
@@ -172,7 +174,7 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
     const reqPath = req.url ?? "/";
     const isMessages = req.method === "POST" && reqPath.split("?")[0] === "/v1/messages";
 
-    if (isMessages && opts.budgetUsd - spent <= 0.01) {
+    if (isMessages && opts.billingMode !== "subscription" && opts.budgetUsd - spent <= 0.01) {
       emitLive("error", `Factory budget cap reached ($${spent.toFixed(2)} / $${opts.budgetUsd.toFixed(2)}).`);
       res.writeHead(429, { "content-type": "application/json" });
       res.end(
@@ -239,7 +241,16 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
       if (lower === "host" || lower === "content-length" || lower === "x-api-key" || lower === "authorization" || lower === "connection") continue;
       outHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
     }
-    outHeaders["x-api-key"] = opts.realApiKey;
+    const useOAuth = opts.authMode === "oauth" || opts.realApiKey.startsWith("sk-ant-oat");
+    if (useOAuth) {
+      outHeaders["authorization"] = `Bearer ${opts.realApiKey}`;
+      const existingBeta = outHeaders["anthropic-beta"] ?? "";
+      if (!existingBeta.includes("oauth-2025-04-20")) {
+        outHeaders["anthropic-beta"] = existingBeta ? `${existingBeta},oauth-2025-04-20` : "oauth-2025-04-20";
+      }
+    } else {
+      outHeaders["x-api-key"] = opts.realApiKey;
+    }
 
     const upRes = await fetchImpl(`${upstream}${reqPath}`, {
       method: req.method ?? "POST",

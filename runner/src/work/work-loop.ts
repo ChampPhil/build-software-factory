@@ -17,12 +17,11 @@ import {
 } from "@bsf/shared";
 import { ulid } from "../lib/ids.js";
 import type { GitHub } from "../lib/github.js";
-import { startAnthropicProxy } from "../proxy/anthropic-proxy.js";
+import { classifyHarnessError, resolveHarness, runHarnessSession } from "../harness/index.js";
 import {
   ensureCanonicalWorkspaceLink,
   readBuilderResult,
   readVerifierResult,
-  runAgentSession,
   sealSessionBlob,
   unsealSessionBlob,
 } from "../isolate/agent-runner.js";
@@ -48,7 +47,7 @@ export interface WorkRunOptions {
   readonly workItemId: string;
   readonly mode?: RunMode;
   readonly reviewFeedback?: string;
-  readonly anthropicApiKey: string;
+  readonly anthropicApiKey?: string;
   readonly appPrivateKey?: string;
   readonly githubToken?: string;
   readonly sandboxEnvRaw?: string;
@@ -198,6 +197,8 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
   mkdirSync(verifierHome, { recursive: true });
 
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads: { path: string; bytes: Buffer }[] = [];
   const attempts: RunAttempt[] = [];
@@ -245,13 +246,25 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
 
-      const builderProxy = await startAnthropicProxy({
-        realApiKey: opts.anthropicApiKey,
+      const prompt =
+        attempt === 1 && !feedbackForNextAttempt
+          ? `${item.spec_markdown}\n\n${envSheet}`
+          : `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}\n\n${envSheet}`;
+
+      const builderOut = await runHarnessSession(harness, {
         role: "builder",
+        model: config.models.builder,
+        prompt,
+        systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
+        workspaceDir: canonicalWorkspace,
+        homeDir: builderHome,
+        outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
-        secrets: supervisor.secrets,
         omitThinking,
         budgetFile: join(opts.repoDir, ".bsf-budget"),
+        resumeSessionId: builderSessionId,
+        timeoutMs: config.limits.step_time_budget_sec * 1000,
+        forbiddenSecrets,
         pollSteer: async () => {
           const items = await pollInboxEnvelopes(opts.gh);
           return items
@@ -262,51 +275,25 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
       });
 
-      let builderOut;
-      try {
-        const prompt =
-          attempt === 1 && !feedbackForNextAttempt
-            ? `${item.spec_markdown}\n\n${envSheet}`
-            : `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}\n\n${envSheet}`;
-        builderOut = await runAgentSession({
-          role: "builder",
-          model: config.models.builder,
-          prompt,
-          systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
-          workspaceDir: canonicalWorkspace,
-          homeDir: builderHome,
-          outDir: attemptOut,
-          proxyUrl: builderProxy.url,
-          proxyToken: builderProxy.token,
-          resumeSessionId: builderSessionId,
-          timeoutMs: config.limits.step_time_budget_sec * 1000,
-          forbiddenSecrets: [opts.anthropicApiKey, ...supervisor.secrets],
-        });
-      } finally {
-        await builderProxy.close();
-      }
-
-      totalSpent += builderProxy.spentUsd();
+      totalSpent += builderOut.spentUsd;
       if (builderOut.sessionId) builderSessionId = builderOut.sessionId;
       const builderResult = readBuilderResult(attemptOut, builderOut.finalText);
       const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt, sandboxSecrets);
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
-      mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
+      mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
       rmSync(join(opts.repoDir, ".bsf-budget"), { force: true });
 
-      const creditLow = /credit balance is too low/i.test(builderOut.finalText) || /credit balance is too low/i.test(builderResult.report);
-      if (builderResult.owner_setup_needed || creditLow) {
-        blockedReason = creditLow
-          ? "Anthropic API credit balance is too low. Top up ANTHROPIC_API_KEY billing and re-run."
-          : (builderResult.owner_setup_needed ?? "Owner setup needed.");
+      const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}\n${builderOut.stderr}\n${builderResult.report}`);
+      if (builderResult.owner_setup_needed || harnessErr) {
+        blockedReason = harnessErr ?? builderResult.owner_setup_needed ?? "Owner setup needed.";
         finalOutcome = "blocked";
         attempts.push({
           attempt, builder_report: builderResult.report, builder_complete: false, owner_setup_needed: blockedReason,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "blocked" }, verifier_verdict: "blocked",
-          verifier_breakdown: blockedReason, steer_notes_delivered: [...builderProxy.deliveredSteers()],
+          verifier_breakdown: blockedReason, steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records, trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });
         break;
       }
@@ -329,7 +316,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       await live.flush();
 
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
-      const secretHits = scanDiffForSecrets(fullDiff, [opts.anthropicApiKey, ...supervisor.secrets]);
+      const secretHits = scanDiffForSecrets(fullDiff, forbiddenSecrets);
       if (!policyCheck.ok || secretHits.length > 0) {
         try { gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]); } catch { /* ignore */ }
         feedbackForNextAttempt = [...policyCheck.violations, ...secretHits].join("\n");
@@ -337,9 +324,9 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         attempts.push({
           attempt, builder_report: builderResult.report, builder_complete: builderResult.complete,
           gates: lastGates, verifier_verdict: "skip", verifier_breakdown: `Policy/secret gate failed:\n${feedbackForNextAttempt}`,
-          steer_notes_delivered: [...builderProxy.deliveredSteers()], media: builderMedia.records,
+          steer_notes_delivered: [...builderOut.deliveredSteers], media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });
         continue;
       }
@@ -350,7 +337,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       const staticOk = checksRes.ok && staticGr.ok;
       const formalGr = staticOk ? await runFormalGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets) : { ok: false, ran: 0, failures: [] };
       const proseGr = staticOk && formalGr.ok
-        ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, apiKey: opts.anthropicApiKey, model: config.models.prose })
+        ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, harness, model: config.models.prose })
         : { ok: false, ran: 0, failures: [] };
 
       if (!staticOk || !formalGr.ok || !proseGr.ok) {
@@ -371,9 +358,9 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         attempts.push({
           attempt, builder_report: builderResult.report, builder_complete: builderResult.complete,
           gates: lastGates, verifier_verdict: "skip", verifier_breakdown: feedbackForNextAttempt,
-          steer_notes_delivered: [...builderProxy.deliveredSteers()], media: builderMedia.records,
+          steer_notes_delivered: [...builderOut.deliveredSteers], media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });
         continue;
       }
@@ -396,18 +383,9 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         "", verifierEnvSheet,
       ].join("\n");
 
-      const verifierProxy = await startAnthropicProxy({
-        realApiKey: opts.anthropicApiKey,
-        role: "verifier",
-        budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
-        secrets: supervisor.secrets,
-        omitThinking,
-        onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
-      });
-
       let verifierOutRun;
       try {
-        verifierOutRun = await runAgentSession({
+        verifierOutRun = await runHarnessSession(harness, {
           role: "verifier",
           model: config.models.verifier,
           prompt: verifierPrompt,
@@ -415,22 +393,22 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           workspaceDir: verifierWorktree,
           homeDir: verifierHome,
           outDir: verifierOut,
-          proxyUrl: verifierProxy.url,
-          proxyToken: verifierProxy.token,
+          budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
+          omitThinking,
           timeoutMs: config.limits.step_time_budget_sec * 1000,
-          forbiddenSecrets: [opts.anthropicApiKey, ...supervisor.secrets],
+          forbiddenSecrets,
+          onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
         });
       } finally {
-        await verifierProxy.close();
         try { gitOut(opts.repoDir, ["worktree", "remove", "--force", verifierWorktree]); } catch { /* ignore */ }
       }
 
-      totalSpent += verifierProxy.spentUsd();
+      totalSpent += verifierOutRun.spentUsd;
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
       const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
       const verifierTrajPath = `runs/${runId}/trajectories/verifier-attempt-${attempt}.jsonl.gz`;
-      mediaUploads.push({ path: verifierTrajPath, bytes: verifierProxy.exportTrajectoryGz() });
+      mediaUploads.push({ path: verifierTrajPath, bytes: verifierOutRun.trajectoryGz });
 
       lastGates = {
         static: "pass",
@@ -442,10 +420,10 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       attempts.push({
         attempt, builder_report: builderResult.report, builder_complete: builderResult.complete,
         gates: lastGates, verifier_verdict: verifierResult.verdict, verifier_breakdown: verifierResult.breakdown,
-        steer_notes_delivered: [...builderProxy.deliveredSteers()],
+        steer_notes_delivered: [...builderOut.deliveredSteers],
         media: [...builderMedia.records, ...verifierMedia.records],
         trajectories: { builder: builderTrajPath, verifier: verifierTrajPath },
-        cost_usd: Math.round((builderProxy.spentUsd() + verifierProxy.spentUsd()) * 100) / 100,
+        cost_usd: Math.round((builderOut.spentUsd + verifierOutRun.spentUsd) * 100) / 100,
         duration_sec: Math.round((Date.now() - attemptStart) / 1000),
       });
 
@@ -537,7 +515,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         blockedReason,
         artifacts: presenterArtifacts,
         mediaCommitSha,
-        apiKey: opts.anthropicApiKey,
+        harness,
         model: config.models.chief_of_staff,
         sandboxSecrets,
       });
@@ -610,6 +588,8 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       cost_usd: Math.round(totalSpent * 100) / 100, outcome: finalOutcome, gates: lastGates,
       attempts, sandbox_edits: [...supervisor.recordedEdits],
       ...(mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {}),
+      harness_driver: harness.driver,
+      billing_mode: harness.billingMode,
     };
 
     const nextItem: WorkItemDoc = {

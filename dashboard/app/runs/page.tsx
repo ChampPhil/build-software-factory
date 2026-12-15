@@ -171,7 +171,7 @@ function AllRuns() {
                   <span role="cell">{pipelineOf(r)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
                   <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? (r.outcome === "running" ? `${since(r.started_at) || "just now"} so far` : "Not running") : dur(r.duration_sec)}</span>
-                  <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : usd(r.cost)}</span>
+                  <span role="cell" className="r nw">{stateRunByWorkItem.get(r.work_item)?.billing_mode === "subscription" ? "Included" : stateRunByWorkItem.get(r.work_item)?.billing_mode === "credits" ? "Credits" : unmeasured(r) ? "Not measured" : usd(r.cost)}</span>
                 </Link>
               );
             })}

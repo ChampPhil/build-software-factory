@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
+import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import { loadFactoryConfig } from "../state/store.js";
 
@@ -38,12 +39,13 @@ export async function runCheckLocal(opts: { readonly repoDir: string; readonly i
   if (formalRes.ok && formalRes.ran > 0) lines.push(`PASS  guardrails:formal (${formalRes.ran})`);
 
   if (opts.includeProse) {
-    const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
-    if (apiKey) {
-      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+    const cfg = loadFactoryConfig(opts.repoDir);
+    const harness = resolveHarness(cfg, process.env, opts.anthropicApiKey);
+    if (hasHarnessAuth(harness)) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, harness, model: cfg.models.prose });
       for (const f of proseRes.failures) { ok = false; lines.push(`FAIL  prose:${f.id} (${f.title})\n${f.detail}`); }
       if (proseRes.ok && proseRes.ran > 0) lines.push(`PASS  guardrails:prose (${proseRes.ran})`);
-    } else lines.push("SKIP  guardrails:prose (set ANTHROPIC_API_KEY to enable)");
+    } else lines.push("SKIP  guardrails:prose (run ./.factory/bin/bsf connect to enable)");
   }
   return { ok, summary: lines.join("\n") };
 }
