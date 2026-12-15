@@ -22559,16 +22559,23 @@ async function runChiefOfStaff(opts) {
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match2 = envelopes.find((e) => e.envelope.kind === "approve" && (!opts.inboxId || e.envelope.id === opts.inboxId));
     if (!match2 || match2.envelope.kind !== "approve") return;
-    const chat = await store.readChat(match2.envelope.chat_id) ?? {
+    const approveEnv = match2.envelope;
+    const chat = await store.readChat(approveEnv.chat_id) ?? {
       schema: "chat/1",
-      id: match2.envelope.chat_id,
-      title: match2.envelope.spec.title,
+      id: approveEnv.chat_id,
+      title: approveEnv.spec.title,
       created_at: (/* @__PURE__ */ new Date()).toISOString(),
       updated_at: (/* @__PURE__ */ new Date()).toISOString(),
       spent_usd: 0,
       turns: []
     };
-    await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: match2.envelope.spec, actor: match2.envelope.actor });
+    const state = await store.readState();
+    const existing = state?.open_items.find(
+      (i) => i.chat_id === chat.id && i.title === approveEnv.spec.title && i.spec_version === approveEnv.spec.version
+    );
+    if (!existing) {
+      await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: approveEnv.spec, actor: approveEnv.actor });
+    }
     await deleteInboxRef(opts.gh, match2.ref);
     return;
   }
@@ -22576,24 +22583,30 @@ async function runChiefOfStaff(opts) {
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match2 = envelopes.find((e) => e.envelope.kind === "apply_definition_edit" && (!opts.inboxId || e.envelope.id === opts.inboxId));
     if (!match2 || match2.envelope.kind !== "apply_definition_edit") return;
-    const chat = await store.readChat(match2.envelope.chat_id) ?? {
+    const editEnv = match2.envelope;
+    const chat = await store.readChat(editEnv.chat_id) ?? {
       schema: "chat/1",
-      id: match2.envelope.chat_id,
-      title: match2.envelope.edit.summary,
+      id: editEnv.chat_id,
+      title: editEnv.edit.summary,
       created_at: (/* @__PURE__ */ new Date()).toISOString(),
       updated_at: (/* @__PURE__ */ new Date()).toISOString(),
       spent_usd: 0,
       turns: []
     };
-    await applyDefinitionEdit({
-      gh: opts.gh,
-      repoDir: opts.repoDir,
-      store,
-      chat,
-      edit: match2.envelope.edit,
-      actor: match2.envelope.actor,
-      secrets: apiKey ? [apiKey] : []
-    });
+    const alreadyApplied = chat.turns.some(
+      (t) => t.proposed_definition_edit?.id === editEnv.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha)
+    );
+    if (!alreadyApplied) {
+      await applyDefinitionEdit({
+        gh: opts.gh,
+        repoDir: opts.repoDir,
+        store,
+        chat,
+        edit: editEnv.edit,
+        actor: editEnv.actor,
+        secrets: apiKey ? [apiKey] : []
+      });
+    }
     await deleteInboxRef(opts.gh, match2.ref);
     return;
   }

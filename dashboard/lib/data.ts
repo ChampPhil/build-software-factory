@@ -96,7 +96,11 @@ export function usePolled<T>(
   }, [...deps]);
 
   useEffect(() => {
-    if (!hasLoad) return;
+    if (!hasLoad) {
+      tick.current += 1;
+      setResult({ state: "loading" });
+      return;
+    }
     void run();
     if (!visible) return;
     const id = setInterval(() => void run(), everyMs);
