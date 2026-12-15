@@ -8,12 +8,12 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ -f "$here/bsf.mjs" ]; then exec node "$here/bsf.mjs" "$@"; fi
 base="${TMPDIR:-/tmp}"
-dir="$base/bsf-793d22fb7efe"
+dir="$base/bsf-8ce6b73219d0"
 if [ ! -f "$dir/bsf.mjs" ]; then
   tmp=$(mktemp -d "$base/bsf-unpack.XXXXXX")
   tar -xzf "$here/runner.tgz" -C "$tmp"
   if mkdir "$dir" 2>/dev/null; then
-    mv "$tmp/schema" "$tmp/vendor" "$dir/"
+    mv "$tmp/schema" "$dir/"
     mv "$tmp/bsf.mjs" "$dir/bsf.mjs"
     rmdir "$tmp"
   else

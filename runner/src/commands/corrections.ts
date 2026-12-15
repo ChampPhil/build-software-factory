@@ -1,4 +1,29 @@
-import { scoreCorrection, redact } from "./mine.js";
+/** Basic secret redaction + lightweight local correction scorer. */
+function redact(text: string): string {
+  return text
+    .replace(/\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})\b/g, "[redacted]")
+    .replace(/-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g, "[redacted-key]");
+}
+
+function scoreCorrection(text: string): { readonly confidence: number; readonly signals: readonly string[] } {
+  const t = text.trim();
+  if (t.length < 8) return { confidence: 0, signals: [] };
+  let confidence = 0;
+  const signals: string[] = [];
+  if (/\b(?:no[,.!\s]|wrong|incorrect|don'?t|do not|never|always|instead|stop|avoid|must not|should not)\b/i.test(t)) {
+    confidence += 0.45;
+    signals.push("negation_or_directive");
+  }
+  if (/\b(?:use|keep|put|make|write|handle|return|check|test|run)\b/i.test(t)) {
+    confidence += 0.25;
+    signals.push("action_verb");
+  }
+  if (/\b(?:rule|guardrail|convention|pattern|every time|from now on|in this repo)\b/i.test(t)) {
+    confidence += 0.35;
+    signals.push("standing_rule");
+  }
+  return { confidence: Math.min(1, confidence), signals };
+}
 
 /**
  * What counts as a human correcting an agent, wherever it happens.

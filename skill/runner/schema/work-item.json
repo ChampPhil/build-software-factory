@@ -1,465 +1,53 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://build-software-factory.dev/schema/work-item.json",
-  "title": "Work item",
-  "description": "One standard work item, written by intake from any trigger. Doc 09.",
+  "title": "Work item (work-item/2)",
   "type": "object",
   "required": [
     "schema",
     "id",
-    "created_at",
-    "source",
-    "trigger_class",
     "pipeline",
+    "status",
     "title",
-    "status"
+    "issue",
+    "pr",
+    "branch",
+    "spec_markdown",
+    "spec_version",
+    "agreed_at",
+    "attempts",
+    "spent_usd",
+    "blocked_reason",
+    "waiting",
+    "created_at",
+    "updated_at"
   ],
   "additionalProperties": false,
   "properties": {
-    "schema": {
-      "const": "work-item/1"
-    },
-    "id": {
-      "$ref": "_common.json#/$defs/workItemId"
-    },
-    "created_at": {
-      "$ref": "_common.json#/$defs/timestamp"
-    },
-    "source": {
-      "type": "object",
-      "required": [
-        "kind",
-        "actor"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "issue",
-            "issue_comment",
-            "review_comment",
-            "pr",
-            "schedule",
-            "ci_failure",
-            "dashboard",
-            "review",
-            "conflict",
-            "correction",
-            "practice"
-          ]
-        },
-        "ref": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "actor": {
-          "type": "string",
-          "minLength": 1
-        },
-        "via": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "enum": [
-            "slack",
-            "linear",
-            "sentry",
-            null
-          ]
-        }
-      }
-    },
-    "trigger_class": {
-      "$ref": "_common.json#/$defs/triggerClass"
-    },
-    "pipeline": {
-      "$ref": "_common.json#/$defs/pipeline"
-    },
-    "title": {
-      "type": "string",
-      "minLength": 1
-    },
-    "body": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "priority": {
-      "type": "string",
-      "enum": [
-        "high",
-        "normal"
-      ],
-      "default": "normal"
-    },
-    "fingerprint": {
-      "$ref": "_common.json#/$defs/sha256"
-    },
+    "schema": { "const": "work-item/2" },
+    "id": { "$ref": "_common.json#/$defs/workItemId" },
+    "pipeline": { "$ref": "_common.json#/$defs/pipeline" },
     "status": {
       "type": "string",
-      "enum": [
-        "queued",
-        "running",
-        "in_review",
-        "queued_to_merge",
-        "merged",
-        "escalated",
-        "duplicate",
-        "rejected",
-        "waiting_trust",
-        "needs_info",
-        "in_conversation"
-      ]
+      "enum": ["proposed", "queued", "running", "pr_open", "merged", "blocked", "escalated", "dropped"]
     },
-    "triage_reason": {
-      "type": "string",
-      "description": "Why triage ended the run, in the words the author is shown. Set for needs_info (the question), out_of_scope and duplicate. The factory posts this to the source thread itself, and a job that runs whatever happened to the roles reads it back \u2014 so a run whose role died still tells whoever asked for it what became of their request."
-    },
-    "runs": {
-      "type": "array",
-      "description": "Only the runs this item started. Where a finding came from is found_in.",
-      "items": {
-        "$ref": "_common.json#/$defs/runId"
-      }
-    },
-    "blocked": {
-      "type": "object",
-      "description": "Why the factory is holding this request: a reason, and the one action that clears it. One state, read by the run, the issue comment and every dashboard page. While it is set nothing dispatches the item, so no attempt starts while the block is unchanged.",
-      "additionalProperties": false,
-      "required": ["kind", "reason", "action", "since"],
-      "properties": {
-        "kind": { "enum": ["settings", "person", "base_red", "budget", "other"] },
-        "who": { "enum": ["factory", "builder", "you", "account", "wait"], "description": "Who can clear it: the factory (a retry), the builder (the code), you (an answer, setting or secret), the account owner (billing, plan), or nobody yet (an outage or rate limit: wait)." },
-        "reason": { "type": "string", "description": "Plain words: what it is waiting for." },
-        "action": { "type": "string", "description": "The one thing that clears it, in plain words." },
-        "since": { "type": "string", "format": "date-time" },
-        "ref": { "type": ["string", "null"], "description": "Where to act: a dashboard path or an issue/PR reference." }
-      }
-    },
-    "waiting": {
-      "type": "object",
-      "description": "Why this request is parked or being worked on, written when the factory decides: what it is waiting for, what ends the wait, and since when. The pull request page shows it, so a change never sits with no reason. Removed when a run takes the item again.",
-      "additionalProperties": false,
-      "required": ["state", "for", "ends_when", "since"],
-      "properties": {
-        "state": { "type": "string", "description": "The decision that parked it." },
-        "for": { "type": "string", "description": "Plain words: what it is waiting for." },
-        "ends_when": { "type": "string", "description": "Plain words: what ends the wait." },
-        "since": { "type": "string", "format": "date-time" },
-        "acting": { "const": true, "description": "The factory is doing the next thing itself (a builder attempt); nobody else is waited on." }
-      }
-    },
-    "build_anyway": {
-      "type": "boolean",
-      "description": "A person said to build although the base branch already fails its checks (/build-anyway). The result is marked as built on a failing base."
-    },
-    "found_in": {
-      "type": "array",
-      "description": "For an item filed by review: the runs its findings came from. Evidence, never this item's own runs, so closing this item's PR touches none of them.",
-      "items": {
-        "$ref": "_common.json#/$defs/runId"
-      }
-    },
-    "pr": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "minimum": 1
-    },
-    "parent": {
-      "oneOf": [
-        {
-          "$ref": "_common.json#/$defs/workItemId"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "related": {
-      "type": "array",
-      "items": {
-        "$ref": "_common.json#/$defs/workItemId"
-      }
-    },
-    "spec": {
-      "oneOf": [
-        {
-          "type": "null"
-        },
-        {
-          "type": "object",
-          "required": [
-            "plan",
-            "acceptance_checks"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "plan": {
-              "type": "string",
-              "minLength": 1,
-              "description": "What changes, behavior before and after. The spec check holds a new plan to at most 3 sentences and 400 characters, so the limit is on writing one and not on reading one an earlier release stored."
-            },
-            "conflicts": {
-              "description": "Where the repository's own rules require something the factory cannot do here. Not empty means the build does not start: the person who asked is asked what to do first. Leave the file out of files.",
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["file", "rule", "limit", "instead"],
-                "additionalProperties": false,
-                "properties": {
-                  "file": { "type": "string", "minLength": 1, "description": "The file the repository's rules require." },
-                  "rule": { "type": "string", "minLength": 1, "description": "Where the repository requires it: the file and heading of its own rule." },
-                  "limit": { "type": "string", "minLength": 1, "description": "What stops the factory from writing it." },
-                  "instead": { "type": "string", "minLength": 1, "description": "What the plan would do if the person says to go on without it." }
-                }
-              }
-            },
-            "review_files": {
-              "description": "Set by the factory, from the plan's files: the ones this pipeline may change only if a person reviews them. The pull request asks for that review.",
-              "type": "array",
-              "items": { "type": "string" }
-            },
-            "files": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "feature_folders": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "acceptance_checks": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1
-            },
-            "ui_change": {
-              "type": "boolean",
-              "description": "True when the change alters anything a person sees or does in a browser. A video of it working may be attached. Its absence does not fail the pull request check. Product work still needs a screenshot, a side-effect proof, and a diagram."
-            },
-            "tests_added": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "tests_changed": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Older specs listed the existing test files a build would change. Nothing reads it now: a test edit is ordinary code."
-            },
-            "research": {
-              "description": "What the spec found and where, one entry per finding its decisions rest on. A source starts with a reference \u2014 a repo path or path:line, an http(s) URL, or \"ran: <command>\" for an experiment the spec ran \u2014 optionally followed by a note.",
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "claim",
-                  "source"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "claim": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "source": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              }
-            }
-          }
-        }
-      ]
-    },
-    "merged_at": {
-      "$ref": "_common.json#/$defs/timestamp",
-      "description": "When the item's PR merged. Set when the PR closes merged."
-    },
-    "closed_at": {
-      "$ref": "_common.json#/$defs/timestamp",
-      "description": "When the item's PR closed without merging."
-    },
-    "previous_prs": {
-      "type": "array",
-      "items": {
-        "type": "integer",
-        "minimum": 1
-      },
-      "description": "PRs this item had before its current one: each was rebuilt on main as the next after it conflicted. An approval on one carries to the next when the rebuilt change adds the same lines and removes nothing new."
-    },
-    "requeues": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "How many times a run ended without finishing and the factory put this item back in the queue. At 2 it stops and asks a person."
-    },
-    "reverifies": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "How many times in a row the verifier could not run its checks on the current commit, so the change was never judged and no attempt was used. At 2 it stops and asks a person."
-    },
-    "gate_reruns": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "How many times the factory re-ran gates that never reported on the current commit. At 1 it stops and asks a person."
-    },
-    "revisions": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "How many times a trusted person's review comment sent this change back to the builder. Capped, so one comment thread cannot spend without limit."
-    },
-    "nudged_at": {
-      "$ref": "_common.json#/$defs/timestamp",
-      "description": "When the factory last reminded a person that this item is waiting on them. One reminder per wait, so it never nags."
-    },
-    "request_kind": {
-      "type": "string",
-      "enum": [
-        "feature",
-        "bug",
-        "harden",
-        "tidy"
-      ],
-      "description": "The kind of work chosen on an issue form or the dashboard when the request was filed. Absent on bare issues where nobody chose a kind."
-    },
-    "last_error": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "maxLength": 600,
-      "description": "Why the most recent failed step stopped or requeued this item, in plain language for the dashboard."
-    },
-    "goal": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "maxLength": 600,
-      "description": "What should be true when the work is done, in the requester's words. Optional."
-    },
-    "success_check": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "maxLength": 600,
-      "description": "One concrete check that proves the goal. Written by the chief of staff. Optional."
-    },
-    "routing": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "by",
-        "reason",
-        "at"
-      ],
-      "description": "Who chose this item's pipeline and why. Optional.",
-      "properties": {
-        "by": {
-          "enum": [
-            "chief_of_staff",
-            "table",
-            "person"
-          ]
-        },
-        "reason": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "at": {
-          "$ref": "_common.json#/$defs/timestamp"
-        },
-        "from": {
-          "type": "string"
-        },
-        "pending": {
-          "type": "boolean"
-        },
-        "detail": {
-          "type": "string",
-          "maxLength": 400,
-          "description": "Why the chief of staff gave no answer, when the table's route stands."
-        },
-        "overrides": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "at",
-              "by",
-              "from",
-              "to"
-            ],
-            "properties": {
-              "at": {
-                "$ref": "_common.json#/$defs/timestamp"
-              },
-              "by": {
-                "type": "string"
-              },
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      }
-    },
-    "promises": {
-      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one. The conversation holds a new promise to one outcome in at most 160 characters, so the limit is on writing one and not on reading one an earlier release stored.",
-      "type": "array",
-      "maxItems": 40,
-      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
-    },
-    "agreed": {
-      "description": "The rest of what the person agreed to in the conversation, beside the promises: every field of the agreed summary reaches here, so no step builds without it.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "build", "decisions", "left_out"],
-      "properties": {
-        "version": { "type": "integer", "minimum": 1 },
-        "build": { "type": "string", "description": "What the person will see or be able to do." },
-        "decisions": { "type": "array", "items": { "type": "string" } },
-        "left_out": { "type": "array", "description": "What was deliberately left out. The change must not offer or promise any of it.", "items": { "type": "string" } },
-        "details": { "type": "string" },
-        "goal": { "type": "string" }
-      }
-    },
-    "conflicts_raised": {
-      "description": "Conflicts the spec found between the repository's rules and what the factory can do, which the person was asked about. Kept so the next spec sees them and the answer.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["file", "rule", "limit", "instead"],
-        "additionalProperties": false,
-        "properties": {
-          "file": { "type": "string" },
-          "rule": { "type": "string" },
-          "limit": { "type": "string" },
-          "instead": { "type": "string" }
-        }
-      }
-    }
+    "title": { "type": "string", "minLength": 1 },
+    "chat_id": { "oneOf": [{ "$ref": "_common.json#/$defs/chatId" }, { "type": "null" }] },
+    "issue": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "pr": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "branch": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+    "spec_markdown": { "type": "string" },
+    "spec_version": { "type": "integer", "minimum": 1 },
+    "candidates": { "type": "integer", "enum": [1, 2] },
+    "latest_session_run_id": { "oneOf": [{ "$ref": "_common.json#/$defs/runId" }, { "type": "null" }] },
+    "builder_session_id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+    "revisions": { "type": "integer", "minimum": 0 },
+    "agreed_at": { "oneOf": [{ "$ref": "_common.json#/$defs/timestamp" }, { "type": "null" }] },
+    "attempts": { "type": "integer", "minimum": 0 },
+    "spent_usd": { "$ref": "_common.json#/$defs/usd" },
+    "blocked_reason": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+    "waiting": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+    "created_at": { "$ref": "_common.json#/$defs/timestamp" },
+    "updated_at": { "$ref": "_common.json#/$defs/timestamp" }
   }
 }

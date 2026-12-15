@@ -1,6 +1,9 @@
 import type { GitHub } from "./github.js";
 import type { GitData } from "./gitdata.js";
-import type { Loader } from "./config.js";
+
+export interface Loader {
+  read(path: string): Promise<string | null>;
+}
 
 /**
  * Read and write the factory's data refs.

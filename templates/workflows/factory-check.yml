@@ -1,0 +1,97 @@
+name: factory-check
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted]
+  merge_group:
+    types: [checks_requested]
+  check_suite:
+    types: [completed]
+  push:
+    branches: [__DEFAULT_BRANCH__]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Check protected path policy
+        env:
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+        run: |
+          ./.factory/bin/bsf check-pr policy --pr "${{ github.event.pull_request.number }}"
+
+  clear:
+    if: github.event_name == 'pull_request_target' && github.event.action != 'closed'
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Verify Factory-Clear
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: |
+          ./.factory/bin/bsf check-pr clear \
+            --pr "${{ github.event.pull_request.number }}" \
+            --sha "${{ github.event.pull_request.head.sha }}"
+
+  review:
+    if: github.event_name == 'pull_request_review' && github.event.review.state == 'changes_requested'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Resume Builder session on PR review feedback
+        env:
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          REVIEW_BODY: ${{ github.event.review.body }}
+        run: |
+          ./.factory/bin/bsf check-pr review \
+            --pr "${{ github.event.pull_request.number }}" \
+            --reviewer "${{ github.event.review.user.login }}" \
+            --default-branch "__DEFAULT_BRANCH__"
+
+  ci-failure:
+    if: >
+      github.event_name == 'check_suite' &&
+      github.event.check_suite.conclusion == 'failure' &&
+      github.event.check_suite.head_branch == '__DEFAULT_BRANCH__'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: File mainline CI repair item
+        env:
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+        run: |
+          ./.factory/bin/bsf check-pr ci-failure \
+            --suite "${{ github.event.check_suite.app.name }}" \
+            --sha "${{ github.event.check_suite.head_sha }}" \
+            --default-branch "__DEFAULT_BRANCH__"

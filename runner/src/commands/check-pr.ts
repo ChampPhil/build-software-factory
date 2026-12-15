@@ -1,0 +1,86 @@
+import type { Pipeline, WorkItemDoc } from "@bsf/shared";
+import type { GitHub } from "../lib/github.js";
+import { checkDiffPolicy, loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
+import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
+import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
+import { ulid } from "../lib/ids.js";
+
+export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly pipeline?: Pipeline }): Promise<{ readonly ok: boolean; readonly violations: readonly string[] }> {
+  const policy = loadPolicyConfig(opts.repoDir);
+  const files = await opts.gh.get<Array<{ filename: string }>>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
+  return checkDiffPolicy(files.map((f) => f.filename), opts.pipeline ?? "product_work", policy);
+}
+
+export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly headSha: string; readonly anthropicApiKey?: string }): Promise<{ readonly ok: boolean; readonly fastPath: boolean; readonly summary: string }> {
+  const store = new FactoryStore(opts.gh);
+  const state = await store.readState();
+  const matchedRun = state.recent_runs.find((r) => r.pr === opts.prNumber && r.outcome === "passed");
+  if (matchedRun) {
+    const fullRun = await store.readRun(matchedRun.id);
+    if (fullRun && fullRun.head_sha === opts.headSha && fullRun.outcome === "passed") {
+      await postClearCheck(opts.gh, opts.headSha, true, `Verified by Factory run ${fullRun.id}`);
+      return { ok: true, fastPath: true, summary: `Fast-path clear: SHA ${opts.headSha.slice(0, 7)} verified by ${fullRun.id}.` };
+    }
+  }
+  const files = await opts.gh.get<Array<{ filename: string }>>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
+  const changed = files.map((f) => f.filename);
+  const supervisor = new SandboxSupervisor(opts.repoDir, loadSandboxRecipe(opts.repoDir), parseSandboxSecretsEnv(process.env["FACTORY_SANDBOX_ENV"]));
+  const guardrails = loadGuardrails(opts.repoDir);
+  const checks = await supervisor.runChecks(opts.repoDir);
+  const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+  const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+  let proseOk = true;
+  if (opts.anthropicApiKey) {
+    const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+    proseOk = proseRes.ok;
+  }
+  const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
+  const summary = ok ? "All static, formal, and prose checks passed." : "One or more factory checks failed.";
+  await postClearCheck(opts.gh, opts.headSha, ok, summary);
+  return { ok, fastPath: false, summary };
+}
+
+async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string): Promise<void> {
+  try {
+    await gh.send("POST", `repos/${gh.repo}/check-runs`, {
+      name: "factory/clear", head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
+      completed_at: new Date().toISOString(), output: { title: ok ? "Factory-Clear passed" : "Factory-Clear failed", summary },
+    });
+  } catch { /* ignore */ }
+}
+
+export async function handlePrReviewRevision(opts: { readonly gh: GitHub; readonly prNumber: number; readonly reviewer: string; readonly reviewBody: string; readonly defaultBranch: string }): Promise<{ readonly dispatched: boolean; readonly reason: string }> {
+  const store = new FactoryStore(opts.gh);
+  const state = await store.readState();
+  const item = state.open_items.find((i) => i.pr === opts.prNumber);
+  if (!item) return { dispatched: false, reason: "PR is not a Factory work item." };
+  await store.data.updateJson<{ records: Array<Record<string, unknown>> }, void>(
+    "hooks/said.json",
+    (cur) => ({ next: { records: [...(cur?.records ?? []), { at: new Date().toISOString(), by: opts.reviewer, kind: "pr_review", pr: opts.prNumber, text: opts.reviewBody.slice(0, 2000) }].slice(-200) }, result: undefined }),
+    `hooks: record PR #${opts.prNumber} review`,
+  );
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    ref: opts.defaultBranch, inputs: { work_item: item.id, pipeline: item.pipeline, mode: "pr-revision" },
+  });
+  return { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` };
+}
+
+export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly suiteName: string; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
+  if (/^factory-/i.test(opts.suiteName)) return { created: false };
+  const store = new FactoryStore(opts.gh);
+  const state = await store.readState();
+  const title = `Fix failing CI check: ${opts.suiteName}`;
+  if (state.open_items.some((i) => i.title === title && i.status !== "merged" && i.status !== "dropped")) return { created: false };
+  const now = new Date().toISOString();
+  const id = `wi_${ulid()}`;
+  const item: WorkItemDoc = {
+    schema: "work-item/2", id, pipeline: "product_work", status: "queued", title, issue: null, pr: null, branch: null,
+    spec_markdown: `Mainline CI suite **${opts.suiteName}** failed on commit \`${opts.headSha}\`. Diagnose and fix the root cause.`,
+    spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
+  };
+  await store.saveWorkAndRun(item);
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "product_work", mode: "standard" },
+  });
+  return { created: true, workItemId: id };
+}

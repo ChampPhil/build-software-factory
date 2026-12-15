@@ -1,0 +1,65 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { WorkItemDoc } from "@bsf/shared";
+import type { GitHub } from "../lib/github.js";
+import { FactoryStore, loadFactoryConfig } from "../state/store.js";
+import { ulid } from "../lib/ids.js";
+
+export function readTrustedFactoryRepo(repoDir: string): string | null {
+  const wf = join(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync(wf, "utf8"));
+  return m?.[1] ?? null;
+}
+
+export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoDir: string; readonly job: "garden" | "harden" | "upgrade"; readonly defaultBranch: string }): Promise<{ readonly status: string; readonly workItemId?: string }> {
+  const store = new FactoryStore(opts.gh);
+  const config = loadFactoryConfig(opts.repoDir);
+  const state = await store.readState();
+
+  if (opts.job === "upgrade") {
+    const trusted = readTrustedFactoryRepo(opts.repoDir);
+    return { status: trusted ? `checked trusted release source ${trusted}` : "skipped: FACTORY_REPOSITORY not found" };
+  }
+  if (opts.job === "garden") {
+    if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {
+      return { status: "skipped: gardening run already active" };
+    }
+    const now = new Date().toISOString();
+    const id = `wi_${ulid()}`;
+    const item: WorkItemDoc = {
+      schema: "work-item/2", id, pipeline: "gardening", status: "queued", title: "Scheduled codebase tidy",
+      issue: null, pr: null, branch: null,
+      spec_markdown: `Inspect up to ${config.limits.files_per_tidy_pr} recently changed files for dead code or guardrail drift and clean them up safely.`,
+      spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
+    };
+    await store.saveWorkAndRun(item);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "gardening", mode: "standard" },
+    });
+    return { status: `dispatched gardening item ${id}`, workItemId: id };
+  }
+
+  const said = await store.data.readJson<{ records?: Array<{ text?: string; kind?: string }> }>("hooks/said.json");
+  const signals = said?.records ?? [];
+  const failedRuns = state.recent_runs.filter((r) => r.outcome === "failed" || r.outcome === "blocked").slice(0, 5);
+  if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
+  const now = new Date().toISOString();
+  const id = `wi_${ulid()}`;
+  const item: WorkItemDoc = {
+    schema: "work-item/2", id, pipeline: "hardening", status: "queued", title: "Scheduled hardening guardrail pass",
+    issue: null, pr: null, branch: null,
+    spec_markdown: [
+      "Review recurring feedback/failure signals below and turn generalizable lessons into path-glob guardrails in `.factory/guardrails/guardrails.yaml` (run `bsf guardrails sync`).",
+      "", "## Signals",
+      ...signals.slice(-15).map((s) => `- (${s.kind ?? "feedback"}) ${s.text ?? ""}`),
+      ...failedRuns.map((r) => `- Recent ${r.outcome} run ${r.id}: ${r.title}`),
+    ].join("\n"),
+    spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
+  };
+  await store.saveWorkAndRun(item);
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "hardening", mode: "standard" },
+  });
+  return { status: `dispatched hardening item ${id}`, workItemId: id };
+}

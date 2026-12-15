@@ -38,7 +38,6 @@ jobs:
       - name: typecheck the pieces outside the workspaces
         run: |
           npx tsc -p worker/tsconfig.json
-          npx tsc -p adapters/tsconfig.json
 
       - name: lint
         run: npm run lint
@@ -102,16 +101,20 @@ jobs:
         working-directory: runner
         run: >
           npx vitest run --testTimeout=60000
-          test/portable-spawn.test.ts test/post-comment.test.ts test/runner-pin.test.ts
-          test/uninstall.test.ts test/skill-package.test.ts test/skill.test.ts
-          test/workflow-permissions.test.ts test/templates.test.ts
+          test/agent-runner.test.ts test/anthropic-proxy.test.ts
+          test/streamline-schemas.test.ts test/streamline-core.test.ts
+          test/corpus-and-guardrails.test.ts
       - name: install into a fresh repository and start the runner through bsf.cmd
         run: |
           iso="$RUNNER_TEMP/iso"
           mkdir -p "$iso" && cd "$iso" && git init -q
           node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into "$iso"
           grep -q "software factory: line endings" .gitattributes
-          test -f .github/aw/actions-lock.json
+          test -f .github/workflows/factory-chat.yml
+          test -f .github/workflows/factory-work.yml
+          test -f .github/workflows/factory-check.yml
+          test -f .github/workflows/factory-schedule.yml
+          test -f .factory/prompts/builder.md
           cmd.exe //d //c ".factory\\bin\\bsf.cmd --version"
 
   # The skill is installed with `npx skills add ChampPhil/build-software-factory`,
@@ -243,7 +246,7 @@ jobs:
         env:
           BSF_FORMAL_REAL: "1"
         run: |
-          npx vitest run test/gates-run.test.ts test/rulepack.test.ts test/formal-fixtures.test.ts \
+          npx vitest run test/corpus-and-guardrails.test.ts test/streamline-core.test.ts \
             --reporter=default --reporter=json --outputFile=/tmp/gates.json
 
       - name: every gate test must have actually run
@@ -307,14 +310,14 @@ jobs:
         working-directory: runner
         env:
           BSF_SANDBOX_CORPUS: "1"
-        run: npx vitest run test/sandbox-run.test.ts test/sandbox-edit.test.ts
+        run: npx vitest run test/agent-runner.test.ts test/anthropic-proxy.test.ts
       - name: cold, warm and restore trials, and the fault cases
         working-directory: runner
         env:
           BSF_SANDBOX_CORPUS: "1"
         run: |
           npm run build
-          npx vitest run test/sandbox-corpus.test.ts \
+          npx vitest run test/corpus-and-guardrails.test.ts \
             --reporter=default --reporter=json --outputFile=/tmp/corpus.json
       - name: every corpus test must have actually run
         run: |
