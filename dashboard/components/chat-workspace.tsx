@@ -522,13 +522,19 @@ function PipelineResultView({
       </div>
 
       <div className="chat-gate-row">
-        <span className={`chat-gate g-${gates.static}`}>Static: {gates.static}</span>
-        <span className={`chat-gate g-${gates.formal}`}>Formal: {gates.formal}</span>
-        <span className={`chat-gate g-${gates.prose}`}>Prose: {gates.prose}</span>
-        <span className={`chat-gate g-${gates.verifier}`}>Verifier: {gates.verifier}</span>
+        {gates.static === "skip" && gates.formal === "skip" && gates.prose === "skip" && gates.verifier === "skip" ? (
+          <span className="chat-gate g-skip">Checks did not run yet</span>
+        ) : (
+          <>
+            <span className={`chat-gate g-${gates.static}`}>Static: {gates.static === "pass" ? "Passed" : gates.static === "fail" ? "Failed" : gates.static === "blocked" ? "Blocked" : "Skipped"}</span>
+            <span className={`chat-gate g-${gates.formal}`}>Formal: {gates.formal === "pass" ? "Passed" : gates.formal === "fail" ? "Failed" : gates.formal === "blocked" ? "Blocked" : "Skipped"}</span>
+            <span className={`chat-gate g-${gates.prose}`}>Prose: {gates.prose === "pass" ? "Passed" : gates.prose === "fail" ? "Failed" : gates.prose === "blocked" ? "Blocked" : "Skipped"}</span>
+            <span className={`chat-gate g-${gates.verifier}`}>Verifier: {gates.verifier === "pass" ? "Passed" : gates.verifier === "fail" ? "Failed" : gates.verifier === "blocked" ? "Blocked" : "Skipped"}</span>
+          </>
+        )}
       </div>
 
-      {result.summary && <p className="chat-result-summary">{result.summary}</p>}
+      {result.summary && <p className="chat-result-summary">{result.summary.replace(/\.{2,}/g, ".")}</p>}
 
       {result.media && result.media.length > 0 && (
         <div className="chat-artifacts-grid">

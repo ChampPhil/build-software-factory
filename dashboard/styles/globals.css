@@ -90,7 +90,7 @@ kbd { font: 600 .75rem var(--mono); border: 1px solid var(--rule); border-bottom
 .acts.end { justify-content: flex-end; }
 .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .9s linear infinite; vertical-align: -1px; margin-right: .2rem; }
 @keyframes spin { to { rotate: 360deg; } }
-.badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; font-weight: 600; padding: .15rem .6rem; border-radius: 999px; background: var(--busy-wash); color: var(--ink-2); white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; font-weight: 600; padding: .18rem .62rem; border-radius: 999px; background: var(--busy-wash); color: var(--ink-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .badge.you { background: var(--you-wash); color: var(--you); }
 .badge.stop { background: var(--stop-wash); color: var(--stop); }
 .badge.done { background: var(--done-wash); color: var(--done); }
@@ -281,7 +281,9 @@ body { overflow-wrap: anywhere; }
 .seg button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
 .seg button[aria-selected="true"] span { color: inherit; opacity: .7; }
 .table { background: var(--sheet); border-radius: var(--r-media); box-shadow: inset 0 0 0 1px var(--rule); overflow: hidden; }
-.tr { display: grid; gap: 1rem; align-items: center; padding: .85rem 1.25rem; border-top: 1px solid var(--rule); text-decoration: none; }
+.tr { display: grid; gap: 1rem; align-items: center; padding: .85rem 1.25rem; border-top: 1px solid var(--rule); text-decoration: none; transition: background .12s ease; }
+.tr > span { min-width: 0; overflow: hidden; }
+.req-block-note { display: block; color: var(--you); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .2rem; }
 .tr:first-child { border-top: 0; }
 a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%, var(--paper)); }
 .tr.th { color: var(--ink-3); font-size: .85rem; font-weight: 600; padding-block: .6rem; background: var(--paper); }
@@ -1514,17 +1516,29 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-send-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---------- Run X-Ray Trajectory Drawer ---------- */
-.xray-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .45); display: flex; justify-content: flex-end; }
-.xray-drawer { width: min(640px, 100vw); height: 100dvh; background: var(--sheet); border-left: 1px solid var(--rule); display: flex; flex-direction: column; box-shadow: var(--shadow); }
-.xray-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--rule); }
-.xray-kicker { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--you); }
-.xray-head h3 { margin: .15rem 0 0; font-size: 1.05rem; }
-.xray-body { flex: 1; overflow-y: auto; padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .55rem; }
-.xray-card { border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--paper); }
-.xray-row { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: .55rem .75rem; border: 0; background: transparent; cursor: pointer; font-size: .86rem; text-align: left; }
-.xray-row-left { display: inline-flex; align-items: center; gap: .45rem; }
-.xray-meta { font-size: .76rem; font-family: var(--mono); color: var(--ink-3); }
-.xray-pre { margin: 0; padding: .75rem; border-top: 1px solid var(--rule); background: var(--sheet); font: .8rem/1.5 var(--mono); overflow-x: auto; max-height: 320px; white-space: pre-wrap; word-break: break-word; }
+.xray-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .48); backdrop-filter: blur(2px); display: flex; justify-content: flex-end; }
+.xray-drawer { width: min(680px, 100vw); height: 100dvh; background: var(--sheet); border-left: 1px solid var(--rule); display: flex; flex-direction: column; box-shadow: var(--shadow); }
+.xray-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--rule); flex-shrink: 0; }
+.xray-head-info { min-width: 0; }
+.xray-kicker { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--you); }
+.xray-head h3 { margin: .15rem 0 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xray-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .6rem 1.25rem; border-bottom: 1px solid var(--rule); background: var(--paper); flex-shrink: 0; }
+.xray-filters { display: flex; flex-wrap: wrap; gap: .25rem; }
+.xray-filters button { border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); border-radius: 999px; padding: .22rem .65rem; font-size: .78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.xray-filters button.on { background: var(--you); border-color: var(--you); color: var(--you-ink); }
+.xray-toolbar-right { display: inline-flex; align-items: center; gap: .75rem; }
+.xray-cost { font: 600 .8rem var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.xray-empty { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink-3); font-size: .9rem; padding: 1rem 0; }
+.xray-body { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .55rem; }
+.xray-card { flex-shrink: 0; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--paper); }
+.xray-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem .8rem; border: 0; background: transparent; color: var(--ink); cursor: pointer; font-size: .86rem; text-align: left; }
+.xray-row:hover { background: color-mix(in oklab, var(--sheet) 60%, var(--paper)); }
+.xray-row-left { display: inline-flex; align-items: center; gap: .45rem; min-width: 0; flex: 1; }
+.xray-row-left svg { flex-shrink: 0; }
+.xray-row-left strong { flex-shrink: 0; font-weight: 600; }
+.xray-preview { color: var(--ink-3); font-family: var(--mono); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xray-meta { flex-shrink: 0; font-size: .76rem; font-family: var(--mono); color: var(--ink-3); }
+.xray-pre { margin: 0; padding: .8rem; border-top: 1px solid var(--rule); background: var(--sheet); font: .8rem/1.55 var(--mono); overflow-x: auto; max-height: 360px; white-space: pre-wrap; word-break: break-word; }
 .xray-err { color: var(--stop); font-size: .92rem; }
 
 .chat-attach-btn { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 0; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
