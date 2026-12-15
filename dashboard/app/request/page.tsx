@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useBrainstorm, useIssue, useIssueComments, useRunFiles, useWorkItems } from "@/lib/data";
+import { useBrainstorm, useFactoryState, useIssue, useIssueComments, useRunFiles, useWorkItems } from "@/lib/data";
 import { canMove, MOVABLE } from "@/lib/routing";
 import { questionFrom } from "@/lib/questions";
 import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
@@ -46,6 +46,8 @@ function OneRequest() {
   const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
   const { client, ledger, issues, index, pendingRequests, version, ready, needs, live } = useApp();
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const L = ledger.state === "ready" ? ledger.data : null;
   const ids = [...new Set([...requestIds(L), ...(id === "" ? [] : [id])])];
   const docs = useWorkItems(client, ids);
@@ -61,6 +63,28 @@ function OneRequest() {
         : undefined;
   const doc: WorkItemDoc | undefined = id === "" ? undefined : docMap[id];
   if (request === undefined && doc !== undefined) request = fromDoc(doc, issueList);
+  const stateItem =
+    request === undefined && stateDoc !== null
+      ? stateDoc.open_items.find((i) => (id !== "" && i.id === id) || (issueNum !== null && i.issue === issueNum))
+      : undefined;
+  if (request === undefined && stateItem !== undefined) {
+    request = {
+      id: stateItem.id,
+      title: stateItem.title,
+      status: stateItem.status,
+      pipeline: stateItem.pipeline,
+      pr: stateItem.pr,
+      issue: stateItem.issue,
+      priority: "normal",
+      created_at: stateItem.created_at,
+      merged_at: null,
+      open: true,
+      ...(stateItem.blocked_reason
+        ? { blocked: { kind: "person" as const, who: "you" as const, reason: stateItem.blocked_reason, action: "Review in chat or PR", since: stateItem.updated_at, ref: null } }
+        : {}),
+      doc: null,
+    };
+  }
 
   const singleIssue = useIssue(client, request === undefined && issueNum !== null ? issueNum : null, version);
   if (request === undefined && issueNum !== null) {
@@ -84,7 +108,12 @@ function OneRequest() {
     }
   }
 
-  const runIds = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const runIds = [
+    ...new Set([
+      ...(index.state === "ready" ? (index.data?.recent_runs ?? []) : []),
+      ...(stateDoc?.recent_runs.map((r) => r.id) ?? []),
+    ]),
+  ];
   const runs = useRunFiles(client, runIds.slice(0, 40));
   const resolvedId = request !== undefined && request.pending === undefined && !request.id.startsWith("issue-") ? request.id : (id === "" ? null : id);
   const convo = useBrainstorm(client, resolvedId, version);
@@ -92,9 +121,10 @@ function OneRequest() {
 
   if (id === "" && issueNum === null) return <Missing why="No request was named in the address." />;
   if (
-    ledger.state === "loading" ||
+    (ledger.state === "loading" && factoryState.state === "loading") ||
     !ready ||
     docs.state === "loading" ||
+    (request === undefined && factoryState.state === "loading") ||
     (request === undefined && issueNum !== null && singleIssue.state === "loading")
   ) {
     return (

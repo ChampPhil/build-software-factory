@@ -223,7 +223,7 @@ export default function EnvScreen() {
   return (
     <main className="wrap">
       <Link className="back" href="/">
-        &larr; Back to briefing
+        &larr; Back to chat
       </Link>
 
       <header className="page-head env-head">

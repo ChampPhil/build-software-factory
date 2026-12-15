@@ -426,7 +426,20 @@ export function recordedTokens(step: { readonly tokens?: { readonly in: number; 
  * run: the run record whose steps are listed.
  */
 export function costBreakdown(run: RunFile): { rows: readonly CostRow[]; total: number } {
-  const rows: CostRow[] = run.steps.map((s) => {
+  const steps = (Array.isArray(run.steps) ? run.steps : []) as RunFile["steps"];
+  const attempts = (Array.isArray(run.attempts) ? run.attempts : []) as NonNullable<RunFile["attempts"]>;
+  if (steps.length === 0 && attempts.length > 0) {
+    const rows: CostRow[] = attempts.map((a) => ({
+      label: a.candidate ? `attempt ${a.attempt} (${a.candidate})` : `attempt ${a.attempt}`,
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      cached: 0,
+      costUsd: a.cost_usd,
+    }));
+    return { rows, total: run.cost_usd };
+  }
+  const rows: CostRow[] = steps.map((s) => {
     const tokens = recordedTokens(s);
     return {
       label: s.attempt === undefined ? s.role : `${s.role} · attempt ${s.attempt}`,
@@ -444,7 +457,15 @@ export function costBreakdown(run: RunFile): { rows: readonly CostRow[]; total: 
 
 /** True when the steps do not add up to the run's recorded total. */
 export function costMismatch(run: RunFile): number | null {
-  const summed = run.steps.reduce((a, s) => a + (s.cost_usd ?? 0), 0);
+  const steps = (Array.isArray(run.steps) ? run.steps : []) as RunFile["steps"];
+  if (steps.length === 0) {
+    const attempts = (Array.isArray(run.attempts) ? run.attempts : []) as NonNullable<RunFile["attempts"]>;
+    if (attempts.length === 0) return null;
+    const summed = attempts.reduce((a, s) => a + (s.cost_usd ?? 0), 0);
+    const diff = Math.round((run.cost_usd - summed) * 100) / 100;
+    return Math.abs(diff) < 0.01 ? null : diff;
+  }
+  const summed = steps.reduce((a, s) => a + (s.cost_usd ?? 0), 0);
   const diff = Math.round((run.cost_usd - summed) * 100) / 100;
   return Math.abs(diff) < 0.01 ? null : diff;
 }
