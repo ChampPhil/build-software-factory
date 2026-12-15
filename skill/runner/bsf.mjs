@@ -21777,10 +21777,25 @@ ${f.detail}`);
 }
 
 // src/commands/check-pr.ts
+var KNOWN_PIPELINES = /* @__PURE__ */ new Set(["product_work", "gardening", "hardening", "definition", "conflict"]);
 async function runCheckPrPolicy(opts) {
   const policy = loadPolicyConfig(opts.repoDir);
+  let pipeline = opts.pipeline;
+  if (!pipeline) {
+    try {
+      const pr = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`);
+      const ref = pr.head?.ref ?? "";
+      const match2 = /^factory\/([^/]+)\//.exec(ref);
+      if (match2?.[1] && KNOWN_PIPELINES.has(match2[1])) {
+        pipeline = match2[1];
+      } else if (!ref.startsWith("factory/")) {
+        return { ok: true, violations: [] };
+      }
+    } catch {
+    }
+  }
   const files = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
-  return checkDiffPolicy(files.map((f) => f.filename), opts.pipeline ?? "product_work", policy);
+  return checkDiffPolicy(files.map((f) => f.filename), pipeline ?? "product_work", policy);
 }
 async function runCheckPrClear(opts) {
   const store = new FactoryStore(opts.gh);
