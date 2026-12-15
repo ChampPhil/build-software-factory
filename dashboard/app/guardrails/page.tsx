@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useImprovement, useRunFiles } from "@/lib/data";
+import { useFactoryState, useImprovement, useRunFiles } from "@/lib/data";
 import { reviewDueNow, reviewInputFrom } from "@/lib/review-due";
 import { day, pct, plural } from "@/lib/view";
 import { GUARD_KINDS, auditSummary, groupByKind, oldCasesFor, oldCasesTotal, originWords, proposedOf, scopeWords, type GuardrailEntry } from "@/lib/guardrails";
@@ -17,7 +17,9 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
  * checked. Below that, the factory's review of its own recent work.
  */
 export default function Guardrails() {
-  const { client, guardrails, act, installed, compose, demo, index, held } = useApp();
+  const { client, guardrails, act, installed, compose, demo, index, held, version } = useApp();
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const improvement = useImprovement(client);
   const recent = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const runFiles = useRunFiles(client, recent.slice(0, 60));
@@ -41,7 +43,7 @@ export default function Guardrails() {
 
   return (
     <Page>
-      {nothing && <EmptyFactoryNote installed={installed} />}
+      {nothing && factoryState.state !== "loading" && stateDoc === null && <EmptyFactoryNote installed={installed} />}
       <div className="cols">
         <div className="main-col">
           <section>

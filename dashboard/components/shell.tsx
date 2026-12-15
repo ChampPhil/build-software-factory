@@ -492,7 +492,7 @@ function SignedIn({
 
   const app: App = {
     repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
-    toast, act, held: (key) => key in held, heldAll: held, ask, compose: () => router.push("/?new=1"),
+    toast, act, held: (key) => key in held, heldAll: held, ask, compose: (draft) => router.push(draft?.title ? `/?new=1&prefill=${encodeURIComponent(draft.title)}` : "/?new=1"),
     pendingRequests, recordSentRequest,
   };
 
