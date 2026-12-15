@@ -448,8 +448,12 @@ function LivePipelineCard({
               <GitPullRequest size={14} /> PR #{item.pr}
             </Link>
           )}
-          {onOpenXray && (
+          {onOpenXray ? (
             <button type="button" className="link small" onClick={onOpenXray}>X-Ray</button>
+          ) : liveId ? (
+            <Link href={`/runs/?id=${encodeURIComponent(liveId)}`} className="link small">Live run</Link>
+          ) : (
+            <span className="muted small">{item.status === "queued" ? "Queued" : item.status === "running" ? "Running" : ""}</span>
           )}
         </div>
       </div>
@@ -1111,9 +1115,15 @@ export function ChatWorkspace() {
                               item={cardItem}
                               liveId={matchingLive?.run ?? recentRun?.id ?? null}
                               onSteer={steerRun}
-                              onOpenXray={() => {
-                                if (recentRun) setXray({ path: `runs/${recentRun.id}/trajectories/builder-attempt-1.jsonl.gz`, title: cardItem.title });
-                              }}
+                              {...(recentRun
+                                ? {
+                                    onOpenXray: () =>
+                                      setXray({
+                                        path: `runs/${recentRun.id}/trajectories/builder-attempt-1.jsonl.gz`,
+                                        title: cardItem.title,
+                                      }),
+                                  }
+                                : {})}
                             />
                           )}
                           {turn.pipeline_result && (
