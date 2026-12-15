@@ -15644,6 +15644,10 @@ var GitHub = class {
   get repo() {
     return this.opts.repo;
   }
+  /** Mint/resolve the current GitHub token (Factory App installation token or env token). */
+  async accessToken() {
+    return (await this.env())["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"];
+  }
   /** Waits already spent on the rate limit, so many calls cannot each wait the whole allowance. */
   waits = [];
   mirror;
@@ -16700,6 +16704,7 @@ async function startAnthropicProxy(opts) {
     },
     close: async () => {
       if (pollTimer) clearInterval(pollTimer);
+      server.closeAllConnections();
       await new Promise((resolve4) => server.close(() => resolve4()));
     }
   };
@@ -17193,7 +17198,14 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     await waitForReady(d.ready, { cwd, env: mergedEnv, secrets: this.secretValues, timeoutSec: d.timeout_sec ?? 90 });
   }
   spawnBackground(name, command, cwd, env) {
-    const proc = spawn3(command, { cwd, env: { ...process.env, ...env }, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn3(command, {
+      cwd,
+      env: { ...process.env, ...env },
+      shell: true,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    proc.unref();
     const buf = [];
     this.daemonLogs.set(name, buf);
     const push = (chunk) => {
@@ -17205,6 +17217,14 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     this.daemonProcs.set(name, proc);
   }
   killTree(proc) {
+    try {
+      proc.stdout?.destroy();
+    } catch {
+    }
+    try {
+      proc.stderr?.destroy();
+    } catch {
+    }
     if (!proc.pid) return;
     if (process.platform === "win32") {
       try {
@@ -17217,7 +17237,15 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       }
     } else {
       try {
-        proc.kill("SIGTERM");
+        process.kill(-proc.pid, "SIGTERM");
+      } catch {
+      }
+      try {
+        process.kill(-proc.pid, "SIGKILL");
+      } catch {
+      }
+      try {
+        proc.kill("SIGKILL");
       } catch {
       }
     }
@@ -20686,8 +20714,9 @@ var LivePublisher = class {
   }
 };
 function renderCheckSummary(doc) {
+  const attemptSuffix = doc.attempt && !doc.stage.includes("Attempt") ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : "";
   const parts = [
-    `**Stage:** ${doc.stage}${doc.attempt ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : ""} \xB7 **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
+    `**Stage:** ${doc.stage}${attemptSuffix} \xB7 **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
     ""
   ];
   if (doc.streaming_markdown) parts.push(doc.streaming_markdown, "");
@@ -21093,7 +21122,15 @@ ${envSheet}`;
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
       if (statusOut) {
         gitOut(opts.repoDir, ["add", "-A"]);
-        gitOut(opts.repoDir, ["commit", "-m", `factory(${item.pipeline}): ${item.title} [attempt ${attempt}]`]);
+        gitOut(opts.repoDir, [
+          "-c",
+          "user.name=Software Factory",
+          "-c",
+          "user.email=factory@users.noreply.github.com",
+          "commit",
+          "-m",
+          `factory(${item.pipeline}): ${item.title} [attempt ${attempt}]`
+        ]);
       }
       const candidateSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
       const changedFiles = gitOut(opts.repoDir, ["diff", "--name-only", `${baseSha}..${candidateSha}`]).split(/\r?\n/).filter(Boolean);
@@ -21259,7 +21296,20 @@ ${f.detail}`);
     const headSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
     let prNumber = item.pr;
     if (headSha !== baseSha) {
-      gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
+      const pushToken = await opts.gh.accessToken();
+      if (pushToken) {
+        const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
+        gitOut(opts.repoDir, [
+          "-c",
+          `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
+          "push",
+          "--force-with-lease",
+          "origin",
+          `HEAD:refs/heads/${workBranch}`
+        ]);
+      } else {
+        gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
+      }
       const lastAttempt = attempts[attempts.length - 1];
       const prBody = [
         renderGateBadges(lastGates),
@@ -22601,9 +22651,9 @@ async function main() {
   }
 }
 void main().then((code) => {
-  process.exitCode = code;
+  process.exit(code);
 }).catch((err) => {
   process.stderr.write(`${err instanceof Error ? err.message : String(err)}
 `);
-  process.exitCode = 1;
+  process.exit(1);
 });
