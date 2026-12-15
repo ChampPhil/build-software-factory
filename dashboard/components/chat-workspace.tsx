@@ -544,7 +544,9 @@ export function ChatWorkspace() {
   const [dragging, setDragging] = useState(false);
   const [optimisticTurns, setOptimisticTurns] = useState<readonly ChatTurn[]>([]);
   const [sending, setSending] = useState(false);
+  const [awaitingReply, setAwaitingReply] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
+  const prevLiveRef = useRef<boolean>(false);
   const [showJumpDown, setShowJumpDown] = useState(false);
   const [xray, setXray] = useState<{ path: string; title: string } | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
@@ -565,14 +567,47 @@ export function ChatWorkspace() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Support /?new=1 from Command Palette
+  // Sync initial activeChatId from URL (?id=...) or sessionStorage (unless ?new=1)
   useEffect(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("new") === "1") {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const storageKey = `bsf:active-chat:${app.repo ?? "default"}`;
+    if (params.get("new") === "1") {
       setActiveChatId(null);
       setOptimisticTurns([]);
+      setAwaitingReply(false);
+      try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
       window.history.replaceState({}, "", window.location.pathname);
+      return;
     }
-  }, []);
+    const urlId = params.get("id");
+    if (urlId) {
+      setActiveChatId(urlId);
+      try { sessionStorage.setItem(storageKey, urlId); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) setActiveChatId(saved);
+    } catch { /* ignore */ }
+  }, [app.repo]);
+
+  const selectChat = useCallback((id: string | null) => {
+    setActiveChatId(id);
+    setOptimisticTurns([]);
+    setAwaitingReply(false);
+    if (typeof window === "undefined") return;
+    const storageKey = `bsf:active-chat:${app.repo ?? "default"}`;
+    try {
+      if (id) sessionStorage.setItem(storageKey, id);
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* ignore */ }
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("id", id);
+    else url.searchParams.delete("id");
+    url.searchParams.delete("new");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  }, [app.repo]);
 
   const stateRes = useFactoryState(client, app.version);
   const state = stateRes.state === "ready" ? stateRes.data : null;
@@ -590,14 +625,34 @@ export function ChatWorkspace() {
   const mergedTurns = useMemo(() => {
     const base = chatDoc?.turns ?? [];
     const ids = new Set(base.map((t) => t.id));
-    return [...base, ...optimisticTurns.filter((t) => !ids.has(t.id))];
+    const persistedUserTexts = new Set(base.filter((t) => t.role === "user").map((t) => t.text.trim()));
+    return [
+      ...base,
+      ...optimisticTurns.filter((t) => !ids.has(t.id) && !(t.role === "user" && persistedUserTexts.has(t.text.trim()))),
+    ];
   }, [chatDoc, optimisticTurns]);
 
   useEffect(() => {
     if (!chatDoc) return;
-    const persisted = new Set(chatDoc.turns.map((t) => t.id));
-    setOptimisticTurns((prev) => prev.filter((t) => !persisted.has(t.id)));
+    const persistedIds = new Set(chatDoc.turns.map((t) => t.id));
+    const persistedUserTexts = new Set(chatDoc.turns.filter((t) => t.role === "user").map((t) => t.text.trim()));
+    setOptimisticTurns((prev) =>
+      prev.filter((t) => !persistedIds.has(t.id) && !(t.role === "user" && persistedUserTexts.has(t.text.trim()))),
+    );
+    const lastTurn = chatDoc.turns[chatDoc.turns.length - 1];
+    if (lastTurn && lastTurn.role === "assistant") {
+      setAwaitingReply(false);
+    }
   }, [chatDoc]);
+
+  // When a live stream finishes (transitions from present -> null), bump immediately so persisted turns & sidebar refresh right away
+  useEffect(() => {
+    const hasLive = liveChat !== null;
+    if (prevLiveRef.current && !hasLive) {
+      app.bump();
+    }
+    prevLiveRef.current = hasLive;
+  }, [liveChat, app]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -665,7 +720,7 @@ export function ChatWorkspace() {
     if ((!text && !hasFiles) || !client || app.demo || sending) return;
 
     const chatId = activeChatId ?? randomId("chat");
-    if (!activeChatId) setActiveChatId(chatId);
+    if (!activeChatId) selectChat(chatId);
 
     const turnId = randomId("t");
     const now = new Date().toISOString();
@@ -725,6 +780,7 @@ export function ChatWorkspace() {
       if (!isWarm) {
         await client.dispatchFactoryChat("warm", { chatId, inboxId: envId });
       }
+      setAwaitingReply(true);
       app.bump();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Could not send message.");
@@ -782,8 +838,7 @@ export function ChatWorkspace() {
   const buildSha = process.env["NEXT_PUBLIC_BUILD_SHA"] ?? "dev";
 
   const startNewChat = () => {
-    setActiveChatId(null);
-    setOptimisticTurns([]);
+    selectChat(null);
     if (isMobile) setSidebarOpen(false);
   };
 
@@ -826,8 +881,7 @@ export function ChatWorkspace() {
                   type="button"
                   className={`chat-thread-item ${activeChatId === c.id ? "active" : ""}`}
                   onClick={() => {
-                    setActiveChatId(c.id);
-                    setOptimisticTurns([]);
+                    selectChat(c.id);
                     if (isMobile) setSidebarOpen(false);
                   }}
                 >
@@ -879,7 +933,15 @@ export function ChatWorkspace() {
 
         <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
           <div className="chat-column">
-            {mergedTurns.length === 0 && !liveChat ? (
+            {mergedTurns.length === 0 && !liveChat && !awaitingReply ? (
+              activeChatId && chatRes.state === "loading" ? (
+                <div className="chat-welcome">
+                  <div className="chat-tools-pill">
+                    <span className="chat-pulse-dot" />
+                    <span>Loading conversation…</span>
+                  </div>
+                </div>
+              ) : (
               <div className="chat-welcome">
                 <div className="chat-welcome-icon"><Sparkles size={24} /></div>
                 <h1>What should the factory work on?</h1>
@@ -893,6 +955,7 @@ export function ChatWorkspace() {
                   ))}
                 </div>
               </div>
+              )
             ) : (
               <>
                 {mergedTurns.map((turn) => {
@@ -1000,6 +1063,19 @@ export function ChatWorkspace() {
                     </article>
                   );
                 })}
+
+                {!liveChat && (awaitingReply || sending) && (
+                  <article className="chat-turn chat-turn-assistant">
+                    <div className="chat-assistant-body">
+                      <div className="chat-tools">
+                        <div className="chat-tools-pill">
+                          <span className="chat-pulse-dot" />
+                          <span>{isWarm ? "Chief of Staff is thinking…" : "Starting Chief of Staff runner (usually 15–30s)…"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                )}
 
                 {liveChat && (
                   <article className="chat-turn chat-turn-assistant">
