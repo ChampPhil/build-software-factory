@@ -641,11 +641,19 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match = envelopes.find((e) => e.envelope.kind === "approve" && (!opts.inboxId || e.envelope.id === opts.inboxId));
     if (!match || match.envelope.kind !== "approve") return;
-    const chat = (await store.readChat(match.envelope.chat_id)) ?? {
-      schema: "chat/1", id: match.envelope.chat_id, title: match.envelope.spec.title,
+    const approveEnv = match.envelope;
+    const chat = (await store.readChat(approveEnv.chat_id)) ?? {
+      schema: "chat/1", id: approveEnv.chat_id, title: approveEnv.spec.title,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
     };
-    await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: match.envelope.spec, actor: match.envelope.actor });
+    // Idempotency guard: if an open work item already exists for this chat + spec title/version, skip duplicate launch.
+    const state = await store.readState();
+    const existing = state?.open_items.find(
+      (i) => i.chat_id === chat.id && i.title === approveEnv.spec.title && i.spec_version === approveEnv.spec.version,
+    );
+    if (!existing) {
+      await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: approveEnv.spec, actor: approveEnv.actor });
+    }
     await deleteInboxRef(opts.gh, match.ref);
     return;
   }
@@ -654,14 +662,20 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match = envelopes.find((e) => e.envelope.kind === "apply_definition_edit" && (!opts.inboxId || e.envelope.id === opts.inboxId));
     if (!match || match.envelope.kind !== "apply_definition_edit") return;
-    const chat = (await store.readChat(match.envelope.chat_id)) ?? {
-      schema: "chat/1", id: match.envelope.chat_id, title: match.envelope.edit.summary,
+    const editEnv = match.envelope;
+    const chat = (await store.readChat(editEnv.chat_id)) ?? {
+      schema: "chat/1", id: editEnv.chat_id, title: editEnv.edit.summary,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
     };
-    await applyDefinitionEdit({
-      gh: opts.gh, repoDir: opts.repoDir, store, chat,
-      edit: match.envelope.edit, actor: match.envelope.actor, secrets: apiKey ? [apiKey] : [],
-    });
+    const alreadyApplied = chat.turns.some(
+      (t) => t.proposed_definition_edit?.id === editEnv.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha),
+    );
+    if (!alreadyApplied) {
+      await applyDefinitionEdit({
+        gh: opts.gh, repoDir: opts.repoDir, store, chat,
+        edit: editEnv.edit, actor: editEnv.actor, secrets: apiKey ? [apiKey] : [],
+      });
+    }
     await deleteInboxRef(opts.gh, match.ref);
     return;
   }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useBudget, useRecentStepRecords, useRunFiles, useWorkItems } from "@/lib/data";
+import { useBudget, useFactoryState, useRecentStepRecords, useRunFiles, useWorkItems } from "@/lib/data";
 import { budgetRunsOutDay, cycleStats, failedAttempts, hardeningOutcomes, headlineSpend, paceSentence,minutesFromSteps, oneTimeSetupUsd, totalFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentTotalFromSteps } from "@/lib/spend";
 import { projectToMonthEnd, budgetUse } from "@/lib/metrics";
 import { readSettings } from "@/lib/settings";
@@ -18,8 +18,10 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
 const MIN_MERGES_FOR_RATE = 5;
 
 export default function Spend() {
-  const { client, index, settings, installed } = useApp();
+  const { client, index, settings, installed, version } = useApp();
   useTitle("Spend");
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const budgetFile = useBudget(client);
   const runs = useRunFiles(client, ids.slice(0, 60));
@@ -28,9 +30,49 @@ export default function Spend() {
   const hardeningRuns = runs.state === "ready" ? hardeningOutcomes(runs.data) : [];
   const docs = useWorkItems(client, [...top.map((r) => r.work_item), ...hardeningRuns.map((h) => h.workItem)]);
 
-  if (index.state === "loading") return <Page><Loading what="the figures" /></Page>;
-  if (index.state === "error") return <Page><Problem error={index.error} retry={index.retry} /></Page>;
-  const data = index.data;
+  if (index.state === "loading" && factoryState.state === "loading") return <Page><Loading what="the figures" /></Page>;
+  if (index.state === "error" && stateDoc === null) return <Page><Problem error={index.error} retry={index.retry} /></Page>;
+  const data = index.state === "ready" ? index.data : null;
+  if (data === null && stateDoc !== null) {
+    const sm = stateDoc.metrics;
+    const recentByCost = [...stateDoc.recent_runs].sort((a, b) => b.cost_usd - a.cost_usd).slice(0, 10);
+    return (
+      <Page money>
+        <section className="money-hero">
+          <div>
+            <div className="big">
+              {usd(sm.total_cost_usd_30d)}
+              <small>spent in the last 30 days</small>
+            </div>
+            <p className="hero-line">
+              {plural(sm.runs_30d, "run")} · {plural(sm.merged_30d, "merged PR")} · avg {dur(sm.avg_duration_sec_30d)}
+            </p>
+          </div>
+        </section>
+        {recentByCost.length > 0 && (
+          <>
+            <h2 className="sect">Recent runs by cost</h2>
+            <div className="table" role="table" aria-label="Recent runs by cost">
+              <div className="tr th" role="row">
+                <span role="columnheader">Run</span>
+                <span role="columnheader">Kind</span>
+                <span role="columnheader">Outcome</span>
+                <span role="columnheader" className="r">Cost</span>
+              </div>
+              {recentByCost.map((r) => (
+                <Link key={r.id} className="tr" role="row" href={`/runs/?id=${encodeURIComponent(r.id)}`}>
+                  <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}</small></span>
+                  <span role="cell">{pipeName(r.pipeline)}</span>
+                  <span role="cell">{outcomeName(r.outcome)}</span>
+                  <span role="cell" className="r">{usd(r.cost_usd)}</span>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+      </Page>
+    );
+  }
   if (data === null) {
     return (
       <Page>

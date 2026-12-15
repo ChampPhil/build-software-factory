@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useActions, useRun, useRunFiles, useProofReports, useWorkItems } from "@/lib/data";
-import { visibleRuns } from "@/lib/run-list";
+import { useActions, useFactoryState, useRun, useRunFiles, useProofReports, useWorkItems } from "@/lib/data";
+import { visibleRuns, type ListedRun } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
 import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
@@ -57,20 +57,40 @@ function unmeasured(r: { outcome: string; duration_sec: number | null; cost: num
 
 /** Every time the factory worked on something: what it did, how long it took and what it cost. */
 function AllRuns() {
-  const { client, index, live, stalled, ready, ledger, issues, installed, pendingRequests } = useApp();
+  const { client, index, live, stalled, ready, ledger, issues, installed, pendingRequests, version } = useApp();
   useTitle("Runs");
-  const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const factoryState = useFactoryState(client, version);
+  const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
+  const indexData = index.state === "ready" ? index.data : null;
+  const ids = indexData?.recent_runs ?? [];
   const files = useRunFiles(client, ids.slice(0, 50));
   const L = ledger.state === "ready" ? ledger.data : null;
   const issueList = issues.state === "ready" ? issues.data : [];
   // Ledger rows wait until run files have loaded, so a work item is not listed twice.
-  const rows = visibleRuns({
+  const legacyRows = visibleRuns({
     live: live.state === "ready" ? live.data : [],
     stalled,
     files: files.state === "ready" ? files.data : [],
     open: files.state === "loading" ? [] : (L?.open ?? []),
     pending: pendingRequests,
   });
+  const legacyRunIds = new Set(legacyRows.map((r) => r.id));
+  const stateRows: ListedRun[] = (stateDoc?.recent_runs ?? [])
+    .filter((sr) => !legacyRunIds.has(sr.id))
+    .map((sr) => ({
+      id: sr.id,
+      work_item: sr.work_item,
+      pipeline: sr.pipeline,
+      title: sr.title,
+      pr: sr.pr,
+      issue: null,
+      outcome: sr.outcome === "passed" ? "merged" : sr.outcome,
+      started_at: sr.started_at,
+      duration_sec: sr.duration_sec,
+      cost: sr.cost_usd,
+      source: "file" as const,
+    }));
+  const rows = [...legacyRows, ...stateRows];
   const docs = useWorkItems(client, [...new Set(rows.filter((r) => r.source !== "pending").map((r) => r.work_item))]);
   const title = (r: (typeof rows)[number]): string => {
     if (r.title !== undefined && r.title !== "") return r.title;
@@ -90,10 +110,10 @@ function AllRuns() {
         <h1>Runs</h1>
         <p className="rest">Every time the factory worked on something: what it did, how long it took and what it cost.</p>
       </header>
-      {index.state === "loading" && <Loading what="the runs" />}
-      {index.state === "error" && <Problem error={index.error} retry={index.retry} />}
-      {index.state === "ready" && index.data === null && L === null && pendingRequests.length === 0 && <EmptyFactoryNote installed={installed} />}
-      {index.state === "ready" && (index.data !== null || L !== null || pendingRequests.length > 0) && (
+      {(index.state === "loading" && factoryState.state === "loading") && <Loading what="the runs" />}
+      {index.state === "error" && stateDoc === null && <Problem error={index.error} retry={index.retry} />}
+      {index.state === "ready" && factoryState.state !== "loading" && indexData === null && L === null && stateDoc === null && pendingRequests.length === 0 && <EmptyFactoryNote installed={installed} />}
+      {(indexData !== null || L !== null || stateDoc !== null || pendingRequests.length > 0) && (
         <>
           <div className="toolbar">
             <div className="seg" role="tablist" aria-label="Filter by outcome">
@@ -104,8 +124,8 @@ function AllRuns() {
               ))}
             </div>
           </div>
-          {index.data !== null && (index.data.metrics.runs ?? 0) > rows.filter((r) => r.source === "file").length && (
-            <p className="muted small">Showing the latest {rows.filter((r) => r.source === "file").length} finished runs of the {index.data.metrics.runs} in the last {index.data.metrics.window_days} days.</p>
+          {indexData !== null && (indexData.metrics.runs ?? 0) > rows.filter((r) => r.source === "file").length && (
+            <p className="muted small">Showing the latest {rows.filter((r) => r.source === "file").length} finished runs of the {indexData.metrics.runs} in the last {indexData.metrics.window_days} days.</p>
           )}
           {filter === "other" && <p className="muted small">Duplicates, requests turned down at triage, and gardening runs that found nothing worth changing.</p>}
           <div className="table runs-t" role="table" aria-label="Runs">

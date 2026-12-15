@@ -276,13 +276,30 @@ function ToolAccordion({ pills, streaming }: { readonly pills: readonly { readon
 function SpecCard({
   spec,
   disabled,
+  alreadyApproved,
   onApprove,
 }: {
   readonly spec: ProposedSpec;
   readonly disabled: boolean;
-  readonly onApprove: (candidates: 1 | 2) => void;
+  readonly alreadyApproved?: boolean;
+  readonly onApprove: (candidates: 1 | 2) => Promise<void> | void;
 }) {
   const [candidates, setCandidates] = useState<1 | 2>(spec.candidates === 2 ? 2 : 1);
+  const [status, setStatus] = useState<"idle" | "approving" | "approved">(alreadyApproved ? "approved" : "idle");
+  const isApproved = Boolean(alreadyApproved || status === "approved");
+  const isBusy = status === "approving";
+
+  const handleApprove = async () => {
+    if (disabled || isApproved || isBusy) return;
+    setStatus("approving");
+    try {
+      await onApprove(candidates);
+      setStatus("approved");
+    } catch {
+      setStatus("idle");
+    }
+  };
+
   return (
     <div className="chat-spec-card">
       <div className="chat-spec-head">
@@ -291,18 +308,27 @@ function SpecCard({
           <h4>{spec.title}</h4>
         </div>
         <div className="chat-seg" role="group" aria-label="Candidate count">
-          <button type="button" className={candidates === 1 ? "on" : ""} onClick={() => setCandidates(1)}>1× Standard</button>
-          <button type="button" className={candidates === 2 ? "on" : ""} onClick={() => setCandidates(2)}>2× Tournament</button>
+          <button type="button" disabled={isApproved || isBusy} className={candidates === 1 ? "on" : ""} onClick={() => setCandidates(1)}>1× Standard</button>
+          <button type="button" disabled={isApproved || isBusy} className={candidates === 2 ? "on" : ""} onClick={() => setCandidates(2)}>2× Tournament</button>
         </div>
       </div>
       <div className="chat-spec-body">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{spec.spec_markdown}</ReactMarkdown>
       </div>
       <div className="chat-spec-foot">
-        <span className="muted small">Edit in chat or approve directly to start the 1-VM pipeline.</span>
-        <button type="button" className="btn go small" disabled={disabled} onClick={() => onApprove(candidates)}>
-          <Play size={14} />
-          <span>Approve &amp; Start</span>
+        <span className="muted small">
+          {isApproved
+            ? "Approved — pipeline queued and starting."
+            : "Edit in chat or approve directly to start the 1-VM pipeline."}
+        </span>
+        <button
+          type="button"
+          className="btn go small"
+          disabled={disabled || isApproved || isBusy}
+          onClick={() => void handleApprove()}
+        >
+          {isApproved ? <Check size={14} /> : <Play size={14} />}
+          <span>{isApproved ? "Approved" : isBusy ? "Starting…" : "Approve & Start"}</span>
         </button>
       </div>
     </div>
@@ -547,6 +573,8 @@ export function ChatWorkspace() {
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
   const prevLiveRef = useRef<boolean>(false);
+  const approvedSpecsRef = useRef<Set<string>>(new Set());
+  const appliedEditsRef = useRef<Set<string>>(new Set());
   const [showJumpDown, setShowJumpDown] = useState(false);
   const [xray, setXray] = useState<{ path: string; title: string } | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
@@ -612,7 +640,10 @@ export function ChatWorkspace() {
   const stateRes = useFactoryState(client, app.version);
   const state = stateRes.state === "ready" ? stateRes.data : null;
   const chatRes = useChatThread(client, activeChatId, app.version);
-  const chatDoc: ChatDoc | null = chatRes.state === "ready" ? chatRes.data : null;
+  const chatDoc: ChatDoc | null =
+    activeChatId !== null && chatRes.state === "ready" && chatRes.data?.id === activeChatId
+      ? chatRes.data
+      : null;
 
   const isWarm = useMemo(() => {
     if (!state?.warm_chat?.heartbeat_at) return false;
@@ -732,6 +763,19 @@ export function ChatWorkspace() {
     setUploadError(null);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setSending(true);
+    setAwaitingReply(true);
+
+    // 0ms optimistic render: show user bubble immediately before any network calls
+    setOptimisticTurns((prev) => [
+      ...prev,
+      {
+        id: turnId,
+        role: "user",
+        actor: "you",
+        at: now,
+        text: messageBody,
+      },
+    ]);
 
     try {
       const uploadedAttachments: ChatAttachment[] = [];
@@ -752,19 +796,10 @@ export function ChatWorkspace() {
           if (u.previewUrl) URL.revokeObjectURL(u.previewUrl);
         }
         await client.uploadMediaFiles(mediaBatch, `chat-upload: ${chatId}/${turnId}`);
+        setOptimisticTurns((prev) =>
+          prev.map((t) => (t.id === turnId ? { ...t, attachments: uploadedAttachments } : t)),
+        );
       }
-
-      setOptimisticTurns((prev) => [
-        ...prev,
-        {
-          id: turnId,
-          role: "user",
-          actor: "you",
-          at: now,
-          text: messageBody,
-          ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
-        },
-      ]);
 
       const envId = randomId("inb");
       await client.writeInboxEnvelope({
@@ -780,9 +815,9 @@ export function ChatWorkspace() {
       if (!isWarm) {
         await client.dispatchFactoryChat("warm", { chatId, inboxId: envId });
       }
-      setAwaitingReply(true);
       app.bump();
     } catch (err) {
+      setAwaitingReply(false);
       setUploadError(err instanceof Error ? err.message : "Could not send message.");
     } finally {
       setSending(false);
@@ -792,33 +827,63 @@ export function ChatWorkspace() {
   const approveSpec = async (spec: ProposedSpec, candidates: 1 | 2) => {
     if (!client || app.demo) return;
     const chatId = activeChatId ?? randomId("chat");
-    const envId = randomId("inb");
-    await client.writeInboxEnvelope({
-      id: envId,
-      kind: "approve",
-      chat_id: chatId,
-      spec: { ...spec, candidates },
-      actor: "owner",
-      at: new Date().toISOString(),
-    });
-    await client.dispatchFactoryChat("approve", { chatId, inboxId: envId });
-    app.bump();
+    const key = `${chatId}:${spec.title}:${spec.version}`;
+    if (approvedSpecsRef.current.has(key)) return;
+    approvedSpecsRef.current.add(key);
+
+    const now = new Date().toISOString();
+    setOptimisticTurns((prev) => [
+      ...prev,
+      {
+        id: randomId("t"),
+        role: "assistant",
+        actor: "chief-of-staff",
+        at: now,
+        text: `Approved **${spec.title}** (${candidates === 2 ? "2× Tournament" : "1× Standard"}) — dispatching the pipeline now…`,
+      },
+    ]);
+
+    try {
+      const envId = randomId("inb");
+      await client.writeInboxEnvelope({
+        id: envId,
+        kind: "approve",
+        chat_id: chatId,
+        spec: { ...spec, candidates },
+        actor: "owner",
+        at: now,
+      });
+      await client.dispatchFactoryChat("approve", { chatId, inboxId: envId });
+      app.bump();
+    } catch (err) {
+      approvedSpecsRef.current.delete(key);
+      setUploadError(err instanceof Error ? err.message : "Could not approve plan.");
+      throw err;
+    }
   };
 
   const applyDefinitionEdit = async (edit: ProposedDefinitionEdit) => {
     if (!client || app.demo) return;
     const chatId = activeChatId ?? randomId("chat");
-    const envId = randomId("inb");
-    await client.writeInboxEnvelope({
-      id: envId,
-      kind: "apply_definition_edit",
-      chat_id: chatId,
-      edit,
-      actor: "owner",
-      at: new Date().toISOString(),
-    });
-    await client.dispatchFactoryChat("apply-edit", { chatId, inboxId: envId });
-    app.bump();
+    const key = `${chatId}:${edit.id}`;
+    if (appliedEditsRef.current.has(key)) return;
+    appliedEditsRef.current.add(key);
+    try {
+      const envId = randomId("inb");
+      await client.writeInboxEnvelope({
+        id: envId,
+        kind: "apply_definition_edit",
+        chat_id: chatId,
+        edit,
+        actor: "owner",
+        at: new Date().toISOString(),
+      });
+      await client.dispatchFactoryChat("apply-edit", { chatId, inboxId: envId });
+      app.bump();
+    } catch (err) {
+      appliedEditsRef.current.delete(key);
+      throw err;
+    }
   };
 
   const steerRun = async (runId: string, note: string) => {
@@ -958,7 +1023,8 @@ export function ChatWorkspace() {
               )
             ) : (
               <>
-                {mergedTurns.map((turn) => {
+                {mergedTurns.map((turn, turnIndex) => {
+                  const hasLaunchedAfter = mergedTurns.slice(turnIndex + 1).some((t) => Boolean(t.launched_work_item));
                   const openItem: WorkItemDoc | null = turn.launched_work_item
                     ? state?.open_items.find((i) => i.id === turn.launched_work_item) ?? null
                     : null;
@@ -1028,7 +1094,8 @@ export function ChatWorkspace() {
                             <SpecCard
                               spec={turn.proposed_spec}
                               disabled={app.demo}
-                              onApprove={(c) => void approveSpec(turn.proposed_spec!, c)}
+                              alreadyApproved={hasLaunchedAfter}
+                              onApprove={(c) => approveSpec(turn.proposed_spec!, c)}
                             />
                           )}
                           {turn.proposed_definition_edit && (
