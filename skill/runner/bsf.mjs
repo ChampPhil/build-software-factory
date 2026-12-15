@@ -20203,9 +20203,19 @@ function checkDiffPolicy(changedFiles, pipeline, policy) {
   }
   return { ok: violations.length === 0, violations };
 }
+function looksLikeSecretValue(s) {
+  if (s.length >= 12) return true;
+  if (s.length < 8) return false;
+  let classes = 0;
+  if (/[a-z]/.test(s)) classes++;
+  if (/[A-Z]/.test(s)) classes++;
+  if (/[0-9]/.test(s)) classes++;
+  if (/[^a-zA-Z0-9]/.test(s)) classes++;
+  return classes >= 2;
+}
 function scanDiffForSecrets(diffText, secrets) {
   const hits = [];
-  for (const s of secrets) if (s.length >= 6 && diffText.includes(s)) hits.push("A secret value from the host environment appeared in the git diff.");
+  for (const s of secrets) if (looksLikeSecretValue(s) && diffText.includes(s)) hits.push("A secret value from the host environment appeared in the git diff.");
   const patterns = [
     [/-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, "Private key block found in diff."],
     [/\bsk-ant-[A-Za-z0-9_-]{20,}\b/, "Anthropic API key found in diff."],
@@ -21059,6 +21069,7 @@ async function runWorkSupervisor(opts) {
     }
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
+    let lastCleanSha = baseSha;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
       const attemptOut = join9(scratchRoot, `attempt-${attempt}-builder-out`);
@@ -21156,6 +21167,10 @@ ${envSheet}`;
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
       const secretHits = scanDiffForSecrets(fullDiff, [opts.anthropicApiKey, ...supervisor.secrets]);
       if (!policyCheck.ok || secretHits.length > 0) {
+        try {
+          gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]);
+        } catch {
+        }
         feedbackForNextAttempt = [...policyCheck.violations, ...secretHits].join("\n");
         lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
         attempts.push({
@@ -21174,6 +21189,7 @@ ${feedbackForNextAttempt}`,
         });
         continue;
       }
+      lastCleanSha = candidateSha;
       const checksRes = await supervisor.runChecks(opts.repoDir);
       const staticGr = await runStaticGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets);
       const staticOk = checksRes.ok && staticGr.ok;
@@ -21812,18 +21828,34 @@ async function runCheckPrClear(opts) {
   const changed = files.map((f) => f.filename);
   const supervisor = new SandboxSupervisor(opts.repoDir, loadSandboxRecipe(opts.repoDir), parseSandboxSecretsEnv(process.env["FACTORY_SANDBOX_ENV"]));
   const guardrails = loadGuardrails(opts.repoDir);
-  const checks = await supervisor.runChecks(opts.repoDir);
-  const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
-  const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
-  let proseOk = true;
-  if (opts.anthropicApiKey) {
-    const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
-    proseOk = proseRes.ok;
+  try {
+    await supervisor.runSetup();
+    await supervisor.startServices();
+    const checks = await supervisor.runChecks(opts.repoDir);
+    const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+    const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+    let proseOk = true;
+    const proseFailures = [];
+    if (opts.anthropicApiKey) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+      proseOk = proseRes.ok;
+      for (const f of proseRes.failures) proseFailures.push(`Prose guardrail \`${f.id}\`: ${f.detail}`);
+    }
+    const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
+    const reasons = [];
+    for (const r of checks.results.filter((x) => x.result.code !== 0)) {
+      reasons.push(`Check \`${r.check.name}\` failed: ${(r.result.stderr || r.result.stdout).slice(0, 400)}`);
+    }
+    for (const f of [...staticRes.failures, ...formalRes.failures]) {
+      reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
+    }
+    reasons.push(...proseFailures);
+    const summary = ok ? "All static, formal, and prose checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
+    await postClearCheck(opts.gh, opts.headSha, ok, summary);
+    return { ok, fastPath: false, summary };
+  } finally {
+    await supervisor.stopAll();
   }
-  const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
-  const summary = ok ? "All static, formal, and prose checks passed." : "One or more factory checks failed.";
-  await postClearCheck(opts.gh, opts.headSha, ok, summary);
-  return { ok, fastPath: false, summary };
 }
 async function postClearCheck(gh, headSha, ok, summary) {
   try {

@@ -197,9 +197,20 @@ export function checkDiffPolicy(
   return { ok: violations.length === 0, violations };
 }
 
+function looksLikeSecretValue(s: string): boolean {
+  if (s.length >= 12) return true;
+  if (s.length < 8) return false;
+  let classes = 0;
+  if (/[a-z]/.test(s)) classes++;
+  if (/[A-Z]/.test(s)) classes++;
+  if (/[0-9]/.test(s)) classes++;
+  if (/[^a-zA-Z0-9]/.test(s)) classes++;
+  return classes >= 2;
+}
+
 export function scanDiffForSecrets(diffText: string, secrets: readonly string[]): readonly string[] {
   const hits: string[] = [];
-  for (const s of secrets) if (s.length >= 6 && diffText.includes(s)) hits.push("A secret value from the host environment appeared in the git diff.");
+  for (const s of secrets) if (looksLikeSecretValue(s) && diffText.includes(s)) hits.push("A secret value from the host environment appeared in the git diff.");
   const patterns: readonly (readonly [RegExp, string])[] = [
     [/-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, "Private key block found in diff."],
     [/\bsk-ant-[A-Za-z0-9_-]{20,}\b/, "Anthropic API key found in diff."],

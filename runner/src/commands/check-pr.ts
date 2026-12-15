@@ -41,18 +41,34 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
   const changed = files.map((f) => f.filename);
   const supervisor = new SandboxSupervisor(opts.repoDir, loadSandboxRecipe(opts.repoDir), parseSandboxSecretsEnv(process.env["FACTORY_SANDBOX_ENV"]));
   const guardrails = loadGuardrails(opts.repoDir);
-  const checks = await supervisor.runChecks(opts.repoDir);
-  const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
-  const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
-  let proseOk = true;
-  if (opts.anthropicApiKey) {
-    const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
-    proseOk = proseRes.ok;
+  try {
+    await supervisor.runSetup();
+    await supervisor.startServices();
+    const checks = await supervisor.runChecks(opts.repoDir);
+    const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+    const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+    let proseOk = true;
+    const proseFailures: string[] = [];
+    if (opts.anthropicApiKey) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+      proseOk = proseRes.ok;
+      for (const f of proseRes.failures) proseFailures.push(`Prose guardrail \`${f.id}\`: ${f.detail}`);
+    }
+    const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
+    const reasons: string[] = [];
+    for (const r of checks.results.filter((x) => x.result.code !== 0)) {
+      reasons.push(`Check \`${r.check.name}\` failed: ${(r.result.stderr || r.result.stdout).slice(0, 400)}`);
+    }
+    for (const f of [...staticRes.failures, ...formalRes.failures]) {
+      reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
+    }
+    reasons.push(...proseFailures);
+    const summary = ok ? "All static, formal, and prose checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
+    await postClearCheck(opts.gh, opts.headSha, ok, summary);
+    return { ok, fastPath: false, summary };
+  } finally {
+    await supervisor.stopAll();
   }
-  const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
-  const summary = ok ? "All static, formal, and prose checks passed." : "One or more factory checks failed.";
-  await postClearCheck(opts.gh, opts.headSha, ok, summary);
-  return { ok, fastPath: false, summary };
 }
 
 async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string): Promise<void> {

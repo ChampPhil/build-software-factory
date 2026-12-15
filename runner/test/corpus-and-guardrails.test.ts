@@ -198,6 +198,8 @@ server.listen(port, "127.0.0.1");
       expect(checkDiffPolicy([".github/workflows/ci.yml"], "product_work", policy).ok).toBe(false);
       expect(checkDiffPolicy([".factory/guardrails/guardrails.yaml"], "hardening", policy).ok).toBe(true);
       expect(scanDiffForSecrets("+ const k = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz';", [])).toHaveLength(1);
+      expect(scanDiffForSecrets("+ const env = 'sandbox';", ["sandbox"])).toHaveLength(0);
+      expect(scanDiffForSecrets("+ const tok = 'live_tok_987654321';", ["live_tok_987654321"])).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
