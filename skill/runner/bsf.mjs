@@ -21298,15 +21298,27 @@ ${f.detail}`);
     if (headSha !== baseSha) {
       const pushToken = await opts.gh.accessToken();
       if (pushToken) {
+        try {
+          gitOut(opts.repoDir, ["config", "--local", "--unset-all", "http.https://github.com/.extraheader"]);
+        } catch {
+        }
         const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
-        gitOut(opts.repoDir, [
-          "-c",
-          `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
-          "push",
-          "--force-with-lease",
-          "origin",
-          `HEAD:refs/heads/${workBranch}`
-        ]);
+        try {
+          execFileSync3("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
+            cwd: opts.repoDir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            env: {
+              ...process.env,
+              GIT_CONFIG_COUNT: "1",
+              GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+              GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`
+            }
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(msg.replaceAll(basic, "[redacted]").replaceAll(pushToken, "[redacted]"));
+        }
       } else {
         gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
       }
