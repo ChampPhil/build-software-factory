@@ -125,7 +125,21 @@ if (cmd === "--version" || cmd === "-v") {
   process.exit(0);
 }
 
+function runPreflight() {
+  const major = Number(process.versions.node.split(".")[0] ?? 0);
+  if (major < 22) {
+    process.stderr.write(`Warning: Node ${process.versions.node} detected; Node 22+ is recommended for the Software Factory.\n`);
+  }
+  const gh = spawnSync("gh", ["auth", "status"], { stdio: "ignore", timeout: 5_000 });
+  if (gh.error) {
+    process.stderr.write("Note: GitHub CLI (`gh`) was not found. Install it (https://cli.github.com) and run `gh auth login` before connecting secrets or opening PRs.\n");
+  } else if (gh.status !== 0) {
+    process.stderr.write("Note: GitHub CLI (`gh`) is not signed in. Run `gh auth login` before running `bsf connect` or `setup-app`.\n");
+  }
+}
+
 if (cmd === "init" || cmd === "install" || cmd === "upgrade") {
+  runPreflight();
   const hasInto = rest.includes("--into");
   const args = hasInto ? rest : ["--into", ".", ...rest];
   runNodeScript(INSTALL_SCRIPT, args);
