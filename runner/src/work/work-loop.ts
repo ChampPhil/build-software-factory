@@ -40,6 +40,7 @@ import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { renderPrBody, type DiffStatSummary } from "./pr-body.js";
 import { runPrPresenter, type PresenterArtifactInput } from "./pr-presenter.js";
+import { buildTournamentVerifierSection, selectTournamentOutcome, type TournamentCandidateOutcome } from "./tournament.js";
 
 export interface WorkRunOptions {
   readonly gh: GitHub;
@@ -237,9 +238,171 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
     let lastCleanSha = baseSha;
+    let winnerCandidate: "A" | "B" | null = null;
+    let autoMerged = false;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
+
+      // 2x Tournament on Attempt 1: two independent parallel worktrees compete, deterministic gates filter, Blind Verifier judges.
+      if (mode === "tournament" && attempt === 1) {
+        live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
+        await live.flush();
+
+        const runOneCandidate = async (candidate: "A" | "B"): Promise<{ outcome: TournamentCandidateOutcome; trajGz: Buffer; media: ReturnType<typeof collectMediaFiles>; deliveredSteers: readonly string[] }> => {
+          const wtDir = join(scratchRoot, `tournament-${candidate}`);
+          const cHome = join(scratchRoot, `tournament-home-${candidate}`);
+          const cOut = join(scratchRoot, `attempt-1-builder-${candidate}-out`);
+          gitOut(opts.repoDir, ["worktree", "add", "--detach", wtDir, baseSha]);
+          const cEnvSheet = supervisor.renderEnvCheatSheet(wtDir, cOut);
+          const cPrompt = `${item.spec_markdown}\n\n${cEnvSheet}`;
+
+          const bOut = await runHarnessSession(harness, {
+            role: "builder",
+            model: config.models.builder,
+            prompt: cPrompt,
+            systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
+            workspaceDir: wtDir,
+            homeDir: cHome,
+            outDir: cOut,
+            budgetUsd: Math.max(0.05, (allowanceUsd - totalSpent) / 2),
+            omitThinking,
+            timeoutMs: config.limits.step_time_budget_sec * 1000,
+            forbiddenSecrets,
+            onLiveEvent: (ev, s) => live.pushLine({ ...ev, text: `[${candidate}] ${ev.text}` }, totalSpent + s),
+          });
+
+          const bRes = readBuilderResult(cOut, bOut.finalText);
+          const bMedia = collectMediaFiles(cOut, "builder", runId, 1, sandboxSecrets);
+          const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
+
+          const status = gitOut(wtDir, ["status", "--porcelain"]);
+          if (status) {
+            gitOut(wtDir, ["add", "-A"]);
+            gitOut(wtDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [candidate ${candidate}]`]);
+          }
+          const cSha = gitOut(wtDir, ["rev-parse", "HEAD"]);
+          const cChanged = gitOut(wtDir, ["diff", "--name-only", `${baseSha}..${cSha}`]).split(/\r?\n/).filter(Boolean);
+          const cDiffStat = gitOut(wtDir, ["diff", "--stat", `${baseSha}..${cSha}`]);
+          const cDiff = gitOut(wtDir, ["diff", `${baseSha}..${cSha}`]);
+
+          const pol = checkDiffPolicy(cChanged, item.pipeline, policy);
+          const sec = scanDiffForSecrets(cDiff, forbiddenSecrets);
+          if (!pol.ok || sec.length > 0) {
+            return {
+              outcome: {
+                candidate, sha: cSha, worktreeDir: wtDir, changedFiles: cChanged, diffStat: cDiffStat, diffExcerpt: cDiff,
+                deterministicPassed: false, gates: { static: "fail", formal: "skip", prose: "skip", verifier: "skip" },
+                failureSummary: [...pol.violations, ...sec].join("\n"), builderReport: bRes.report, builderComplete: bRes.complete,
+                spentUsd: bOut.spentUsd, trajectoryPath: trajPath, sessionId: bOut.sessionId,
+              },
+              trajGz: bOut.trajectoryGz, media: bMedia, deliveredSteers: bOut.deliveredSteers,
+            };
+          }
+
+          const cChecks = await supervisor.runChecks(wtDir);
+          const cStatic = await runStaticGuardrails(wtDir, cChanged, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+          const cStaticOk = cChecks.ok && cStatic.ok;
+          const cFormal = cStaticOk ? await runFormalGuardrails(wtDir, cChanged, guardrails, supervisor.sandboxEnv, supervisor.secrets) : { ok: false, ran: 0, failures: [] };
+          const cProse = cStaticOk && cFormal.ok
+            ? await runProseGuardrails({ repoDir: wtDir, changedFiles: cChanged, list: guardrails, harness, model: config.models.prose })
+            : { ok: false, ran: 0, failures: [] };
+
+          const detOk = cStaticOk && cFormal.ok && cProse.ok;
+          const fails: string[] = [];
+          for (const r of cChecks.results.filter((x) => x.result.code !== 0)) fails.push(`Check \`${r.check.name}\` failed:\n${(r.result.stderr || r.result.stdout).slice(0, 1000)}`);
+          for (const f of [...cStatic.failures, ...cFormal.failures, ...cProse.failures]) fails.push(`Guardrail \`${f.id}\`: ${f.detail}`);
+
+          return {
+            outcome: {
+              candidate, sha: cSha, worktreeDir: wtDir, changedFiles: cChanged, diffStat: cDiffStat, diffExcerpt: cDiff,
+              deterministicPassed: detOk,
+              gates: { static: cStaticOk ? "pass" : "fail", formal: cFormal.ran === 0 ? "skip" : cFormal.ok ? "pass" : "fail", prose: cProse.ran === 0 ? "skip" : cProse.ok ? "pass" : "fail", verifier: "skip" },
+              failureSummary: fails.join("\n\n"), builderReport: bRes.report, builderComplete: bRes.complete,
+              spentUsd: bOut.spentUsd, trajectoryPath: trajPath, sessionId: bOut.sessionId,
+            },
+            trajGz: bOut.trajectoryGz, media: bMedia, deliveredSteers: bOut.deliveredSteers,
+          };
+        };
+
+        const [resA, resB] = await Promise.all([runOneCandidate("A"), runOneCandidate("B")]);
+        totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
+        mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
+        mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
+        mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
+
+        const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
+        try {
+          if (sel.mode === "both_failed") {
+            feedbackForNextAttempt = sel.selected.failureSummary;
+            lastGates = sel.selected.gates;
+            attempts.push({
+              attempt: 1, candidate: sel.selected.candidate, builder_report: sel.selected.builderReport, builder_complete: sel.selected.builderComplete,
+              gates: lastGates, verifier_verdict: "skip", verifier_breakdown: `${sel.reason}\n\n${sel.selected.failureSummary}`,
+              media: [...resA.media.records, ...resB.media.records],
+              trajectories: { builder: resA.outcome.trajectoryPath, builder_b: resB.outcome.trajectoryPath },
+              cost_usd: Math.round((resA.outcome.spentUsd + resB.outcome.spentUsd) * 100) / 100,
+              duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+            });
+            continue;
+          }
+
+          live.setStage("Blind Verifier — Tournament Judge (Attempt 1)", attempt, maxAttempts);
+          await live.flush();
+          const judgeOutDir = join(scratchRoot, "attempt-1-verifier-out");
+          const judgeTarget = sel.selected;
+          const judgeEnvSheet = supervisor.renderEnvCheatSheet(judgeTarget.worktreeDir, judgeOutDir);
+          const runtimeRules = matchingRuntimeGuardrails(judgeTarget.changedFiles, guardrails);
+          const judgePrompt = [
+            "# Spec to Verify", "", item.spec_markdown, "",
+            ...(sel.mode === "judge_both" ? [buildTournamentVerifierSection(resA.outcome, resB.outcome), ""] : []),
+            "## Changed Files", judgeTarget.changedFiles.map((f) => `- ${f}`).join("\n") || "- (none)",
+            ...(runtimeRules.length > 0 ? ["", "## Active Runtime Guardrails", ...runtimeRules.map((r) => `- **${r.title}** (\`${r.id}\`): ${r.check}`)] : []),
+            "", judgeEnvSheet,
+          ].join("\n");
+
+          const vRun = await runHarnessSession(harness, {
+            role: "verifier", model: config.models.verifier, prompt: judgePrompt,
+            systemPrompt: loadPromptTemplate(opts.repoDir, "verifier.md"),
+            workspaceDir: judgeTarget.worktreeDir, homeDir: verifierHome, outDir: judgeOutDir,
+            budgetUsd: Math.max(0.05, allowanceUsd - totalSpent), omitThinking,
+            timeoutMs: config.limits.step_time_budget_sec * 1000, forbiddenSecrets,
+            onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
+          });
+          totalSpent += vRun.spentUsd;
+          const vRes = readVerifierResult(judgeOutDir, vRun.finalText);
+          const vMedia = collectMediaFiles(judgeOutDir, "verifier", runId, 1, sandboxSecrets);
+          mediaUploads.push(...vMedia.uploads);
+          const vTrajPath = `runs/${runId}/trajectories/verifier-attempt-1.jsonl.gz`;
+          mediaUploads.push({ path: vTrajPath, bytes: vRun.trajectoryGz });
+
+          const chosen = sel.mode === "judge_both" && vRes.winner === "B" ? resB.outcome : sel.selected;
+          winnerCandidate = chosen.candidate;
+          if (chosen.sessionId) builderSessionId = chosen.sessionId;
+          gitOut(opts.repoDir, ["reset", "--hard", chosen.sha]);
+          lastCleanSha = chosen.sha;
+
+          lastGates = { ...chosen.gates, verifier: vRes.verdict };
+          attempts.push({
+            attempt: 1, candidate: chosen.candidate, builder_report: chosen.builderReport, builder_complete: chosen.builderComplete,
+            gates: lastGates, verifier_verdict: vRes.verdict, verifier_breakdown: vRes.breakdown,
+            media: [...(chosen.candidate === "A" ? resA.media.records : resB.media.records), ...vMedia.records],
+            trajectories: { builder: resA.outcome.trajectoryPath, builder_b: resB.outcome.trajectoryPath, verifier: vTrajPath },
+            cost_usd: Math.round((resA.outcome.spentUsd + resB.outcome.spentUsd + vRun.spentUsd) * 100) / 100,
+            duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+          });
+
+          if (vRes.verdict === "pass") { finalOutcome = "passed"; break; }
+          if (vRes.verdict === "blocked") { blockedReason = vRes.owner_setup_needed ?? vRes.breakdown; finalOutcome = "blocked"; break; }
+          feedbackForNextAttempt = vRes.breakdown;
+          continue;
+        } finally {
+          for (const wt of [resA.outcome.worktreeDir, resB.outcome.worktreeDir]) {
+            try { gitOut(opts.repoDir, ["worktree", "remove", "--force", wt]); } catch { /* ignore */ }
+          }
+        }
+      }
+
       const attemptOut = join(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
 
@@ -577,6 +740,24 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         });
         prNumber = pr.number;
       }
+
+      // Auto-merge when enabled for this pipeline and not gated by trusted_human_approval.
+      const mayAutoMerge =
+        finalOutcome === "passed"
+        && prNumber !== null
+        && config.pipelines[item.pipeline].auto_merge
+        && policy.pipelines[item.pipeline].requires !== "trusted_human_approval";
+      if (mayAutoMerge && prNumber !== null) {
+        try {
+          await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {
+            merge_method: "squash",
+            commit_title: `${prTitle} (#${prNumber})`,
+          });
+          autoMerged = true;
+        } catch {
+          // Branch protection or required external checks may still be running; leave PR open for GitHub/owner.
+        }
+      }
     }
 
     const endedAt = new Date();
@@ -585,7 +766,9 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       pr: prNumber, issue: item.issue, head_sha: headSha, actions_run_id: opts.actionsRunId ?? null,
       started_at: startedAt.toISOString(), ended_at: endedAt.toISOString(),
       duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
-      cost_usd: Math.round(totalSpent * 100) / 100, outcome: finalOutcome, gates: lastGates,
+      cost_usd: Math.round(totalSpent * 100) / 100, outcome: finalOutcome,
+      ...(winnerCandidate ? { winner_candidate: winnerCandidate } : {}),
+      gates: lastGates,
       attempts, sandbox_edits: [...supervisor.recordedEdits],
       ...(mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {}),
       harness_driver: harness.driver,
@@ -594,7 +777,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
 
     const nextItem: WorkItemDoc = {
       ...item,
-      status: finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
+      status: autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
       pr: prNumber, branch: workBranch, attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
       latest_session_run_id: sessionBlobPath ? runId : (item.latest_session_run_id ?? null),

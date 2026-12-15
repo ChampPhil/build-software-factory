@@ -54,14 +54,14 @@
     },
     {
       "id": "auto_merge_definition_change",
-      "path": "pipelines.definition_change.auto_merge",
+      "path": "pipelines.definition.auto_merge",
       "kind": "boolean",
       "label": "Merge a factory-definition change by itself",
       "help": "Off: a person approves a change to the factory's own definition."
     },
     {
       "id": "auto_merge_conflict_fix",
-      "path": "pipelines.conflict_fix.auto_merge",
+      "path": "pipelines.conflict.auto_merge",
       "kind": "boolean",
       "label": "Merge a conflict fix by itself",
       "help": "Off: a person approves a pull request rebuilt after main moved."
@@ -81,11 +81,39 @@
       "help": "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair."
     },
     {
-      "id": "sandbox_secrets_guard",
-      "path": "sandbox.secrets_guard",
+      "id": "sandbox_image_cache",
+      "path": "sandbox.image_cache",
       "kind": "boolean",
-      "label": "Ask before a sandbox repair uses a new secret",
-      "help": "On: a repair that passes a secret the sandbox did not use before waits for a person. Off: it can merge by itself, and an agent's sandbox may receive any secret you stored for it."
+      "label": "Cache sandbox container image",
+      "help": "On: reuse the built sandbox container image between runs to cut boot time."
+    },
+    {
+      "id": "model_chief_of_staff",
+      "path": "models.chief_of_staff",
+      "kind": "string",
+      "label": "Chief of Staff model",
+      "help": "Model used for chat replies and PR presentation."
+    },
+    {
+      "id": "model_builder",
+      "path": "models.builder",
+      "kind": "string",
+      "label": "Builder model",
+      "help": "Model used to implement changes and fix defects."
+    },
+    {
+      "id": "model_verifier",
+      "path": "models.verifier",
+      "kind": "string",
+      "label": "Verifier model",
+      "help": "Model used for independent blind verification."
+    },
+    {
+      "id": "model_prose",
+      "path": "models.prose",
+      "kind": "string",
+      "label": "Prose guardrail model",
+      "help": "Model used to evaluate prose guardrails."
     },
     {
       "id": "gardening_hour",

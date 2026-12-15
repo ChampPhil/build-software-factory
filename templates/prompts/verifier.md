@@ -15,4 +15,5 @@ When finished, write `$BSF_OUT_DIR/result.json`:
   "breakdown": "Plain, simple English breakdown of what you tested and what you observed."
 }
 ```
+If you are judging a **2× Tournament** (comparing Candidate A vs Candidate B), also include `"winner": "A"` or `"winner": "B"` in `result.json` and briefly explain why the winning candidate was chosen.
 Use `"verdict": "fail"` for defects in the code, or `"verdict": "blocked"` (with `"owner_setup_needed"`) only when an external owner setting is genuinely missing.

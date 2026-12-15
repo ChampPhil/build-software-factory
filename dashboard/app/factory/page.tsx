@@ -6,7 +6,7 @@ import { storedEnforcement } from "@/lib/settings";
 import { useActions, useFactoryState, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
 import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
-import { AskFactory, Goals, NotifySetting, SettingsForm } from "@/components/settings";
+import { AskFactory, Goals, HarnessSummaryCard, NotifySetting, SettingsForm } from "@/components/settings";
 import { WorkflowState } from "@/components/run-view";
 import { BreakerNote, Check, Cross, Loading, Out, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -23,8 +23,12 @@ const SECTIONS = [
 ] as const;
 
 /** Workflows that can be started by hand with no input. The rest start from a request or an event. */
-const RUNNABLE = new Set(["factory-audit.yml", "factory-conflicts.yml", "factory-garden.yml", "factory-merge.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-sync.yml"]);
+const RUNNABLE = new Set(["factory-schedule.yml", "factory-audit.yml", "factory-conflicts.yml", "factory-garden.yml", "factory-merge.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-sync.yml"]);
 const WHAT: Readonly<Record<string, string>> = {
+  "factory-chat.yml": "Chief of Staff chat & direct factory edits",
+  "factory-work.yml": "Builds, verifies, opens PRs, and resolves conflicts",
+  "factory-check.yml": "Protected path policy, Factory-Clear, PR reviews, and CI repairs",
+  "factory-schedule.yml": "Scheduled gardening, hardening, and upgrade checks",
   "factory-audit.yml": "Checks merges that skipped the gates",
   "factory-conflicts.yml": "Rebuilds pull requests that conflict with main",
   "factory-drop.yml": "Drops requests you stop",
@@ -44,7 +48,7 @@ const WHAT: Readonly<Record<string, string>> = {
 };
 
 /** The workflows that carry a request from intake to merge. The rest of the pipeline's upkeep sits here too. */
-const PIPELINE = new Set(["intake", "run", "gates", "merge", "policy", "drop", "conflicts", "sync", "journeys", "rollup", "audit", "garden", "review"]);
+const PIPELINE = new Set(["chat", "work", "check", "schedule", "intake", "run", "gates", "merge", "policy", "drop", "conflicts", "sync", "journeys", "rollup", "audit", "garden", "review"]);
 /** Workflows that install or repair the factory itself. */
 const SETUP = new Set(["setup-check", "sandbox", "recompile"]);
 /** The three headings workflows are grouped under; anything unlisted is an agent role (builder, verifier and the like). */
@@ -153,15 +157,22 @@ export default function Factory() {
             <h2 className="sect">Settings</h2>
             {settings.state === "loading" && <Loading what="the settings" />}
             {settings.state === "ready" && settings.data === null && <p className="muted">There&rsquo;s no settings file yet. Setup writes it.</p>}
-            {settings.state === "ready" && settings.data !== null && <SettingsForm yaml={settings.data} enforcement={health?.enforcement ?? storedEnforcement(settings.data)} />}
+            {settings.state === "ready" && settings.data !== null && (
+              <>
+                <HarnessSummaryCard yaml={settings.data} />
+                <SettingsForm yaml={settings.data} enforcement={health?.enforcement ?? storedEnforcement(settings.data)} />
+              </>
+            )}
             <NotifySetting />
           </section>
 
-          <section id="goals">
-            <h2 className="sect">Standing goals</h2>
-            <p className="muted">A focus the factory holds for a while. It breaks ties toward it when it chooses what to do next; it never overrides a request.</p>
-            <Goals file={goals.state === "ready" ? goals.data : null} />
-          </section>
+          {goals.state === "ready" && goals.data !== null && (
+            <section id="goals">
+              <h2 className="sect">Standing goals</h2>
+              <p className="muted">A focus the factory holds for a while. It breaks ties toward it when it chooses what to do next; it never overrides a request.</p>
+              <Goals file={goals.data} />
+            </section>
+          )}
 
           <section id="workflows">
             <h2 className="sect">Workflows</h2>

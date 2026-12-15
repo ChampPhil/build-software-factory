@@ -85,6 +85,32 @@ describe("changing a setting from the dashboard", () => {
     expect(wf.replace('"0 3 * * *"', '"0 6 * * *"')).toBe(garden);
   });
 
+  it("updates factory/3 pipeline auto_merge, sandbox.image_cache, and role models without retired keys", async () => {
+    const { client, calls } = fakeGitHub();
+    const r = await applySettingsChange(
+      client,
+      {
+        auto_merge_definition_change: true,
+        auto_merge_conflict_fix: true,
+        sandbox_image_cache: false,
+        model_builder: "gpt-5.3-codex",
+      },
+      fast,
+    );
+    expect(r.status).toBe("applied");
+    const parsed = parseYaml(decodeBase64(put(calls, "factory.yaml")!.content)) as Record<string, unknown>;
+    const pipelines = parsed["pipelines"] as Record<string, { auto_merge?: boolean }>;
+    const sandbox = parsed["sandbox"] as Record<string, unknown>;
+    const models = parsed["models"] as Record<string, string>;
+    expect(pipelines["definition"]?.auto_merge).toBe(true);
+    expect(pipelines["conflict"]?.auto_merge).toBe(true);
+    expect("definition_change" in pipelines).toBe(false);
+    expect("conflict_fix" in pipelines).toBe(false);
+    expect(sandbox["image_cache"]).toBe(false);
+    expect("secrets_guard" in sandbox).toBe(false);
+    expect(models["builder"]).toBe("gpt-5.3-codex");
+  });
+
   it("ignores a check that finished before the label, and merges on the one after", async () => {
     const stale = { name: "factory/policy", status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:05Z" };
     const real = { name: "factory/policy", status: "completed", conclusion: "success", completed_at: "2026-11-22T20:00:40Z" };

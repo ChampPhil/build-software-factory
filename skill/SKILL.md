@@ -37,5 +37,10 @@ Check **only** for `.factory/definition/factory.yaml` in the repository root. Ne
      - If **yes**, run `./.factory/bin/bsf connect` (which wires `harness:` in `.factory/definition/factory.yaml`, sets `FACTORY_HARNESS_AUTH` or zero-secret `copilot-requests: write` / `self-hosted` runner mode, warns if the repo is public before uploading consumer subscription tokens, and runs a 1-turn live smoke test via `bsf harness test`).
      - For **Antigravity (`agy`)**, explicitly ask whether they want to run on their own machine/server (uses their Google AI Pro subscription at \$0 extra) or in GitHub Cloud (uses `GEMINI_API_KEY`, free tier available).
    - **If the user is on another harness (Cursor, Windsurf, Cline, Zed, Aider, etc.) or declines subscription auth:** ask them to pick from the 16+ supported API-key providers (Anthropic/Claude Code, OpenAI/Codex, Google Gemini, GitHub Copilot, OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, AWS Bedrock, Google Vertex, Azure OpenAI, or Custom OpenAI-Compatible) and run `./.factory/bin/bsf connect --provider <id>` to upload `FACTORY_HARNESS_AUTH`.
-   - Ensure the repository also has `FACTORY_APP_ID` (repo variable), `FACTORY_APP_PRIVATE_KEY`, and test-only `FACTORY_SANDBOX_ENV` (repo secrets).
+   - **GitHub App (`FACTORY_APP_ID` + `FACTORY_APP_PRIVATE_KEY`):** If the repository does not already have `FACTORY_APP_ID` and `FACTORY_APP_PRIVATE_KEY`, run the built-in 1-click GitHub App Manifest creator:
+     ```bash
+     node <skill-dir>/scripts/create-app.mjs --repo <owner>/<name>
+     ```
+     This opens one pre-filled GitHub page, receives the App credentials via localhost callback, uploads `FACTORY_APP_ID` and `FACTORY_APP_PRIVATE_KEY` automatically, and redirects to install the App on the repository.
+   - Ensure test-only sandbox secrets (if any) are stored in `FACTORY_SANDBOX_ENV`.
    - Open the install/upgrade PR, merge it, and hand the user their Dashboard link: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`.

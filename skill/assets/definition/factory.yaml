@@ -3,10 +3,10 @@
 schema: factory/3
 
 models:
-  chief_of_staff: claude-opus-5-5
-  builder: claude-opus-5-5
-  verifier: claude-sonnet-5-5
-  prose: claude-sonnet-5-5
+  chief_of_staff: claude-opus-4-5
+  builder: claude-opus-4-5
+  verifier: claude-sonnet-4-5
+  prose: claude-sonnet-4-5
 
 budget:
   monthly_usd: 70

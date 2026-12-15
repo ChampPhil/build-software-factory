@@ -118,3 +118,82 @@ export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; reado
   });
   return { created: true, workItemId: id };
 }
+
+export async function handleMainlinePush(opts: {
+  readonly gh: GitHub;
+  readonly defaultBranch: string;
+}): Promise<{ readonly syncedMerged: readonly number[]; readonly conflictDispatched: readonly number[] }> {
+  const store = new FactoryStore(opts.gh);
+  const state = await store.readState();
+  const openWithPr = state.open_items.filter((i) => i.pr !== null && i.status !== "merged" && i.status !== "dropped");
+
+  const syncedMerged: number[] = [];
+  const conflictDispatched: number[] = [];
+  const now = new Date().toISOString();
+
+  for (const item of openWithPr) {
+    const prNum = item.pr!;
+    let pr: { state?: string; merged?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { ref?: string } };
+    try {
+      pr = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${prNum}`);
+    } catch {
+      continue;
+    }
+
+    if (pr.merged === true || pr.state === "closed") {
+      await store.saveWorkAndRun({
+        ...item,
+        status: pr.merged ? "merged" : "dropped",
+        updated_at: now,
+      });
+      if (pr.merged) syncedMerged.push(prNum);
+      continue;
+    }
+
+    const isDirty = pr.mergeable === false || pr.mergeable_state === "dirty";
+    if (!isDirty) continue;
+
+    // Skip if a conflict resolution run is already queued/running for this PR
+    const conflictTitle = `Resolve merge conflicts on PR #${prNum}: ${item.title}`;
+    const alreadyQueued = state.open_items.some(
+      (x) => x.pipeline === "conflict" && x.pr === prNum && (x.status === "queued" || x.status === "running"),
+    );
+    if (alreadyQueued) continue;
+
+    const id = `wi_${ulid()}`;
+    const conflictItem: WorkItemDoc = {
+      schema: "work-item/2",
+      id,
+      pipeline: "conflict",
+      status: "queued",
+      title: conflictTitle,
+      ...(item.chat_id ? { chat_id: item.chat_id } : {}),
+      issue: item.issue,
+      pr: prNum,
+      branch: pr.head?.ref ?? item.branch,
+      spec_markdown: [
+        `PR #${prNum} (\`${pr.head?.ref ?? item.branch ?? ""}\`) now has merge conflicts with \`${opts.defaultBranch}\`.`,
+        `Merge \`origin/${opts.defaultBranch}\` into the PR branch, resolve all conflicts cleanly without losing either side's intent, and verify everything passes.`,
+        "",
+        "## Original Spec",
+        item.spec_markdown,
+      ].join("\n"),
+      spec_version: 1,
+      agreed_at: now,
+      attempts: 0,
+      spent_usd: 0,
+      blocked_reason: null,
+      waiting: null,
+      created_at: now,
+      updated_at: now,
+    };
+    await store.saveWorkAndRun(conflictItem);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: opts.defaultBranch,
+      inputs: { work_item: id, pipeline: "conflict", mode: "standard" },
+    });
+    conflictDispatched.push(prNum);
+  }
+
+  return { syncedMerged, conflictDispatched };
+}

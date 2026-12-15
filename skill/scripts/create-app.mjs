@@ -25,7 +25,7 @@
  *
  * The App's name is chosen before that page opens. It is "Factory" plus a
  * short label for the repository only. Hyphens and underscores become
- * initials (vibecoding-for-marketing becomes VFM). A single word keeps its
+ * initials (my-cool-app becomes MCA). A single word keeps its
  * first five letters. The GitHub owner is not mixed into the label, and the
  * name is not sliced through the middle of a word.
  *

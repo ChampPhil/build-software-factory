@@ -22516,6 +22516,69 @@ async function runPrPresenter(input) {
   }
 }
 
+// src/work/tournament.ts
+function gateScore(g) {
+  const score = (v) => v === "pass" ? 2 : v === "skip" ? 1 : 0;
+  return score(g.static) + score(g.formal) + score(g.prose);
+}
+function selectTournamentOutcome(candA, candB) {
+  if (candA.deterministicPassed && !candB.deterministicPassed) {
+    return {
+      mode: "single_winner",
+      selected: candA,
+      other: candB,
+      reason: "Candidate A passed all deterministic gates while Candidate B failed."
+    };
+  }
+  if (candB.deterministicPassed && !candA.deterministicPassed) {
+    return {
+      mode: "single_winner",
+      selected: candB,
+      other: candA,
+      reason: "Candidate B passed all deterministic gates while Candidate A failed."
+    };
+  }
+  if (candA.deterministicPassed && candB.deterministicPassed) {
+    return {
+      mode: "judge_both",
+      selected: candA,
+      other: candB,
+      reason: "Both Candidate A and Candidate B passed deterministic gates; Blind Verifier will compare and pick the winner."
+    };
+  }
+  const aWinsTie = gateScore(candA.gates) >= gateScore(candB.gates);
+  return {
+    mode: "both_failed",
+    selected: aWinsTie ? candA : candB,
+    other: aWinsTie ? candB : candA,
+    reason: "Both candidates failed deterministic gates; carrying forward the stronger candidate's feedback to the next attempt."
+  };
+}
+function buildTournamentVerifierSection(candA, candB) {
+  return [
+    "## Tournament Mode \u2014 Compare Candidate A vs Candidate B",
+    "Two independent builders solved this spec and both passed all deterministic gates.",
+    `Your current checkout is **Candidate A** (\`${candA.worktreeDir}\`). **Candidate B** is checked out at \`${candB.worktreeDir}\`.`,
+    'Inspect and verify both solutions against the spec, then include `"winner": "A"` or `"winner": "B"` in `$BSF_OUT_DIR/result.json` explaining why the winning candidate is cleaner, safer, or more complete.',
+    "",
+    "### Candidate A Diff Summary",
+    "```",
+    candA.diffStat || "(no diff stat)",
+    "```",
+    "```diff",
+    candA.diffExcerpt.slice(0, 6e3),
+    "```",
+    "",
+    "### Candidate B Diff Summary",
+    "```",
+    candB.diffStat || "(no diff stat)",
+    "```",
+    "```diff",
+    candB.diffExcerpt.slice(0, 6e3),
+    "```"
+  ].join("\n");
+}
+
 // src/work/work-loop.ts
 function gitOut(cwd, args) {
   return execFileSync5("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
@@ -22672,8 +22735,209 @@ async function runWorkSupervisor(opts) {
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
     let lastCleanSha = baseSha;
+    let winnerCandidate = null;
+    let autoMerged = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
+      if (mode === "tournament" && attempt === 1) {
+        live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
+        await live.flush();
+        const runOneCandidate = async (candidate) => {
+          const wtDir = join17(scratchRoot, `tournament-${candidate}`);
+          const cHome = join17(scratchRoot, `tournament-home-${candidate}`);
+          const cOut = join17(scratchRoot, `attempt-1-builder-${candidate}-out`);
+          gitOut(opts.repoDir, ["worktree", "add", "--detach", wtDir, baseSha]);
+          const cEnvSheet = supervisor.renderEnvCheatSheet(wtDir, cOut);
+          const cPrompt = `${item.spec_markdown}
+
+${cEnvSheet}`;
+          const bOut = await runHarnessSession(harness, {
+            role: "builder",
+            model: config.models.builder,
+            prompt: cPrompt,
+            systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
+            workspaceDir: wtDir,
+            homeDir: cHome,
+            outDir: cOut,
+            budgetUsd: Math.max(0.05, (allowanceUsd - totalSpent) / 2),
+            omitThinking,
+            timeoutMs: config.limits.step_time_budget_sec * 1e3,
+            forbiddenSecrets,
+            onLiveEvent: (ev, s) => live.pushLine({ ...ev, text: `[${candidate}] ${ev.text}` }, totalSpent + s)
+          });
+          const bRes = readBuilderResult(cOut, bOut.finalText);
+          const bMedia = collectMediaFiles(cOut, "builder", runId, 1, sandboxSecrets);
+          const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
+          const status = gitOut(wtDir, ["status", "--porcelain"]);
+          if (status) {
+            gitOut(wtDir, ["add", "-A"]);
+            gitOut(wtDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [candidate ${candidate}]`]);
+          }
+          const cSha = gitOut(wtDir, ["rev-parse", "HEAD"]);
+          const cChanged = gitOut(wtDir, ["diff", "--name-only", `${baseSha}..${cSha}`]).split(/\r?\n/).filter(Boolean);
+          const cDiffStat = gitOut(wtDir, ["diff", "--stat", `${baseSha}..${cSha}`]);
+          const cDiff = gitOut(wtDir, ["diff", `${baseSha}..${cSha}`]);
+          const pol = checkDiffPolicy(cChanged, item.pipeline, policy);
+          const sec = scanDiffForSecrets(cDiff, forbiddenSecrets);
+          if (!pol.ok || sec.length > 0) {
+            return {
+              outcome: {
+                candidate,
+                sha: cSha,
+                worktreeDir: wtDir,
+                changedFiles: cChanged,
+                diffStat: cDiffStat,
+                diffExcerpt: cDiff,
+                deterministicPassed: false,
+                gates: { static: "fail", formal: "skip", prose: "skip", verifier: "skip" },
+                failureSummary: [...pol.violations, ...sec].join("\n"),
+                builderReport: bRes.report,
+                builderComplete: bRes.complete,
+                spentUsd: bOut.spentUsd,
+                trajectoryPath: trajPath,
+                sessionId: bOut.sessionId
+              },
+              trajGz: bOut.trajectoryGz,
+              media: bMedia,
+              deliveredSteers: bOut.deliveredSteers
+            };
+          }
+          const cChecks = await supervisor.runChecks(wtDir);
+          const cStatic = await runStaticGuardrails(wtDir, cChanged, guardrails, supervisor.sandboxEnv, supervisor.secrets);
+          const cStaticOk = cChecks.ok && cStatic.ok;
+          const cFormal = cStaticOk ? await runFormalGuardrails(wtDir, cChanged, guardrails, supervisor.sandboxEnv, supervisor.secrets) : { ok: false, ran: 0, failures: [] };
+          const cProse = cStaticOk && cFormal.ok ? await runProseGuardrails({ repoDir: wtDir, changedFiles: cChanged, list: guardrails, harness, model: config.models.prose }) : { ok: false, ran: 0, failures: [] };
+          const detOk = cStaticOk && cFormal.ok && cProse.ok;
+          const fails = [];
+          for (const r of cChecks.results.filter((x) => x.result.code !== 0)) fails.push(`Check \`${r.check.name}\` failed:
+${(r.result.stderr || r.result.stdout).slice(0, 1e3)}`);
+          for (const f of [...cStatic.failures, ...cFormal.failures, ...cProse.failures]) fails.push(`Guardrail \`${f.id}\`: ${f.detail}`);
+          return {
+            outcome: {
+              candidate,
+              sha: cSha,
+              worktreeDir: wtDir,
+              changedFiles: cChanged,
+              diffStat: cDiffStat,
+              diffExcerpt: cDiff,
+              deterministicPassed: detOk,
+              gates: { static: cStaticOk ? "pass" : "fail", formal: cFormal.ran === 0 ? "skip" : cFormal.ok ? "pass" : "fail", prose: cProse.ran === 0 ? "skip" : cProse.ok ? "pass" : "fail", verifier: "skip" },
+              failureSummary: fails.join("\n\n"),
+              builderReport: bRes.report,
+              builderComplete: bRes.complete,
+              spentUsd: bOut.spentUsd,
+              trajectoryPath: trajPath,
+              sessionId: bOut.sessionId
+            },
+            trajGz: bOut.trajectoryGz,
+            media: bMedia,
+            deliveredSteers: bOut.deliveredSteers
+          };
+        };
+        const [resA, resB] = await Promise.all([runOneCandidate("A"), runOneCandidate("B")]);
+        totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
+        mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
+        mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
+        mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
+        const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
+        try {
+          if (sel.mode === "both_failed") {
+            feedbackForNextAttempt = sel.selected.failureSummary;
+            lastGates = sel.selected.gates;
+            attempts.push({
+              attempt: 1,
+              candidate: sel.selected.candidate,
+              builder_report: sel.selected.builderReport,
+              builder_complete: sel.selected.builderComplete,
+              gates: lastGates,
+              verifier_verdict: "skip",
+              verifier_breakdown: `${sel.reason}
+
+${sel.selected.failureSummary}`,
+              media: [...resA.media.records, ...resB.media.records],
+              trajectories: { builder: resA.outcome.trajectoryPath, builder_b: resB.outcome.trajectoryPath },
+              cost_usd: Math.round((resA.outcome.spentUsd + resB.outcome.spentUsd) * 100) / 100,
+              duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
+            });
+            continue;
+          }
+          live.setStage("Blind Verifier \u2014 Tournament Judge (Attempt 1)", attempt, maxAttempts);
+          await live.flush();
+          const judgeOutDir = join17(scratchRoot, "attempt-1-verifier-out");
+          const judgeTarget = sel.selected;
+          const judgeEnvSheet = supervisor.renderEnvCheatSheet(judgeTarget.worktreeDir, judgeOutDir);
+          const runtimeRules2 = matchingRuntimeGuardrails(judgeTarget.changedFiles, guardrails);
+          const judgePrompt = [
+            "# Spec to Verify",
+            "",
+            item.spec_markdown,
+            "",
+            ...sel.mode === "judge_both" ? [buildTournamentVerifierSection(resA.outcome, resB.outcome), ""] : [],
+            "## Changed Files",
+            judgeTarget.changedFiles.map((f) => `- ${f}`).join("\n") || "- (none)",
+            ...runtimeRules2.length > 0 ? ["", "## Active Runtime Guardrails", ...runtimeRules2.map((r) => `- **${r.title}** (\`${r.id}\`): ${r.check}`)] : [],
+            "",
+            judgeEnvSheet
+          ].join("\n");
+          const vRun = await runHarnessSession(harness, {
+            role: "verifier",
+            model: config.models.verifier,
+            prompt: judgePrompt,
+            systemPrompt: loadPromptTemplate(opts.repoDir, "verifier.md"),
+            workspaceDir: judgeTarget.worktreeDir,
+            homeDir: verifierHome,
+            outDir: judgeOutDir,
+            budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
+            omitThinking,
+            timeoutMs: config.limits.step_time_budget_sec * 1e3,
+            forbiddenSecrets,
+            onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
+          });
+          totalSpent += vRun.spentUsd;
+          const vRes = readVerifierResult(judgeOutDir, vRun.finalText);
+          const vMedia = collectMediaFiles(judgeOutDir, "verifier", runId, 1, sandboxSecrets);
+          mediaUploads.push(...vMedia.uploads);
+          const vTrajPath = `runs/${runId}/trajectories/verifier-attempt-1.jsonl.gz`;
+          mediaUploads.push({ path: vTrajPath, bytes: vRun.trajectoryGz });
+          const chosen = sel.mode === "judge_both" && vRes.winner === "B" ? resB.outcome : sel.selected;
+          winnerCandidate = chosen.candidate;
+          if (chosen.sessionId) builderSessionId = chosen.sessionId;
+          gitOut(opts.repoDir, ["reset", "--hard", chosen.sha]);
+          lastCleanSha = chosen.sha;
+          lastGates = { ...chosen.gates, verifier: vRes.verdict };
+          attempts.push({
+            attempt: 1,
+            candidate: chosen.candidate,
+            builder_report: chosen.builderReport,
+            builder_complete: chosen.builderComplete,
+            gates: lastGates,
+            verifier_verdict: vRes.verdict,
+            verifier_breakdown: vRes.breakdown,
+            media: [...chosen.candidate === "A" ? resA.media.records : resB.media.records, ...vMedia.records],
+            trajectories: { builder: resA.outcome.trajectoryPath, builder_b: resB.outcome.trajectoryPath, verifier: vTrajPath },
+            cost_usd: Math.round((resA.outcome.spentUsd + resB.outcome.spentUsd + vRun.spentUsd) * 100) / 100,
+            duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
+          });
+          if (vRes.verdict === "pass") {
+            finalOutcome = "passed";
+            break;
+          }
+          if (vRes.verdict === "blocked") {
+            blockedReason = vRes.owner_setup_needed ?? vRes.breakdown;
+            finalOutcome = "blocked";
+            break;
+          }
+          feedbackForNextAttempt = vRes.breakdown;
+          continue;
+        } finally {
+          for (const wt of [resA.outcome.worktreeDir, resB.outcome.worktreeDir]) {
+            try {
+              gitOut(opts.repoDir, ["worktree", "remove", "--force", wt]);
+            } catch {
+            }
+          }
+        }
+      }
       const attemptOut = join17(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
@@ -23039,6 +23303,17 @@ ${presenter.revisionNote}`
         });
         prNumber = pr.number;
       }
+      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge && policy.pipelines[item.pipeline].requires !== "trusted_human_approval";
+      if (mayAutoMerge && prNumber !== null) {
+        try {
+          await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {
+            merge_method: "squash",
+            commit_title: `${prTitle} (#${prNumber})`
+          });
+          autoMerged = true;
+        } catch {
+        }
+      }
     }
     const endedAt = /* @__PURE__ */ new Date();
     const runDoc = {
@@ -23056,6 +23331,7 @@ ${presenter.revisionNote}`
       duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1e3)),
       cost_usd: Math.round(totalSpent * 100) / 100,
       outcome: finalOutcome,
+      ...winnerCandidate ? { winner_candidate: winnerCandidate } : {},
       gates: lastGates,
       attempts,
       sandbox_edits: [...supervisor.recordedEdits],
@@ -23065,7 +23341,7 @@ ${presenter.revisionNote}`
     };
     const nextItem = {
       ...item,
-      status: finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
+      status: autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
       pr: prNumber,
       branch: workBranch,
       attempts: item.attempts + attempts.length,
@@ -24275,6 +24551,73 @@ async function handleMainlineCiFailure(opts) {
   });
   return { created: true, workItemId: id };
 }
+async function handleMainlinePush(opts) {
+  const store = new FactoryStore(opts.gh);
+  const state = await store.readState();
+  const openWithPr = state.open_items.filter((i) => i.pr !== null && i.status !== "merged" && i.status !== "dropped");
+  const syncedMerged = [];
+  const conflictDispatched = [];
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  for (const item of openWithPr) {
+    const prNum = item.pr;
+    let pr;
+    try {
+      pr = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${prNum}`);
+    } catch {
+      continue;
+    }
+    if (pr.merged === true || pr.state === "closed") {
+      await store.saveWorkAndRun({
+        ...item,
+        status: pr.merged ? "merged" : "dropped",
+        updated_at: now
+      });
+      if (pr.merged) syncedMerged.push(prNum);
+      continue;
+    }
+    const isDirty = pr.mergeable === false || pr.mergeable_state === "dirty";
+    if (!isDirty) continue;
+    const conflictTitle = `Resolve merge conflicts on PR #${prNum}: ${item.title}`;
+    const alreadyQueued = state.open_items.some(
+      (x) => x.pipeline === "conflict" && x.pr === prNum && (x.status === "queued" || x.status === "running")
+    );
+    if (alreadyQueued) continue;
+    const id = `wi_${ulid()}`;
+    const conflictItem = {
+      schema: "work-item/2",
+      id,
+      pipeline: "conflict",
+      status: "queued",
+      title: conflictTitle,
+      ...item.chat_id ? { chat_id: item.chat_id } : {},
+      issue: item.issue,
+      pr: prNum,
+      branch: pr.head?.ref ?? item.branch,
+      spec_markdown: [
+        `PR #${prNum} (\`${pr.head?.ref ?? item.branch ?? ""}\`) now has merge conflicts with \`${opts.defaultBranch}\`.`,
+        `Merge \`origin/${opts.defaultBranch}\` into the PR branch, resolve all conflicts cleanly without losing either side's intent, and verify everything passes.`,
+        "",
+        "## Original Spec",
+        item.spec_markdown
+      ].join("\n"),
+      spec_version: 1,
+      agreed_at: now,
+      attempts: 0,
+      spent_usd: 0,
+      blocked_reason: null,
+      waiting: null,
+      created_at: now,
+      updated_at: now
+    };
+    await store.saveWorkAndRun(conflictItem);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: opts.defaultBranch,
+      inputs: { work_item: id, pipeline: "conflict", mode: "standard" }
+    });
+    conflictDispatched.push(prNum);
+  }
+  return { syncedMerged, conflictDispatched };
+}
 
 // src/commands/schedule.ts
 import { existsSync as existsSync12, readFileSync as readFileSync12 } from "node:fs";
@@ -25103,6 +25446,15 @@ async function main() {
 ` : "Skipped.\n");
         return 0;
       }
+      if (sub === "on-push") {
+        const r = await handleMainlinePush({
+          gh,
+          defaultBranch: strFlag(flags, "default-branch") ?? "main"
+        });
+        process.stdout.write(`on-push: synced ${r.syncedMerged.length} merged PR(s), dispatched ${r.conflictDispatched.length} conflict fix(es).
+`);
+        return 0;
+      }
       throw new Error(`Unknown check-pr subcommand: ${sub}`);
     }
     case "schedule": {
@@ -25198,6 +25550,11 @@ async function main() {
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
       const harness = resolveHarness(cfg);
+      const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
+      if (staleModels.length > 0) {
+        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.
+`);
+      }
       process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).
 `);
       return 0;

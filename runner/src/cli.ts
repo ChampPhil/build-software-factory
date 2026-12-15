@@ -15,7 +15,7 @@ import { runChiefOfStaff } from "./chat/chief-of-staff.js";
 import { runCheckLocal } from "./commands/check-local.js";
 import { runConnectCommand, runHarnessSmokeTest } from "./commands/connect.js";
 import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/index.js";
-import { handleMainlineCiFailure, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
+import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
 import { runScheduleJob } from "./commands/schedule.js";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "./sandbox/supervisor.js";
@@ -386,6 +386,14 @@ async function main(): Promise<number> {
         process.stdout.write(r.created ? `Created repair item ${r.workItemId}\n` : "Skipped.\n");
         return 0;
       }
+      if (sub === "on-push") {
+        const r = await handleMainlinePush({
+          gh,
+          defaultBranch: strFlag(flags, "default-branch") ?? "main",
+        });
+        process.stdout.write(`on-push: synced ${r.syncedMerged.length} merged PR(s), dispatched ${r.conflictDispatched.length} conflict fix(es).\n`);
+        return 0;
+      }
       throw new Error(`Unknown check-pr subcommand: ${sub}`);
     }
 
@@ -461,6 +469,10 @@ async function main(): Promise<number> {
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
       const harness = resolveHarness(cfg);
+      const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
+      if (staleModels.length > 0) {
+        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.\n`);
+      }
       process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).\n`);
       return 0;
     }

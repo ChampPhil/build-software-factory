@@ -48,3 +48,19 @@ jobs:
           ./.factory/bin/bsf work \
             --work-item "${{ inputs.work_item }}" \
             --mode "${{ inputs.mode || 'standard' }}"
+
+  on-main-push:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Sync merged PRs and dispatch conflict fixes
+        env:
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+        run: |
+          ./.factory/bin/bsf check-pr on-push --default-branch "__DEFAULT_BRANCH__"
