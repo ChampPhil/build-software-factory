@@ -134,8 +134,9 @@ export class LivePublisher {
 }
 
 function renderCheckSummary(doc: LiveDoc): string {
+  const attemptSuffix = doc.attempt && !doc.stage.includes("Attempt") ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : "";
   const parts: string[] = [
-    `**Stage:** ${doc.stage}${doc.attempt ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : ""} · **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
+    `**Stage:** ${doc.stage}${attemptSuffix} · **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
     "",
   ];
   if (doc.streaming_markdown) parts.push(doc.streaming_markdown, "");

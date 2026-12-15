@@ -276,7 +276,11 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
       if (statusOut) {
         gitOut(opts.repoDir, ["add", "-A"]);
-        gitOut(opts.repoDir, ["commit", "-m", `factory(${item.pipeline}): ${item.title} [attempt ${attempt}]`]);
+        gitOut(opts.repoDir, [
+          "-c", "user.name=Software Factory",
+          "-c", "user.email=factory@users.noreply.github.com",
+          "commit", "-m", `factory(${item.pipeline}): ${item.title} [attempt ${attempt}]`,
+        ]);
       }
 
       const candidateSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
@@ -427,7 +431,16 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     const headSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
     let prNumber = item.pr;
     if (headSha !== baseSha) {
-      gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
+      const pushToken = await opts.gh.accessToken();
+      if (pushToken) {
+        const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
+        gitOut(opts.repoDir, [
+          "-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
+          "push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`,
+        ]);
+      } else {
+        gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
+      }
       const lastAttempt = attempts[attempts.length - 1];
       const prBody = [
         renderGateBadges(lastGates), "",
