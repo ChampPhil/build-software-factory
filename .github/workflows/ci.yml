@@ -109,7 +109,7 @@ jobs:
           iso="$RUNNER_TEMP/iso"
           mkdir -p "$iso" && cd "$iso" && git init -q
           node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into "$iso"
-          grep -q "software factory: line endings" .gitattributes
+          test -f .factory/prompts/pr-presenter.md
           test -f .github/workflows/factory-chat.yml
           test -f .github/workflows/factory-work.yml
           test -f .github/workflows/factory-check.yml
