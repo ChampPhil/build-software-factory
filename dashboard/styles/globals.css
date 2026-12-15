@@ -1448,9 +1448,9 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-turn { display: flex; flex-direction: column; }
 .chat-turn-user { align-items: flex-end; }
 .chat-user-bubble {
-  max-width: 82%; padding: .75rem 1.05rem; border-radius: 18px 18px 4px 18px;
+  max-width: 100%; padding: .75rem 1.05rem; border-radius: 18px 18px 4px 18px;
   background: var(--sheet); border: 1px solid var(--rule); color: var(--ink);
-  white-space: pre-wrap; line-height: 1.5; font-size: .98rem;
+  white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: .98rem;
 }
 .chat-assistant-body { width: 100%; display: flex; flex-direction: column; gap: .75rem; }
 .chat-prose { font: 400 1.02rem/1.65 var(--sans); color: var(--ink); }
