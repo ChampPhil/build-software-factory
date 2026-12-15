@@ -1478,7 +1478,7 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-spec-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .6rem 1rem; margin-bottom: .75rem; }
 .chat-spec-head > div:first-child { min-width: 0; flex: 1 1 220px; }
 .chat-spec-head h4 { margin: .25rem 0 0; font-size: 1.05rem; }
-.chat-pipe-badge { display: inline-block; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: .15rem .5rem; border-radius: 999px; background: var(--you-wash); color: var(--you); }
+.chat-pipe-badge { display: inline-block; flex-shrink: 0; white-space: nowrap; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: .15rem .5rem; border-radius: 999px; background: var(--you-wash); color: var(--you); }
 .chat-seg { display: inline-flex; flex-shrink: 0; border: 1px solid var(--rule); border-radius: 9px; overflow: hidden; }
 .chat-seg button { border: 0; background: transparent; padding: .35rem .7rem; font-size: .8rem; font-weight: 600; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .chat-seg button:disabled { opacity: .6; cursor: not-allowed; }
@@ -1487,10 +1487,10 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-spec-foot { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
 
 .chat-run-top { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
-.chat-run-title { display: inline-flex; align-items: center; gap: .5rem; }
+.chat-run-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0; }
 .chat-run-meta { display: inline-flex; align-items: center; gap: .75rem; font-size: .88rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .chat-pr-link { display: inline-flex; align-items: center; gap: .3rem; color: var(--you); font-weight: 600; text-decoration: none; }
-.chat-status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); }
+.chat-status-dot { width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; background: var(--ink-3); }
 .chat-status-dot.st-running, .chat-status-dot.st-queued { background: var(--you); }
 .chat-status-dot.st-pr_open, .chat-status-dot.st-merged { background: var(--done); }
 .chat-status-dot.st-blocked, .chat-status-dot.st-escalated { background: var(--stop); }
