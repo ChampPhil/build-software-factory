@@ -118,17 +118,29 @@ export async function runShellCommand(
 
 async function waitForReady(
   readyCommand: string,
-  opts: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly secrets: readonly string[]; readonly timeoutSec: number },
+  opts: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly secrets: readonly string[];
+    readonly timeoutSec: number;
+    readonly proc?: ChildProcess;
+    readonly getLogs?: () => string;
+  },
 ): Promise<void> {
   const deadline = Date.now() + opts.timeoutSec * 1000;
   let lastErr = "";
   while (Date.now() < deadline) {
+    if (opts.proc && opts.proc.exitCode !== null) {
+      const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
+      throw new Error(`Daemon exited early with code ${opts.proc.exitCode} before ready (${readyCommand})${tail ? `:\n${tail}` : ""}`);
+    }
     const res = await runShellCommand(readyCommand, { cwd: opts.cwd, env: opts.env, secrets: opts.secrets, timeoutMs: 15_000 });
     if (res.code === 0) return;
     lastErr = (res.stderr || res.stdout).trim().slice(0, 300);
     await new Promise((r) => setTimeout(r, 1_000));
   }
-  throw new Error(`Ready check timed out after ${opts.timeoutSec}s (${readyCommand}): ${lastErr}`);
+  const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
+  throw new Error(`Ready check timed out after ${opts.timeoutSec}s (${readyCommand}): ${lastErr}${tail ? `\n${tail}` : ""}`);
 }
 
 export class SandboxSupervisor {
@@ -216,7 +228,15 @@ export class SandboxSupervisor {
     const cwd = d.cwd ? resolve(workDir, d.cwd) : workDir;
     const mergedEnv = { ...this.env, ...(d.env ?? {}) };
     this.spawnBackground(d.name, d.start, cwd, mergedEnv);
-    await waitForReady(d.ready, { cwd, env: mergedEnv, secrets: this.secretValues, timeoutSec: d.timeout_sec ?? 90 });
+    const proc = this.daemonProcs.get(d.name);
+    await waitForReady(d.ready, {
+      cwd,
+      env: mergedEnv,
+      secrets: this.secretValues,
+      timeoutSec: d.timeout_sec ?? 90,
+      ...(proc ? { proc } : {}),
+      getLogs: () => this.logsOf(d.name),
+    });
   }
 
   private spawnBackground(name: string, command: string, cwd: string, env: Record<string, string>): void {

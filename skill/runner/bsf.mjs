@@ -17104,12 +17104,19 @@ async function waitForReady(readyCommand, opts) {
   const deadline = Date.now() + opts.timeoutSec * 1e3;
   let lastErr = "";
   while (Date.now() < deadline) {
+    if (opts.proc && opts.proc.exitCode !== null) {
+      const tail2 = (opts.getLogs?.() ?? "").slice(-600).trim();
+      throw new Error(`Daemon exited early with code ${opts.proc.exitCode} before ready (${readyCommand})${tail2 ? `:
+${tail2}` : ""}`);
+    }
     const res = await runShellCommand(readyCommand, { cwd: opts.cwd, env: opts.env, secrets: opts.secrets, timeoutMs: 15e3 });
     if (res.code === 0) return;
     lastErr = (res.stderr || res.stdout).trim().slice(0, 300);
     await new Promise((r) => setTimeout(r, 1e3));
   }
-  throw new Error(`Ready check timed out after ${opts.timeoutSec}s (${readyCommand}): ${lastErr}`);
+  const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
+  throw new Error(`Ready check timed out after ${opts.timeoutSec}s (${readyCommand}): ${lastErr}${tail ? `
+${tail}` : ""}`);
 }
 var SandboxSupervisor = class {
   constructor(repoDir, recipe, sandboxSecrets = {}, networkName) {
@@ -17195,7 +17202,15 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     const cwd = d.cwd ? resolve2(workDir, d.cwd) : workDir;
     const mergedEnv = { ...this.env, ...d.env ?? {} };
     this.spawnBackground(d.name, d.start, cwd, mergedEnv);
-    await waitForReady(d.ready, { cwd, env: mergedEnv, secrets: this.secretValues, timeoutSec: d.timeout_sec ?? 90 });
+    const proc = this.daemonProcs.get(d.name);
+    await waitForReady(d.ready, {
+      cwd,
+      env: mergedEnv,
+      secrets: this.secretValues,
+      timeoutSec: d.timeout_sec ?? 90,
+      ...proc ? { proc } : {},
+      getLogs: () => this.logsOf(d.name)
+    });
   }
   spawnBackground(name, command, cwd, env) {
     const proc = spawn3(command, {
@@ -21202,7 +21217,7 @@ ${f.detail}`);
       const verifierOut = join9(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
-      await supervisor.startDaemons(verifierWorktree);
+      await supervisor.startDaemons(opts.repoDir);
       const runtimeRules = matchingRuntimeGuardrails(changedFiles, guardrails);
       const verifierEnvSheet = supervisor.renderEnvCheatSheet(verifierWorktree, verifierOut);
       const verifierPrompt = [
