@@ -5,10 +5,25 @@ import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "..
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { ulid } from "../lib/ids.js";
 
+const KNOWN_PIPELINES: ReadonlySet<string> = new Set(["product_work", "gardening", "hardening", "definition", "conflict"]);
+
 export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly pipeline?: Pipeline }): Promise<{ readonly ok: boolean; readonly violations: readonly string[] }> {
   const policy = loadPolicyConfig(opts.repoDir);
+  let pipeline = opts.pipeline;
+  if (!pipeline) {
+    try {
+      const pr = await opts.gh.get<{ head?: { ref?: string } }>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`);
+      const ref = pr.head?.ref ?? "";
+      const match = /^factory\/([^/]+)\//.exec(ref);
+      if (match?.[1] && KNOWN_PIPELINES.has(match[1])) {
+        pipeline = match[1] as Pipeline;
+      } else if (!ref.startsWith("factory/")) {
+        return { ok: true, violations: [] };
+      }
+    } catch { /* fall back to default */ }
+  }
   const files = await opts.gh.get<Array<{ filename: string }>>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
-  return checkDiffPolicy(files.map((f) => f.filename), opts.pipeline ?? "product_work", policy);
+  return checkDiffPolicy(files.map((f) => f.filename), pipeline ?? "product_work", policy);
 }
 
 export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly headSha: string; readonly anthropicApiKey?: string }): Promise<{ readonly ok: boolean; readonly fastPath: boolean; readonly summary: string }> {
