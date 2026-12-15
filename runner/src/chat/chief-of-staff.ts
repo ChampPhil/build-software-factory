@@ -22,8 +22,7 @@ import {
 import { ulid } from "../lib/ids.js";
 import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
-import { startAnthropicProxy } from "../proxy/anthropic-proxy.js";
-import { runAgentSession } from "../isolate/agent-runner.js";
+import { resolveHarness, runHarnessSession } from "../harness/index.js";
 import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
@@ -533,10 +532,8 @@ async function handleChatTurn(opts: {
   opts.live.setStage("Chief of Staff thinking…");
   await opts.live.flush();
 
-  const proxy = await startAnthropicProxy({
-    realApiKey: opts.anthropicApiKey, role: "chief_of_staff", budgetUsd: remainingUsd,
-    onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s),
-  });
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  const secrets = [harness.authSecret].filter(Boolean);
 
   try {
     const history = withUser.turns.map(formatTurnForHistory).join("\n\n---\n\n");
@@ -549,20 +546,21 @@ async function handleChatTurn(opts: {
       "", "## Conversation", history,
     ].join("\n");
 
-    const run = await runAgentSession({
+    const run = await runHarnessSession(harness, {
       role: "chief_of_staff", model: config.models.chief_of_staff, prompt, systemPrompt: loadChiefPrompt(opts.repoDir),
-      workspaceDir: opts.repoDir, homeDir, outDir, proxyUrl: proxy.url, proxyToken: proxy.token,
-      readOnly: true, timeoutMs: 180_000, forbiddenSecrets: [opts.anthropicApiKey],
+      workspaceDir: opts.repoDir, homeDir, outDir, budgetUsd: remainingUsd,
+      readOnly: true, timeoutMs: 180_000, forbiddenSecrets: secrets,
       extraEnv: { BSF_IN_DIR: inDir },
+      onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s),
     });
 
     const parsed = parseChiefReply(run.finalText);
-    const turnSpent = proxy.spentUsd();
+    const turnSpent = run.spentUsd;
     await opts.store.recordSpend(turnSpent);
 
     const turnId = `t_${ulid()}`;
     const collected = collectChatArtifacts({
-      outDir, chatId: chat.id, turnId, secrets: [opts.anthropicApiKey],
+      outDir, chatId: chat.id, turnId, secrets,
     });
     if (collected.uploads.length > 0) {
       await opts.store.uploadMediaFiles(collected.uploads, `chat-artifacts: ${chat.id}/${turnId}`);
@@ -580,7 +578,7 @@ async function handleChatTurn(opts: {
         repoDir: opts.repoDir,
         edits: parsed.definition_edit.edits,
         policy,
-        secrets: [opts.anthropicApiKey],
+        secrets,
       });
       if (!check.ok) {
         replyText = `${replyText}\n\n**Could not prepare direct factory edit:** ${check.errors.join(" ")}`.trim();
@@ -613,7 +611,7 @@ async function handleChatTurn(opts: {
     if (proposedDefEdit && shouldAutoApplyDefEdit) {
       await applyDefinitionEdit({
         gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat: nextChat,
-        edit: proposedDefEdit, actor: opts.actor, secrets: [opts.anthropicApiKey],
+        edit: proposedDefEdit, actor: opts.actor, secrets,
       });
     }
     if (parsed.launch) {
@@ -627,7 +625,6 @@ async function handleChatTurn(opts: {
     }
     return nextChat;
   } finally {
-    await proxy.close();
     rmSync(scratchDir, { recursive: true, force: true });
   }
 }

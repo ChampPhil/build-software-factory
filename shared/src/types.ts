@@ -11,10 +11,25 @@ export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial";
 
 export type SessionPrivacy = "auto" | "always" | "never";
 
+export type HarnessDriverId = "claude-code" | "codex" | "copilot" | "antigravity" | "opencode";
+
+export type HarnessAuthMode = "subscription" | "api_key" | "github_token" | "self_hosted";
+
+export type BillingMode = "api" | "subscription" | "credits";
+
+export interface HarnessConfig {
+  readonly driver: HarnessDriverId;
+  readonly auth: HarnessAuthMode;
+  readonly provider?: string;
+  readonly base_url?: string;
+  readonly max_ai_credits?: number;
+}
+
 /* ---------------------------------------------------------------- factory/3 */
 
 export interface FactoryConfig {
   readonly schema: "factory/3";
+  readonly harness?: HarnessConfig;
   readonly models: {
     readonly chief_of_staff: string;
     readonly builder: string;
@@ -371,6 +386,8 @@ export interface RunDoc {
   readonly attempts: readonly RunAttempt[];
   readonly sandbox_edits: readonly SandboxEditRecord[];
   readonly media_commit_sha?: string | null;
+  readonly harness_driver?: HarnessDriverId;
+  readonly billing_mode?: BillingMode;
 }
 
 /* ------------------------------------------------------------------ state/1 */
@@ -397,6 +414,8 @@ export interface StateRunSummary {
   readonly started_at: string;
   readonly ended_at: string | null;
   readonly gates: GateSummary;
+  readonly harness_driver?: HarnessDriverId;
+  readonly billing_mode?: BillingMode;
 }
 
 export interface StateWarmChat {

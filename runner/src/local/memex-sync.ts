@@ -71,7 +71,8 @@ export function installLocalHook(opts: {
 
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
-  injectGitHook(join(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${absRepo}" >/dev/null 2>&1 &); fi`);
+  const posixRepo = absRepo.replace(/\\/g, "/");
+  injectGitHook(join(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
     injectGitHook(join(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }

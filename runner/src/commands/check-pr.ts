@@ -1,6 +1,7 @@
 import type { Pipeline, WorkItemDoc } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { checkDiffPolicy, loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
+import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { ulid } from "../lib/ids.js";
@@ -49,8 +50,10 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
     const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
     let proseOk = true;
     const proseFailures: string[] = [];
-    if (opts.anthropicApiKey) {
-      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+    const cfg = loadFactoryConfig(opts.repoDir);
+    const harness = resolveHarness(cfg, process.env, opts.anthropicApiKey);
+    if (hasHarnessAuth(harness)) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, harness, model: cfg.models.prose });
       proseOk = proseRes.ok;
       for (const f of proseRes.failures) proseFailures.push(`Prose guardrail \`${f.id}\`: ${f.detail}`);
     }

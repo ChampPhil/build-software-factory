@@ -34,10 +34,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - name: Ensure Claude Code CLI is installed
-        run: command -v claude >/dev/null 2>&1 || npm install -g @anthropic-ai/claude-code
+      - name: Ensure configured harness CLI is installed
+        run: ./.factory/bin/bsf harness ensure
       - name: Run 1-VM Factory Supervisor
         env:
+          FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}

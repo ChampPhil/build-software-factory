@@ -141,6 +141,8 @@ export class FactoryStore {
           id: run.id, work_item: run.work_item, pipeline: run.pipeline, title: item.title, pr: run.pr,
           outcome: run.outcome, cost_usd: Math.round(run.cost_usd * 100) / 100, duration_sec: run.duration_sec,
           started_at: run.started_at, ended_at: run.ended_at, gates: run.gates,
+          ...(run.harness_driver ? { harness_driver: run.harness_driver } : {}),
+          ...(run.billing_mode ? { billing_mode: run.billing_mode } : {}),
         };
         recent_runs = [summary, ...state.recent_runs.filter((r) => r.id !== run.id)].slice(0, 100);
       }

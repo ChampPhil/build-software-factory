@@ -36,13 +36,19 @@ export default function Spend() {
   if (data === null && stateDoc !== null) {
     const sm = stateDoc.metrics;
     const recentByCost = [...stateDoc.recent_runs].sort((a, b) => b.cost_usd - a.cost_usd).slice(0, 10);
+    const allSubscription = stateDoc.recent_runs.length > 0 && stateDoc.recent_runs.every((r) => r.billing_mode === "subscription" || r.billing_mode === "credits");
+    const formatRunCost = (r: (typeof recentByCost)[number]): string => {
+      if (r.billing_mode === "subscription") return "Included in sub";
+      if (r.billing_mode === "credits") return "Copilot credits";
+      return usd(r.cost_usd);
+    };
     return (
       <Page money>
         <section className="money-hero">
           <div>
             <div className="big">
-              {usd(sm.total_cost_usd_30d)}
-              <small>spent in the last 30 days</small>
+              {allSubscription && sm.total_cost_usd_30d === 0 ? "Included" : usd(sm.total_cost_usd_30d)}
+              <small>{allSubscription && sm.total_cost_usd_30d === 0 ? "covered by your connected harness subscription" : "spent in the last 30 days"}</small>
             </div>
             <p className="hero-line">
               {plural(sm.runs_30d, "run")} · {plural(sm.merged_30d, "merged PR")} · avg {dur(sm.avg_duration_sec_30d)}
@@ -61,10 +67,10 @@ export default function Spend() {
               </div>
               {recentByCost.map((r) => (
                 <Link key={r.id} className="tr" role="row" href={`/runs/?id=${encodeURIComponent(r.id)}`}>
-                  <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}</small></span>
+                  <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}{r.harness_driver ? ` · ${r.harness_driver}` : ""}</small></span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
                   <span role="cell"><span className={`badge ${r.outcome === "passed" ? "done" : r.outcome === "blocked" ? "you" : "stop"}`}>{outcomeName(r.outcome)}</span></span>
-                  <span role="cell" className="r nw">{usd(r.cost_usd)}</span>
+                  <span role="cell" className="r nw">{formatRunCost(r)}</span>
                 </Link>
               ))}
             </div>

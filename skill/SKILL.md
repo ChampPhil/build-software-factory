@@ -31,6 +31,11 @@ Check **only** for `.factory/definition/factory.yaml` in the repository root. Ne
    - Review `.factory/guardrails/guardrails.yaml` (`schema: "guardrails/2"`) and run `./.factory/bin/bsf guardrails sync` to generate `.factory/guardrails/GUARDRAILS.md`.
    - Ask the user whether they want to enable the universal `memex` local-hook (`./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]`), which captures local coding corrections across all 21+ harnesses via a silent background git hook.
 
-4. **Configure GitHub App & Secrets:**
-   - Ensure the repository has `FACTORY_APP_ID` (repo variable), `FACTORY_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY`, and test-only `FACTORY_SANDBOX_ENV` (repo secrets).
+4. **Connect the Harness You're Already Running & Configure GitHub App:**
+   - First detect the user's current harness with `./.factory/bin/bsf connect --detect`.
+   - **If the detected harness is one of the 4 native harnesses (`claude-code`, `codex`, `copilot`, or `antigravity`):** ask the user as an ordinary setup question whether they want to use that harness to power their Cloud Factory.
+     - If **yes**, run `./.factory/bin/bsf connect` (which wires `harness:` in `.factory/definition/factory.yaml`, sets `FACTORY_HARNESS_AUTH` or zero-secret `copilot-requests: write` / `self-hosted` runner mode, warns if the repo is public before uploading consumer subscription tokens, and runs a 1-turn live smoke test via `bsf harness test`).
+     - For **Antigravity (`agy`)**, explicitly ask whether they want to run on their own machine/server (uses their Google AI Pro subscription at \$0 extra) or in GitHub Cloud (uses `GEMINI_API_KEY`, free tier available).
+   - **If the user is on another harness (Cursor, Windsurf, Cline, Zed, Aider, etc.) or declines subscription auth:** ask them to pick from the 16+ supported API-key providers (Anthropic/Claude Code, OpenAI/Codex, Google Gemini, GitHub Copilot, OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, AWS Bedrock, Google Vertex, Azure OpenAI, or Custom OpenAI-Compatible) and run `./.factory/bin/bsf connect --provider <id>` to upload `FACTORY_HARNESS_AUTH`.
+   - Ensure the repository also has `FACTORY_APP_ID` (repo variable), `FACTORY_APP_PRIVATE_KEY`, and test-only `FACTORY_SANDBOX_ENV` (repo secrets).
    - Open the install/upgrade PR, merge it, and hand the user their Dashboard link: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`.

@@ -27,7 +27,7 @@ permissions:
 jobs:
   fast-event:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'warm'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     concurrency:
       group: factory-chat-fast-${{ github.event.issue.number || inputs.inbox_id || github.run_id }}
@@ -37,13 +37,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - name: Ensure Claude Code CLI is installed
-        run: command -v claude >/dev/null 2>&1 || npm install -g @anthropic-ai/claude-code
+      - name: Ensure configured harness CLI is installed
+        run: ./.factory/bin/bsf harness ensure
       - name: Run Chief of Staff event
         env:
+          FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: |
@@ -56,7 +58,7 @@ jobs:
 
   warm-daemon:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'warm'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 25
     concurrency:
       group: factory-chat-warm
@@ -66,13 +68,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - name: Ensure Claude Code CLI is installed
-        run: command -v claude >/dev/null 2>&1 || npm install -g @anthropic-ai/claude-code
+      - name: Ensure configured harness CLI is installed
+        run: ./.factory/bin/bsf harness ensure
       - name: Run warm Chief of Staff daemon
         env:
+          FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ./.factory/bin/bsf chat \
             --mode warm \

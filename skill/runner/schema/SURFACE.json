@@ -140,9 +140,13 @@
         "type": "object",
         "properties": [
           "actor",
+          "artifacts",
           "at",
+          "attachments",
           "id",
           "launched_work_item",
+          "pipeline_result",
+          "proposed_definition_edit",
           "proposed_spec",
           "role",
           "text",
@@ -242,6 +246,263 @@
       },
       "/properties/turns/items/properties/launched_work_item": {
         "ref": "_common.json#/$defs/workItemId"
+      },
+      "/properties/turns/items/properties/attachments": {
+        "type": "array"
+      },
+      "/properties/turns/items/properties/attachments/items": {
+        "ref": "#/$defs/chatAttachment"
+      },
+      "/properties/turns/items/properties/artifacts": {
+        "type": "array"
+      },
+      "/properties/turns/items/properties/artifacts/items": {
+        "ref": "#/$defs/chatAttachment"
+      },
+      "/properties/turns/items/properties/pipeline_result": {
+        "ref": "#/$defs/pipelineResult"
+      },
+      "/properties/turns/items/properties/proposed_definition_edit": {
+        "ref": "#/$defs/proposedDefinitionEdit"
+      },
+      "/$defs/chatAttachment": {
+        "type": "object",
+        "properties": [
+          "kind",
+          "mime",
+          "name",
+          "path",
+          "size",
+          "title"
+        ],
+        "required": [
+          "kind",
+          "mime",
+          "name",
+          "path",
+          "size"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/chatAttachment/properties/name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/chatAttachment/properties/mime": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/chatAttachment/properties/size": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/$defs/chatAttachment/properties/path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/chatAttachment/properties/kind": {
+        "type": "string",
+        "enum": [
+          "\"audio\"",
+          "\"code\"",
+          "\"data\"",
+          "\"document\"",
+          "\"file\"",
+          "\"image\"",
+          "\"video\""
+        ]
+      },
+      "/$defs/chatAttachment/properties/title": {
+        "type": "string"
+      },
+      "/$defs/pipelineResult": {
+        "type": "object",
+        "properties": [
+          "cost_usd",
+          "duration_sec",
+          "gates",
+          "media",
+          "outcome",
+          "pipeline",
+          "pr",
+          "run_id",
+          "summary",
+          "title",
+          "work_item_id"
+        ],
+        "required": [
+          "cost_usd",
+          "duration_sec",
+          "gates",
+          "outcome",
+          "pipeline",
+          "run_id",
+          "summary",
+          "title",
+          "work_item_id"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/pipelineResult/properties/work_item_id": {
+        "ref": "_common.json#/$defs/workItemId"
+      },
+      "/$defs/pipelineResult/properties/run_id": {
+        "ref": "_common.json#/$defs/runId"
+      },
+      "/$defs/pipelineResult/properties/pipeline": {
+        "ref": "_common.json#/$defs/pipeline"
+      },
+      "/$defs/pipelineResult/properties/title": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/pipelineResult/properties/outcome": {
+        "type": "string",
+        "enum": [
+          "\"blocked\"",
+          "\"escalated\"",
+          "\"failed\"",
+          "\"passed\""
+        ]
+      },
+      "/$defs/pipelineResult/properties/pr/oneOf/0": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/$defs/pipelineResult/properties/pr/oneOf/1": {
+        "type": "null"
+      },
+      "/$defs/pipelineResult/properties/gates": {
+        "ref": "_common.json#/$defs/gateSummary"
+      },
+      "/$defs/pipelineResult/properties/cost_usd": {
+        "ref": "_common.json#/$defs/usd"
+      },
+      "/$defs/pipelineResult/properties/duration_sec": {
+        "ref": "_common.json#/$defs/seconds"
+      },
+      "/$defs/pipelineResult/properties/summary": {
+        "type": "string"
+      },
+      "/$defs/pipelineResult/properties/media": {
+        "type": "array"
+      },
+      "/$defs/pipelineResult/properties/media/items": {
+        "type": "object",
+        "properties": [
+          "caption",
+          "kind",
+          "name",
+          "path",
+          "role"
+        ],
+        "required": [
+          "kind",
+          "name",
+          "path",
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/pipelineResult/properties/media/items/properties/name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/pipelineResult/properties/media/items/properties/kind": {
+        "type": "string",
+        "enum": [
+          "\"cast\"",
+          "\"image\"",
+          "\"json\"",
+          "\"jsx\"",
+          "\"svg\"",
+          "\"text\"",
+          "\"video\""
+        ]
+      },
+      "/$defs/pipelineResult/properties/media/items/properties/path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/pipelineResult/properties/media/items/properties/role": {
+        "type": "string",
+        "enum": [
+          "\"builder\"",
+          "\"presenter\"",
+          "\"verifier\""
+        ]
+      },
+      "/$defs/pipelineResult/properties/media/items/properties/caption": {
+        "type": "string"
+      },
+      "/$defs/proposedDefinitionEdit": {
+        "type": "object",
+        "properties": [
+          "applied_pr",
+          "applied_sha",
+          "auto_applied",
+          "edits",
+          "id",
+          "summary"
+        ],
+        "required": [
+          "edits",
+          "id",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/proposedDefinitionEdit/properties/id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/proposedDefinitionEdit/properties/summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/proposedDefinitionEdit/properties/edits": {
+        "type": "array",
+        "minItems": 1
+      },
+      "/$defs/proposedDefinitionEdit/properties/edits/items": {
+        "type": "object",
+        "properties": [
+          "content",
+          "path",
+          "previous_content"
+        ],
+        "required": [
+          "content",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/proposedDefinitionEdit/properties/edits/items/properties/path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/$defs/proposedDefinitionEdit/properties/edits/items/properties/content": {
+        "type": "string"
+      },
+      "/$defs/proposedDefinitionEdit/properties/edits/items/properties/previous_content": {
+        "type": "string"
+      },
+      "/$defs/proposedDefinitionEdit/properties/applied_pr/oneOf/0": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/$defs/proposedDefinitionEdit/properties/applied_pr/oneOf/1": {
+        "type": "null"
+      },
+      "/$defs/proposedDefinitionEdit/properties/applied_sha/oneOf/0": {
+        "type": "string",
+        "minLength": 7
+      },
+      "/$defs/proposedDefinitionEdit/properties/applied_sha/oneOf/1": {
+        "type": "null"
+      },
+      "/$defs/proposedDefinitionEdit/properties/auto_applied": {
+        "type": "boolean"
       }
     },
     "factory.json": {
@@ -251,6 +512,7 @@
           "budget",
           "data",
           "enforcement",
+          "harness",
           "human_prs",
           "limits",
           "models",
@@ -272,6 +534,52 @@
       },
       "/properties/schema": {
         "const": "\"factory/3\""
+      },
+      "/properties/harness": {
+        "type": "object",
+        "properties": [
+          "auth",
+          "base_url",
+          "driver",
+          "max_ai_credits",
+          "provider"
+        ],
+        "required": [
+          "auth",
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/harness/properties/driver": {
+        "type": "string",
+        "enum": [
+          "\"antigravity\"",
+          "\"claude-code\"",
+          "\"codex\"",
+          "\"copilot\"",
+          "\"opencode\""
+        ]
+      },
+      "/properties/harness/properties/auth": {
+        "type": "string",
+        "enum": [
+          "\"api_key\"",
+          "\"github_token\"",
+          "\"self_hosted\"",
+          "\"subscription\""
+        ]
+      },
+      "/properties/harness/properties/provider": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/harness/properties/base_url": {
+        "type": "string"
+      },
+      "/properties/harness/properties/max_ai_credits": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
       },
       "/properties/models": {
         "type": "object",
@@ -1230,13 +1538,16 @@
         "properties": [
           "actions_run_id",
           "attempts",
+          "billing_mode",
           "cost_usd",
           "duration_sec",
           "ended_at",
           "gates",
+          "harness_driver",
           "head_sha",
           "id",
           "issue",
+          "media_commit_sha",
           "mode",
           "outcome",
           "pipeline",
@@ -1462,6 +1773,7 @@
           "\"cast\"",
           "\"image\"",
           "\"json\"",
+          "\"jsx\"",
           "\"svg\"",
           "\"text\"",
           "\"video\""
@@ -1475,6 +1787,7 @@
         "type": "string",
         "enum": [
           "\"builder\"",
+          "\"presenter\"",
           "\"verifier\""
         ]
       },
@@ -1549,6 +1862,30 @@
       },
       "/properties/sandbox_edits/items/properties/at": {
         "ref": "_common.json#/$defs/timestamp"
+      },
+      "/properties/media_commit_sha/oneOf/0": {
+        "ref": "_common.json#/$defs/gitSha"
+      },
+      "/properties/media_commit_sha/oneOf/1": {
+        "type": "null"
+      },
+      "/properties/harness_driver": {
+        "type": "string",
+        "enum": [
+          "\"antigravity\"",
+          "\"claude-code\"",
+          "\"codex\"",
+          "\"copilot\"",
+          "\"opencode\""
+        ]
+      },
+      "/properties/billing_mode": {
+        "type": "string",
+        "enum": [
+          "\"api\"",
+          "\"credits\"",
+          "\"subscription\""
+        ]
       }
     },
     "sandbox.json": {
@@ -1894,10 +2231,12 @@
       "/properties/recent_runs/items": {
         "type": "object",
         "properties": [
+          "billing_mode",
           "cost_usd",
           "duration_sec",
           "ended_at",
           "gates",
+          "harness_driver",
           "id",
           "outcome",
           "pipeline",
@@ -1967,6 +2306,24 @@
       },
       "/properties/recent_runs/items/properties/gates": {
         "ref": "_common.json#/$defs/gateSummary"
+      },
+      "/properties/recent_runs/items/properties/harness_driver": {
+        "type": "string",
+        "enum": [
+          "\"antigravity\"",
+          "\"claude-code\"",
+          "\"codex\"",
+          "\"copilot\"",
+          "\"opencode\""
+        ]
+      },
+      "/properties/recent_runs/items/properties/billing_mode": {
+        "type": "string",
+        "enum": [
+          "\"api\"",
+          "\"credits\"",
+          "\"subscription\""
+        ]
       },
       "/properties/merge_queue": {
         "type": "array"

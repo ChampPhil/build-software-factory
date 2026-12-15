@@ -84,11 +84,14 @@ export function matchingRuntimeGuardrails(changedFiles: readonly string[], list:
   return matchingGuardrails<RuntimeGuardrail>(list.guardrails, "runtime", changedFiles);
 }
 
+import { hasHarnessAuth, runOneShotText, type ResolvedHarness } from "../harness/index.js";
+
 export async function runProseGuardrails(opts: {
   readonly repoDir: string;
   readonly changedFiles: readonly string[];
   readonly list: GuardrailList;
-  readonly apiKey: string;
+  readonly apiKey?: string;
+  readonly harness?: ResolvedHarness;
   readonly model: string;
   readonly fetchImpl?: typeof fetch;
 }): Promise<{ readonly ok: boolean; readonly ran: number; readonly failures: readonly GuardrailRunFailure[] }> {
@@ -109,14 +112,26 @@ export async function runProseGuardrails(opts: {
     "", "## Rules", rulesText, "", "## Changed Files", ...fileSnippets,
   ].join("\n");
 
-  const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: opts.model, max_tokens: 2048, messages: [{ role: "user", content: prompt }] }),
-  });
-  if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
-  const body = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
-  const text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  let text = "";
+  if (opts.harness && hasHarnessAuth(opts.harness)) {
+    text = await runOneShotText(opts.harness, {
+      systemPrompt: "You check changed files against repository prose rules and output JSON only.",
+      userPrompt: prompt,
+      model: opts.model,
+      maxTokens: 2048,
+      cwd: opts.repoDir,
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+    });
+  } else {
+    const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": opts.apiKey ?? "", "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: opts.model, max_tokens: 2048, messages: [{ role: "user", content: prompt }] }),
+    });
+    if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
+    const body = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+    text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  }
   const jsonMatch = /\{[\s\S]*\}/.exec(text);
   if (!jsonMatch) return { ok: true, ran: matched.length, failures: [] };
   const parsed = JSON.parse(jsonMatch[0]) as { violations?: Array<{ id?: string; file?: string; detail?: string }> };

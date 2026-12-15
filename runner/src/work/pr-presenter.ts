@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GateSummary, Pipeline, ProofMedia, RunAttempt, RunMode } from "@bsf/shared";
 import { scanDiffForSecrets } from "../guardrails/engine.js";
+import { hasHarnessAuth, runOneShotText, type ResolvedHarness } from "../harness/index.js";
 import {
   buildDashboardRunUrl,
   buildMediaInlineUrl,
@@ -33,7 +34,8 @@ export interface PrPresenterInput {
   readonly artifacts: readonly PresenterArtifactInput[];
   readonly mediaCommitSha?: string | null;
   readonly dashboardUrl?: string | null;
-  readonly apiKey: string;
+  readonly apiKey?: string;
+  readonly harness?: ResolvedHarness;
   readonly model: string;
   readonly sandboxSecrets?: Readonly<Record<string, string>> | undefined;
   readonly fetchImpl?: typeof fetch;
@@ -253,39 +255,58 @@ export function parsePresenterResponse(
 }
 
 export async function runPrPresenter(input: PrPresenterInput): Promise<PrPresenterResult | null> {
-  if (!input.apiKey.trim()) return null;
+  const useHarness = Boolean(input.harness && hasHarnessAuth(input.harness));
+  const rawApiKey = input.apiKey?.trim() ?? "";
+  if (!useHarness && !rawApiKey) return null;
 
   const systemPrompt = loadPrPresenterPrompt(input.repoDir);
   const userMessage = buildPresenterUserMessage(input);
-  const fetchFn = input.fetchImpl ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45_000);
 
   try {
-    const res = await fetchFn("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": input.apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
+    let rawText = "";
+    if (useHarness && input.harness) {
+      rawText = await runOneShotText(input.harness, {
+        systemPrompt,
+        userPrompt: userMessage,
         model: input.model,
-        max_tokens: 2048,
-        system: systemPrompt,
-        messages: [{ role: "user", content: userMessage }],
-      }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      content?: Array<{ type?: string; text?: string }>;
-    };
-    const rawText = (data.content ?? [])
-      .filter((c) => c.type === "text" && typeof c.text === "string")
-      .map((c) => c.text ?? "")
-      .join("\n")
-      .trim();
+        maxTokens: 2048,
+        timeoutMs: input.timeoutMs ?? 45_000,
+        cwd: input.repoDir,
+        ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+      });
+    } else {
+      const fetchFn = input.fetchImpl ?? fetch;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45_000);
+      try {
+        const res = await fetchFn("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": rawApiKey,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: input.model,
+            max_tokens: 2048,
+            system: systemPrompt,
+            messages: [{ role: "user", content: userMessage }],
+          }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          content?: Array<{ type?: string; text?: string }>;
+        };
+        rawText = (data.content ?? [])
+          .filter((c) => c.type === "text" && typeof c.text === "string")
+          .map((c) => c.text ?? "")
+          .join("\n")
+          .trim();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
 
     return parsePresenterResponse(rawText, {
       runId: input.runId,
@@ -296,7 +317,5 @@ export async function runPrPresenter(input: PrPresenterInput): Promise<PrPresent
     });
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }

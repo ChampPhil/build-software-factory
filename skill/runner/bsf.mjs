@@ -15414,10 +15414,10 @@ var require_dist2 = __commonJS({
 });
 
 // src/cli.ts
-import { existsSync as existsSync13, readFileSync as readFileSync14 } from "node:fs";
-import { dirname as dirname5, join as join16 } from "node:path";
+import { existsSync as existsSync16, readFileSync as readFileSync15 } from "node:fs";
+import { dirname as dirname5, join as join24 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { execFileSync as execFileSync6 } from "node:child_process";
+import { execFileSync as execFileSync9 } from "node:child_process";
 
 // src/lib/github.ts
 import { spawn } from "node:child_process";
@@ -15506,8 +15506,8 @@ var GitData = class {
 };
 function run(args, env) {
   return new Promise((resolve4, reject) => {
-    execFile("git", [...args], { env, maxBuffer: MAX_BUFFER, timeout: 12e4, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err === null) resolve4(stdout);
+    execFile("git", [...args], { env, maxBuffer: MAX_BUFFER, timeout: 12e4, encoding: "utf8" }, (err, stdout2, stderr) => {
+      if (err === null) resolve4(stdout2);
       else reject(new Error(`git ${args.find((a) => ["init", "fetch", "rev-parse", "ls-tree", "cat-file"].includes(a)) ?? ""} failed: ${stderr.trim() || err.message}`));
     });
   });
@@ -15528,14 +15528,14 @@ function execWithInput(file, args, opts) {
       },
       opts.timeoutMs ?? 15 * 60 * 1e3
     );
-    let stdout = "";
+    let stdout2 = "";
     let stderr = "";
     let overflow = false;
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (d) => {
-      if (stdout.length + d.length > opts.maxBuffer) overflow = true;
-      else stdout += d;
+      if (stdout2.length + d.length > opts.maxBuffer) overflow = true;
+      else stdout2 += d;
     });
     child.stderr.on("data", (d) => {
       stderr += d.slice(0, 8192);
@@ -15548,8 +15548,8 @@ function execWithInput(file, args, opts) {
       clearTimeout(timer);
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
-      else if (code === 0) resolve4({ stdout });
-      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout }));
+      else if (code === 0) resolve4({ stdout: stdout2 });
+      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout: stdout2 }));
     });
     child.stdin.on("error", () => void 0);
     child.stdin.end(opts.input);
@@ -15728,8 +15728,8 @@ var GitHub = class {
     const args = ["api", path2];
     if (paginate) args.push("--paginate", "--slurp");
     try {
-      const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
-      const parsed = JSON.parse(String(stdout));
+      const { stdout: stdout2 } = await this.exec(args, "", 64 * 1024 * 1024);
+      const parsed = JSON.parse(String(stdout2));
       if (paginate && Array.isArray(parsed)) {
         return parsed.flat();
       }
@@ -15756,8 +15756,8 @@ var GitHub = class {
     const args = ["api", "-i", path2];
     if (etag !== void 0 && etag !== "") args.push("-H", `If-None-Match: ${etag}`);
     try {
-      const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
-      return parseConditional(String(stdout));
+      const { stdout: stdout2 } = await this.exec(args, "", 64 * 1024 * 1024);
+      return parseConditional(String(stdout2));
     } catch (err) {
       const out = err.stdout;
       if (out !== void 0 && out !== null) {
@@ -15773,8 +15773,8 @@ var GitHub = class {
     const args = ["api", "-X", method, path2];
     if (body !== void 0) args.push("--input", "-");
     try {
-      const { stdout } = await this.exec(args, body === void 0 ? "" : JSON.stringify(body), 16 * 1024 * 1024);
-      const text = String(stdout).trim();
+      const { stdout: stdout2 } = await this.exec(args, body === void 0 ? "" : JSON.stringify(body), 16 * 1024 * 1024);
+      const text = String(stdout2).trim();
       return text === "" ? {} : JSON.parse(text);
     } catch (err) {
       throw new GitHubError(path2, errText(err));
@@ -16258,10 +16258,10 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 }
 
 // src/work/work-loop.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync7, mkdirSync as mkdirSync4, readdirSync as readdirSync4, readFileSync as readFileSync9, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync6 } from "node:fs";
-import { extname, join as join10 } from "node:path";
-import { tmpdir as tmpdir2 } from "node:os";
+import { execFileSync as execFileSync5 } from "node:child_process";
+import { existsSync as existsSync9, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync9, rmSync as rmSync8, statSync as statSync2, writeFileSync as writeFileSync10 } from "node:fs";
+import { extname, join as join17 } from "node:path";
+import { tmpdir as tmpdir7 } from "node:os";
 
 // ../node_modules/@bsf/shared/dist/spend.js
 function budgetAllowance(b) {
@@ -16340,11 +16340,626 @@ function ulid(now = Date.now(), random = randomBytes(10)) {
   return time + rand;
 }
 
+// src/harness/index.ts
+import { execFileSync as execFileSync2, spawnSync } from "node:child_process";
+
+// src/harness/drivers/antigravity.ts
+import { mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join5 } from "node:path";
+
+// src/harness/common.ts
+import { spawn as spawn2 } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
+import { gzipSync } from "node:zlib";
+
+// src/lib/redact.ts
+function redactValues(text, secrets) {
+  let out = text;
+  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
+  for (const v of values) out = out.split(v).join("[redacted]");
+  return out;
+}
+
+// src/harness/common.ts
+var BLOCKED_ENV_PREFIXES = [
+  "GITHUB_",
+  "ACTIONS_",
+  "RUNNER_",
+  "FACTORY_",
+  "AWS_",
+  "AZURE_",
+  "GOOGLE_",
+  "STRIPE_",
+  "OPENAI_",
+  "ANTHROPIC_",
+  "NPM_TOKEN",
+  "GH_TOKEN",
+  "CLAUDE_CODE_OAUTH_",
+  "CODEX_AUTH_",
+  "OPENROUTER_",
+  "XAI_",
+  "DEEPSEEK_",
+  "MISTRAL_",
+  "GROQ_",
+  "TOGETHER_",
+  "FIREWORKS_",
+  "CEREBRAS_",
+  "GEMINI_"
+];
+var BLOCKED_ENV_EXACT = /* @__PURE__ */ new Set([
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "NODE_OPTIONS",
+  "PYTHONPATH",
+  "RUBYOPT",
+  "PERL5OPT",
+  "BASH_ENV",
+  "ENV",
+  "PROMPT_COMMAND"
+]);
+function buildCleanSubprocessEnv(opts) {
+  const src = opts.baseEnv ?? process.env;
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (v === void 0) continue;
+    const upper = k.toUpperCase();
+    if (BLOCKED_ENV_EXACT.has(upper)) continue;
+    if (BLOCKED_ENV_PREFIXES.some((p) => upper.startsWith(p))) continue;
+    out[k] = v;
+  }
+  if (!opts.preserveHome) {
+    out["HOME"] = opts.homeDir;
+    out["USERPROFILE"] = opts.homeDir;
+    out["XDG_CONFIG_HOME"] = join4(opts.homeDir, ".config");
+    out["XDG_CACHE_HOME"] = join4(opts.homeDir, ".cache");
+  }
+  out["BSF_OUT_DIR"] = opts.outDir;
+  if (opts.allowEnv) {
+    for (const [k, v] of Object.entries(opts.allowEnv)) {
+      if (v !== "") out[k] = v;
+    }
+  }
+  return out;
+}
+function exportTrajectoryGz(events) {
+  const jsonl = events.map((e) => JSON.stringify(e)).join("\n") + (events.length ? "\n" : "");
+  return gzipSync(Buffer.from(jsonl, "utf8"));
+}
+function parseGenericJsonEvent(rawLine, role, turn, secrets) {
+  const trimmed = rawLine.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let obj;
+  try {
+    obj = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const type = typeof obj["type"] === "string" ? obj["type"] : "";
+  const sessionId = typeof obj["session_id"] === "string" ? obj["session_id"] : typeof obj["thread_id"] === "string" ? obj["thread_id"] : typeof obj["sessionID"] === "string" ? obj["sessionID"] : void 0;
+  const costUsd = typeof obj["cost_usd"] === "number" ? obj["cost_usd"] : typeof obj["cost"] === "number" ? obj["cost"] : void 0;
+  if (type.includes("tool") || type === "command_execution" || type === "item.started") {
+    const item = obj["item"] ?? obj["part"] ?? obj;
+    const rawTool = item["name"] ?? item["tool"] ?? item["type"];
+    const toolName = typeof rawTool === "string" && rawTool.trim() ? rawTool : "tool";
+    const rawDetail = typeof item["command"] === "string" ? item["command"] : typeof item["input"] === "string" ? item["input"] : item["input"] ? JSON.stringify(item["input"]) : typeof item["output"] === "string" ? item["output"] : "";
+    const text = redactValues(rawDetail, secrets).slice(0, 600);
+    return {
+      ...sessionId ? { sessionId } : {},
+      ...costUsd !== void 0 ? { costUsd } : {},
+      event: { at: now, turn, role, kind: "tool_use", tool: toolName, text },
+      live: { at: now, kind: "tool", tool: toolName, text: `${toolName}: ${text}`.slice(0, 400) }
+    };
+  }
+  const candidateText = typeof obj["result"] === "string" ? obj["result"] : typeof obj["text"] === "string" ? obj["text"] : typeof obj["response"] === "string" ? obj["response"] : typeof obj["content"] === "string" ? obj["content"] : obj["part"] && typeof obj["part"]["text"] === "string" ? String(obj["part"]["text"]) : obj["item"] && typeof obj["item"]["text"] === "string" ? String(obj["item"]["text"]) : void 0;
+  if (candidateText) {
+    const clean = redactValues(candidateText, secrets);
+    return {
+      ...sessionId ? { sessionId } : {},
+      ...costUsd !== void 0 ? { costUsd } : {},
+      textDelta: clean,
+      event: { at: now, turn, role, kind: "text", text: clean.slice(0, 4e3) },
+      live: { at: now, kind: "text", text: clean.slice(0, 400) }
+    };
+  }
+  if (sessionId || costUsd !== void 0) {
+    return { ...sessionId ? { sessionId } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
+  }
+  return null;
+}
+async function spawnJsonlHarness(opts) {
+  mkdirSync(opts.runOpts.homeDir, { recursive: true });
+  mkdirSync(opts.runOpts.outDir, { recursive: true });
+  mkdirSync(join4(opts.runOpts.outDir, "media"), { recursive: true });
+  const steerFile = join4(opts.runOpts.outDir, "steer.md");
+  const seenSteerIds = /* @__PURE__ */ new Set();
+  const deliveredSteers = [];
+  const events = [];
+  let turn = 1;
+  let spentUsd = opts.runOpts.initialSpentUsd ?? 0;
+  let sessionId = opts.runOpts.resumeSessionId ?? null;
+  const textChunks = [];
+  const rawLines = [];
+  let steerTimer;
+  if (opts.runOpts.pollSteer) {
+    steerTimer = setInterval(() => {
+      void opts.runOpts.pollSteer().then(async (notes) => {
+        for (const n of notes) {
+          if (seenSteerIds.has(n.id)) continue;
+          seenSteerIds.add(n.id);
+          deliveredSteers.push(n.note);
+          const cleanNote = redactValues(n.note, opts.secrets);
+          if (!existsSync(steerFile)) writeFileSync2(steerFile, "# Live owner notes\n\n", "utf8");
+          appendFileSync(steerFile, `- ${cleanNote}
+`, "utf8");
+          const at = (/* @__PURE__ */ new Date()).toISOString();
+          events.push({ at, turn, role: opts.runOpts.role, kind: "steer", text: cleanNote });
+          opts.runOpts.onLiveEvent?.({ at, kind: "steer", text: `Owner note delivered: ${cleanNote}` }, spentUsd);
+          await opts.runOpts.onSteerDelivered?.(n);
+        }
+      }).catch(() => void 0);
+    }, 5e3);
+    steerTimer.unref();
+  }
+  return new Promise((resolveOut) => {
+    const child = spawn2(opts.bin, [...opts.args], {
+      cwd: opts.cwd,
+      env: opts.env,
+      stdio: [opts.stdinText ? "pipe" : "ignore", "pipe", "pipe"],
+      shell: process.platform === "win32"
+    });
+    if (opts.stdinText && child.stdin) {
+      child.stdin.write(opts.stdinText);
+      child.stdin.end();
+    }
+    let stdoutBuf = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      setTimeout(() => child.kill("SIGKILL"), 5e3).unref();
+    }, opts.runOpts.timeoutMs ?? 60 * 60 * 1e3);
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const parsed = parseGenericJsonEvent(trimmed, opts.runOpts.role, turn, opts.secrets);
+      if (parsed) {
+        if (parsed.sessionId) sessionId = parsed.sessionId;
+        if (parsed.costUsd !== void 0) spentUsd = parsed.costUsd;
+        if (parsed.event) {
+          events.push(parsed.event);
+          turn++;
+        }
+        if (parsed.live) opts.runOpts.onLiveEvent?.(parsed.live, spentUsd);
+        if (parsed.textDelta) textChunks.push(parsed.textDelta);
+      } else {
+        rawLines.push(redactValues(trimmed, opts.secrets));
+      }
+    };
+    child.stdout?.on("data", (d) => {
+      stdoutBuf += d.toString("utf8");
+      let nl = stdoutBuf.indexOf("\n");
+      while (nl !== -1) {
+        handleLine(stdoutBuf.slice(0, nl));
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        nl = stdoutBuf.indexOf("\n");
+      }
+    });
+    child.stderr?.on("data", (d) => {
+      stderr += redactValues(d.toString("utf8"), opts.secrets);
+    });
+    const finish = (exitCode) => {
+      clearTimeout(timer);
+      if (steerTimer) clearInterval(steerTimer);
+      if (stdoutBuf.trim()) handleLine(stdoutBuf);
+      const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();
+      resolveOut({
+        exitCode,
+        sessionId,
+        finalText,
+        stderr,
+        timedOut,
+        spentUsd,
+        deliveredSteers,
+        trajectory: events,
+        trajectoryGz: exportTrajectoryGz(events)
+      });
+    };
+    child.on("close", (code) => finish(code ?? (timedOut ? 124 : 1)));
+    child.on("error", (err) => {
+      stderr += err.message;
+      finish(1);
+    });
+  });
+}
+function classifyHarnessError(driver, text) {
+  if (/credit balance is too low/i.test(text)) {
+    return driver === "claude-code" ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`." : "Provider API credit balance is too low. Top up billing or run `./.factory/bin/bsf connect` to switch providers.";
+  }
+  if (/token.*expired|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
+    if (driver === "codex") return "Your Codex login expired. Run `./.factory/bin/bsf connect --refresh` locally to refresh it.";
+    if (driver === "claude-code") return "Your Claude Code token was rejected or expired. Run `./.factory/bin/bsf connect --refresh` locally to update it.";
+    if (driver === "antigravity") return "Antigravity is not authenticated on this runner. Log in locally on a self-hosted runner or configure GEMINI_API_KEY via `./.factory/bin/bsf connect`.";
+    if (driver === "copilot") return "GitHub Copilot authentication failed. Ensure `copilot-requests: write` is enabled and your Copilot subscription allows CLI usage.";
+    return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
+  }
+  if (/rate limit|usage limit|quota exceeded|too many requests|429/i.test(text)) {
+    return `The ${driver} usage or rate limit was reached. Wait for your quota window to reset and re-run, or switch providers via \`./.factory/bin/bsf connect\`.`;
+  }
+  return null;
+}
+
+// src/harness/drivers/antigravity.ts
+var antigravityDriver = {
+  id: "antigravity",
+  binaryName: "agy",
+  installCommand: "npm install -g @google/antigravity-cli",
+  async runSession(resolved, opts) {
+    const isSelfHostedSub = resolved.auth === "self_hosted" || resolved.auth === "subscription";
+    const allowEnv = { ...opts.extraEnv ?? {} };
+    if (!isSelfHostedSub && resolved.authSecret) {
+      allowEnv["GEMINI_API_KEY"] = resolved.authSecret;
+      const cfgDir = join5(opts.homeDir, ".gemini", "antigravity-cli");
+      mkdirSync2(cfgDir, { recursive: true });
+      writeFileSync3(join5(cfgDir, "settings.json"), `${JSON.stringify({ modelProvider: "gemini" }, null, 2)}
+`, "utf8");
+    }
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      preserveHome: isSelfHostedSub,
+      allowEnv
+    });
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const args = [
+      "-p",
+      combinedPrompt,
+      "--output-format",
+      "json",
+      ...opts.model ? ["--model", opts.model] : []
+    ];
+    const out = await spawnJsonlHarness({
+      bin: "agy",
+      args,
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: opts,
+      secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+    return {
+      ...out,
+      spentUsd: isSelfHostedSub ? 0 : out.spentUsd
+    };
+  },
+  async runOneShot(resolved, opts) {
+    const scratch = mkdtempSync2(join5(tmpdir2(), "bsf-agy-oneshot-"));
+    try {
+      const res = await this.runSession(resolved, {
+        role: "chief_of_staff",
+        model: opts.model,
+        prompt: opts.userPrompt,
+        systemPrompt: opts.systemPrompt,
+        workspaceDir: opts.cwd ?? scratch,
+        homeDir: join5(scratch, "home"),
+        outDir: join5(scratch, "out"),
+        budgetUsd: 1,
+        readOnly: true,
+        timeoutMs: opts.timeoutMs ?? 9e4
+      });
+      if (res.exitCode !== 0 && !res.finalText) {
+        throw new Error(`Antigravity one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
+      }
+      return res.finalText.trim();
+    } finally {
+      rmSync2(scratch, { recursive: true, force: true });
+    }
+  }
+};
+
+// src/harness/drivers/claude-code.ts
+import { mkdtempSync as mkdtempSync3, rmSync as rmSync4 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { join as join7 } from "node:path";
+
+// src/isolate/agent-runner.ts
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes as randomBytes2 } from "node:crypto";
+import { spawn as spawn3 } from "node:child_process";
+import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join6, resolve } from "node:path";
+import { gunzipSync, gzipSync as gzipSync2 } from "node:zlib";
+var BLOCKED_ENV_PREFIXES2 = [
+  "GITHUB_",
+  "ACTIONS_",
+  "RUNNER_",
+  "FACTORY_",
+  "AWS_",
+  "AZURE_",
+  "GOOGLE_",
+  "STRIPE_",
+  "OPENAI_",
+  "ANTHROPIC_",
+  "NPM_TOKEN",
+  "GH_TOKEN"
+];
+var BLOCKED_ENV_EXACT2 = /* @__PURE__ */ new Set([
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "NODE_OPTIONS",
+  "PYTHONPATH",
+  "RUBYOPT",
+  "PERL5OPT",
+  "BASH_ENV",
+  "ENV",
+  "PROMPT_COMMAND"
+]);
+function buildAgentEnv(opts) {
+  const src = opts.baseEnv ?? process.env;
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (v === void 0) continue;
+    const upper = k.toUpperCase();
+    if (BLOCKED_ENV_EXACT2.has(upper)) continue;
+    if (BLOCKED_ENV_PREFIXES2.some((p) => upper.startsWith(p))) continue;
+    out[k] = v;
+  }
+  out["HOME"] = opts.homeDir;
+  out["USERPROFILE"] = opts.homeDir;
+  out["XDG_CONFIG_HOME"] = join6(opts.homeDir, ".config");
+  out["XDG_CACHE_HOME"] = join6(opts.homeDir, ".cache");
+  out["ANTHROPIC_BASE_URL"] = opts.proxyUrl;
+  out["ANTHROPIC_API_KEY"] = opts.proxyToken;
+  out["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1";
+  out["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = "32000";
+  out["BSF_OUT_DIR"] = opts.outDir;
+  if (opts.extraEnv) {
+    for (const [k, v] of Object.entries(opts.extraEnv)) out[k] = v;
+  }
+  return out;
+}
+function assertCleanAgentEnv(env, forbiddenValues = []) {
+  for (const [k, v] of Object.entries(env)) {
+    const upper = k.toUpperCase();
+    if (upper === "ANTHROPIC_API_KEY" && v.startsWith("bsf-tok-")) continue;
+    if (upper === "ANTHROPIC_BASE_URL" && /^http:\/\/(127\.0\.0\.1|172\.|host\.docker\.internal)/.test(v)) continue;
+    if (BLOCKED_ENV_EXACT2.has(upper)) throw new Error(`Forbidden env var leaked to agent: ${k}`);
+    if (BLOCKED_ENV_PREFIXES2.some((p) => upper.startsWith(p))) throw new Error(`Forbidden host env var leaked to agent: ${k}`);
+    for (const secret of forbiddenValues) {
+      if (secret.length >= 6 && v.includes(secret)) {
+        throw new Error(`Forbidden secret value leaked into agent env var ${k}`);
+      }
+    }
+  }
+}
+function ensureCanonicalWorkspaceLink(targetDir, canonicalLinkPath) {
+  const absTarget = resolve(targetDir);
+  const absLink = resolve(canonicalLinkPath);
+  if (absTarget === absLink) return absLink;
+  mkdirSync3(resolve(absLink, ".."), { recursive: true });
+  if (existsSync2(absLink)) rmSync3(absLink, { recursive: true, force: true });
+  symlinkSync(absTarget, absLink, process.platform === "win32" ? "junction" : "dir");
+  return absLink;
+}
+async function runAgentSession(opts) {
+  mkdirSync3(opts.homeDir, { recursive: true });
+  mkdirSync3(opts.outDir, { recursive: true });
+  mkdirSync3(join6(opts.outDir, "media"), { recursive: true });
+  const env = buildAgentEnv({
+    homeDir: opts.homeDir,
+    proxyUrl: opts.proxyUrl,
+    proxyToken: opts.proxyToken,
+    outDir: opts.outDir,
+    ...opts.extraEnv ? { extraEnv: opts.extraEnv } : {}
+  });
+  assertCleanAgentEnv(env, opts.forbiddenSecrets);
+  const claudeArgs = [
+    "-p",
+    opts.prompt,
+    "--model",
+    opts.model,
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--settings",
+    "{}",
+    "--dangerously-skip-permissions"
+  ];
+  if (opts.systemPrompt) claudeArgs.push("--append-system-prompt", opts.systemPrompt);
+  if (opts.resumeSessionId) claudeArgs.push("--resume", opts.resumeSessionId);
+  let bin = opts.claudeBin ?? "claude";
+  let args = claudeArgs;
+  const cwd = opts.workspaceDir;
+  if (opts.useDockerImage && process.platform === "linux") {
+    bin = "docker";
+    const mountMode = opts.readOnly ? "ro" : "rw";
+    const dockerEnvArgs = [];
+    for (const [k, v] of Object.entries(env)) {
+      if (k === "HOME" || k === "USERPROFILE") continue;
+      dockerEnvArgs.push("-e", `${k}=${v}`);
+    }
+    args = [
+      "run",
+      "--rm",
+      "--add-host=host.docker.internal:host-gateway",
+      "-e",
+      "HOME=/home/bsf",
+      "-v",
+      `${resolve(opts.workspaceDir)}:/workspace:${mountMode}`,
+      "-v",
+      `${resolve(opts.homeDir)}:/home/bsf:rw`,
+      "-v",
+      `${resolve(opts.outDir)}:/out:rw`,
+      "-w",
+      "/workspace",
+      ...dockerEnvArgs,
+      opts.useDockerImage,
+      opts.claudeBin ?? "claude",
+      ...claudeArgs
+    ];
+  }
+  return await new Promise((resolveRun) => {
+    const child = spawn3(bin, args, {
+      cwd,
+      env: bin === "docker" ? process.env : env,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdoutBuf = "";
+    let stderr = "";
+    let sessionId = opts.resumeSessionId ?? null;
+    let finalText = "";
+    let timedOut = false;
+    const timer = opts.timeoutMs ? setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, opts.timeoutMs) : void 0;
+    child.stdout.on("data", (chunk) => {
+      stdoutBuf += chunk.toString("utf8");
+      const lines = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const ev = JSON.parse(line);
+          if (typeof ev.session_id === "string" && ev.session_id.length > 0) sessionId = ev.session_id;
+          if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
+          if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
+            const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+            if (text) finalText = text;
+          }
+        } catch {
+          finalText += (finalText ? "\n" : "") + line;
+        }
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+    });
+    child.on("close", (code) => {
+      if (timer) clearTimeout(timer);
+      if (stdoutBuf.trim()) {
+        try {
+          const ev = JSON.parse(stdoutBuf);
+          if (typeof ev.session_id === "string") sessionId = ev.session_id;
+          if (typeof ev.result === "string") finalText = ev.result;
+        } catch {
+          finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
+        }
+      }
+      resolveRun({ exitCode: code ?? 1, sessionId, finalText, stderr, timedOut });
+    });
+    child.on("error", (err) => {
+      if (timer) clearTimeout(timer);
+      resolveRun({ exitCode: 1, sessionId, finalText, stderr: `${stderr}
+${err.message}`, timedOut });
+    });
+  });
+}
+function extractJsonObject(text) {
+  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
+  const candidates = [fenced?.[1], text.trim()].filter((s) => typeof s === "string" && s.length > 0);
+  for (const raw of candidates) {
+    try {
+      const v = JSON.parse(raw);
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) return v;
+    } catch {
+      const start = raw.indexOf("{");
+      const end = raw.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        try {
+          const v = JSON.parse(raw.slice(start, end + 1));
+          if (v !== null && typeof v === "object" && !Array.isArray(v)) return v;
+        } catch {
+        }
+      }
+    }
+  }
+  return null;
+}
+function readBuilderResult(outDir, fallbackText) {
+  const file = join6(outDir, "result.json");
+  let obj = null;
+  if (existsSync2(file)) {
+    try {
+      obj = JSON.parse(readFileSync3(file, "utf8"));
+    } catch {
+      obj = null;
+    }
+  }
+  obj ??= extractJsonObject(fallbackText);
+  if (obj !== null) {
+    return {
+      complete: obj["complete"] === true,
+      report: typeof obj["report"] === "string" && obj["report"].trim() !== "" ? obj["report"] : fallbackText.trim(),
+      ...typeof obj["owner_setup_needed"] === "string" && obj["owner_setup_needed"].trim() !== "" ? { owner_setup_needed: obj["owner_setup_needed"].trim() } : {}
+    };
+  }
+  return { complete: fallbackText.trim().length > 0, report: fallbackText.trim() || "Builder exited without a report." };
+}
+function readVerifierResult(outDir, fallbackText) {
+  const file = join6(outDir, "result.json");
+  let obj = null;
+  if (existsSync2(file)) {
+    try {
+      obj = JSON.parse(readFileSync3(file, "utf8"));
+    } catch {
+      obj = null;
+    }
+  }
+  obj ??= extractJsonObject(fallbackText);
+  if (obj !== null) {
+    const rawVerdict = obj["verdict"];
+    const verdict = rawVerdict === "pass" || rawVerdict === "fail" || rawVerdict === "blocked" ? rawVerdict : "fail";
+    const winner = obj["winner"] === "A" || obj["winner"] === "B" ? obj["winner"] : null;
+    return {
+      verdict,
+      breakdown: typeof obj["breakdown"] === "string" && obj["breakdown"].trim() !== "" ? obj["breakdown"] : fallbackText.trim(),
+      ...winner !== null ? { winner } : {},
+      ...typeof obj["owner_setup_needed"] === "string" && obj["owner_setup_needed"].trim() !== "" ? { owner_setup_needed: obj["owner_setup_needed"].trim() } : {}
+    };
+  }
+  return { verdict: "fail", breakdown: fallbackText.trim() || "Verifier exited without a structured verdict." };
+}
+function deriveSessionKey(keyMaterial) {
+  return Buffer.from(hkdfSync("sha256", Buffer.from(keyMaterial, "utf8"), Buffer.from("bsf-session-salt-v1"), Buffer.from("bsf-session-aes256gcm"), 32));
+}
+function sealSessionBlob(rawJsonl, encryptWithSecret) {
+  const gz = gzipSync2(rawJsonl, { level: 9 });
+  if (!encryptWithSecret) return gz;
+  const key = deriveSessionKey(encryptWithSecret);
+  const iv = randomBytes2(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(gz), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([Buffer.from("BSFENC1\0", "ascii"), iv, tag, encrypted]);
+}
+function unsealSessionBlob(blob, decryptWithSecret) {
+  const magic = blob.subarray(0, 8).toString("ascii");
+  if (magic === "BSFENC1\0") {
+    if (!decryptWithSecret) throw new Error("Session archive is encrypted and requires FACTORY_APP_PRIVATE_KEY to restore.");
+    const key = deriveSessionKey(decryptWithSecret);
+    const iv = blob.subarray(8, 20);
+    const tag = blob.subarray(20, 36);
+    const ciphertext = blob.subarray(36);
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    return gunzipSync(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
+  }
+  return gunzipSync(blob);
+}
+
 // src/proxy/anthropic-proxy.ts
 import { createServer } from "node:http";
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { writeFileSync as writeFileSync2 } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { writeFileSync as writeFileSync5 } from "node:fs";
+import { gzipSync as gzipSync3 } from "node:zlib";
 
 // src/lib/prices.ts
 var rates = (input, cacheWrite5m, cacheWrite1h, cacheRead, output) => ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
@@ -16362,14 +16977,6 @@ function priceRequest(model, u) {
   const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
   const r = p.long !== void 0 && p.longOver !== void 0 && prompt > p.longOver ? p.long : p;
   return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1e6;
-}
-
-// src/lib/redact.ts
-function redactValues(text, secrets) {
-  let out = text;
-  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
-  for (const v of values) out = out.split(v).join("[redacted]");
-  return out;
 }
 
 // src/proxy/anthropic-proxy.ts
@@ -16394,7 +17001,7 @@ function redactUnknown(val, secrets) {
   return val;
 }
 async function startAnthropicProxy(opts) {
-  const token = `bsf-tok-${randomBytes2(16).toString("hex")}`;
+  const token = `bsf-tok-${randomBytes3(16).toString("hex")}`;
   const upstream = (opts.upstreamBaseUrl ?? DEFAULT_UPSTREAM).replace(/\/+$/, "");
   const bindHost = opts.bindHost ?? "127.0.0.1";
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -16413,7 +17020,7 @@ async function startAnthropicProxy(opts) {
     if (!opts.budgetFile) return;
     const pct = opts.budgetUsd > 0 ? Math.min(100, Math.round(spent / opts.budgetUsd * 100)) : 100;
     try {
-      writeFileSync2(opts.budgetFile, `Spent $${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)} limit (${pct}%)
+      writeFileSync5(opts.budgetFile, `Spent $${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)} limit (${pct}%)
 `, "utf8");
     } catch {
     }
@@ -16474,7 +17081,7 @@ async function startAnthropicProxy(opts) {
     const rawBody = Buffer.concat(chunks);
     const reqPath = req.url ?? "/";
     const isMessages = req.method === "POST" && reqPath.split("?")[0] === "/v1/messages";
-    if (isMessages && opts.budgetUsd - spent <= 0.01) {
+    if (isMessages && opts.billingMode !== "subscription" && opts.budgetUsd - spent <= 0.01) {
       emitLive("error", `Factory budget cap reached ($${spent.toFixed(2)} / $${opts.budgetUsd.toFixed(2)}).`);
       res.writeHead(429, { "content-type": "application/json" });
       res.end(
@@ -16537,7 +17144,16 @@ async function startAnthropicProxy(opts) {
       if (lower === "host" || lower === "content-length" || lower === "x-api-key" || lower === "authorization" || lower === "connection") continue;
       outHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
     }
-    outHeaders["x-api-key"] = opts.realApiKey;
+    const useOAuth = opts.authMode === "oauth" || opts.realApiKey.startsWith("sk-ant-oat");
+    if (useOAuth) {
+      outHeaders["authorization"] = `Bearer ${opts.realApiKey}`;
+      const existingBeta = outHeaders["anthropic-beta"] ?? "";
+      if (!existingBeta.includes("oauth-2025-04-20")) {
+        outHeaders["anthropic-beta"] = existingBeta ? `${existingBeta},oauth-2025-04-20` : "oauth-2025-04-20";
+      }
+    } else {
+      outHeaders["x-api-key"] = opts.realApiKey;
+    }
     const upRes = await fetchImpl(`${upstream}${reqPath}`, {
       method: req.method ?? "POST",
       headers: outHeaders,
@@ -16700,7 +17316,7 @@ async function startAnthropicProxy(opts) {
     trajectory: () => [...events],
     exportTrajectoryGz: () => {
       const jsonl = events.map((e) => JSON.stringify(e)).join("\n") + (events.length > 0 ? "\n" : "");
-      return gzipSync(Buffer.from(jsonl, "utf8"), { level: 9 });
+      return gzipSync3(Buffer.from(jsonl, "utf8"), { level: 9 });
     },
     close: async () => {
       if (pollTimer) clearInterval(pollTimer);
@@ -16718,296 +17334,819 @@ function summarizeTool(name, input) {
   return name;
 }
 
-// src/isolate/agent-runner.ts
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes as randomBytes3 } from "node:crypto";
-import { spawn as spawn2 } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync as readFileSync3, rmSync as rmSync2, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join4, resolve } from "node:path";
-import { gunzipSync, gzipSync as gzipSync2 } from "node:zlib";
-var BLOCKED_ENV_PREFIXES = [
-  "GITHUB_",
-  "ACTIONS_",
-  "RUNNER_",
-  "FACTORY_",
-  "AWS_",
-  "AZURE_",
-  "GOOGLE_",
-  "STRIPE_",
-  "OPENAI_",
-  "ANTHROPIC_",
-  "NPM_TOKEN",
-  "GH_TOKEN"
-];
-var BLOCKED_ENV_EXACT = /* @__PURE__ */ new Set([
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "DYLD_INSERT_LIBRARIES",
-  "NODE_OPTIONS",
-  "PYTHONPATH",
-  "RUBYOPT",
-  "PERL5OPT",
-  "BASH_ENV",
-  "ENV",
-  "PROMPT_COMMAND"
-]);
-function buildAgentEnv(opts) {
-  const src = opts.baseEnv ?? process.env;
-  const out = {};
-  for (const [k, v] of Object.entries(src)) {
-    if (v === void 0) continue;
-    const upper = k.toUpperCase();
-    if (BLOCKED_ENV_EXACT.has(upper)) continue;
-    if (BLOCKED_ENV_PREFIXES.some((p) => upper.startsWith(p))) continue;
-    out[k] = v;
-  }
-  out["HOME"] = opts.homeDir;
-  out["USERPROFILE"] = opts.homeDir;
-  out["XDG_CONFIG_HOME"] = join4(opts.homeDir, ".config");
-  out["XDG_CACHE_HOME"] = join4(opts.homeDir, ".cache");
-  out["ANTHROPIC_BASE_URL"] = opts.proxyUrl;
-  out["ANTHROPIC_API_KEY"] = opts.proxyToken;
-  out["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1";
-  out["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = "32000";
-  out["BSF_OUT_DIR"] = opts.outDir;
-  if (opts.extraEnv) {
-    for (const [k, v] of Object.entries(opts.extraEnv)) out[k] = v;
-  }
-  return out;
-}
-function assertCleanAgentEnv(env, forbiddenValues = []) {
-  for (const [k, v] of Object.entries(env)) {
-    const upper = k.toUpperCase();
-    if (upper === "ANTHROPIC_API_KEY" && v.startsWith("bsf-tok-")) continue;
-    if (upper === "ANTHROPIC_BASE_URL" && /^http:\/\/(127\.0\.0\.1|172\.|host\.docker\.internal)/.test(v)) continue;
-    if (BLOCKED_ENV_EXACT.has(upper)) throw new Error(`Forbidden env var leaked to agent: ${k}`);
-    if (BLOCKED_ENV_PREFIXES.some((p) => upper.startsWith(p))) throw new Error(`Forbidden host env var leaked to agent: ${k}`);
-    for (const secret of forbiddenValues) {
-      if (secret.length >= 6 && v.includes(secret)) {
-        throw new Error(`Forbidden secret value leaked into agent env var ${k}`);
+// src/harness/drivers/claude-code.ts
+var claudeCodeDriver = {
+  id: "claude-code",
+  binaryName: "claude",
+  installCommand: "npm install -g @anthropic-ai/claude-code",
+  async runSession(resolved, opts) {
+    const isOAuth = resolved.auth === "subscription" || resolved.authSecret.startsWith("sk-ant-oat");
+    const proxy = await startAnthropicProxy({
+      realApiKey: resolved.authSecret,
+      authMode: isOAuth ? "oauth" : "api_key",
+      billingMode: isOAuth ? "subscription" : "api",
+      role: opts.role,
+      budgetUsd: opts.budgetUsd,
+      ...opts.initialSpentUsd !== void 0 ? { initialSpentUsd: opts.initialSpentUsd } : {},
+      ...opts.forbiddenSecrets ? { secrets: opts.forbiddenSecrets } : {},
+      ...opts.omitThinking !== void 0 ? { omitThinking: opts.omitThinking } : {},
+      ...opts.budgetFile ? { budgetFile: opts.budgetFile } : {},
+      ...opts.pollSteer ? { pollSteer: opts.pollSteer } : {},
+      ...opts.onSteerDelivered ? { onSteerDelivered: opts.onSteerDelivered } : {},
+      ...opts.onLiveEvent ? { onLiveEvent: opts.onLiveEvent } : {}
+    });
+    try {
+      const out = await runAgentSession({
+        role: opts.role,
+        model: opts.model,
+        prompt: opts.prompt,
+        ...opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {},
+        workspaceDir: opts.workspaceDir,
+        homeDir: opts.homeDir,
+        outDir: opts.outDir,
+        proxyUrl: proxy.url,
+        proxyToken: proxy.token,
+        ...opts.resumeSessionId !== void 0 ? { resumeSessionId: opts.resumeSessionId } : {},
+        ...opts.readOnly !== void 0 ? { readOnly: opts.readOnly } : {},
+        ...opts.timeoutMs !== void 0 ? { timeoutMs: opts.timeoutMs } : {},
+        ...opts.extraEnv ? { extraEnv: opts.extraEnv } : {},
+        forbiddenSecrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+      });
+      return {
+        exitCode: out.exitCode,
+        sessionId: out.sessionId,
+        finalText: out.finalText,
+        stderr: out.stderr,
+        timedOut: out.timedOut,
+        spentUsd: isOAuth ? 0 : proxy.spentUsd(),
+        deliveredSteers: proxy.deliveredSteers(),
+        trajectory: proxy.trajectory(),
+        trajectoryGz: proxy.exportTrajectoryGz()
+      };
+    } finally {
+      await proxy.close();
+    }
+  },
+  async runOneShot(resolved, opts) {
+    const isOAuth = resolved.auth === "subscription" || resolved.authSecret.startsWith("sk-ant-oat");
+    if (!isOAuth) {
+      const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": resolved.authSecret,
+          "anthropic-version": "2023-06-01"
+        },
+        body: JSON.stringify({
+          model: opts.model,
+          max_tokens: opts.maxTokens ?? 4096,
+          ...opts.systemPrompt ? { system: opts.systemPrompt } : {},
+          messages: [{ role: "user", content: opts.userPrompt }]
+        }),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4)
+      });
+      if (!res.ok) throw new Error(`Anthropic Messages API failed with HTTP ${res.status}`);
+      const body = await res.json();
+      return (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n").trim();
+    }
+    const scratch = mkdtempSync3(join7(tmpdir3(), "bsf-claude-oneshot-"));
+    try {
+      const res = await this.runSession(resolved, {
+        role: "chief_of_staff",
+        model: opts.model,
+        prompt: opts.userPrompt,
+        systemPrompt: opts.systemPrompt,
+        workspaceDir: opts.cwd ?? scratch,
+        homeDir: join7(scratch, "home"),
+        outDir: join7(scratch, "out"),
+        budgetUsd: 1,
+        readOnly: true,
+        timeoutMs: opts.timeoutMs ?? 9e4
+      });
+      if (res.exitCode !== 0 && !res.finalText) {
+        throw new Error(`Claude Code one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
       }
+      return res.finalText.trim();
+    } finally {
+      rmSync4(scratch, { recursive: true, force: true });
     }
   }
+};
+
+// src/harness/drivers/codex.ts
+import { chmodSync, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync4, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { tmpdir as tmpdir4 } from "node:os";
+import { join as join8 } from "node:path";
+function prepareCodexAuth(resolved, codexHome) {
+  mkdirSync4(codexHome, { recursive: true });
+  const env = { CODEX_HOME: codexHome };
+  if (resolved.auth === "subscription") {
+    const raw = resolved.authSecret.trim();
+    const jsonText = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+    const authPath = join8(codexHome, "auth.json");
+    writeFileSync6(authPath, jsonText, "utf8");
+    if (process.platform !== "win32") chmodSync(authPath, 384);
+  } else if (resolved.authSecret) {
+    env["OPENAI_API_KEY"] = resolved.authSecret;
+  }
+  return env;
 }
-function ensureCanonicalWorkspaceLink(targetDir, canonicalLinkPath) {
-  const absTarget = resolve(targetDir);
-  const absLink = resolve(canonicalLinkPath);
-  if (absTarget === absLink) return absLink;
-  mkdirSync(resolve(absLink, ".."), { recursive: true });
-  if (existsSync(absLink)) rmSync2(absLink, { recursive: true, force: true });
-  symlinkSync(absTarget, absLink, process.platform === "win32" ? "junction" : "dir");
-  return absLink;
-}
-async function runAgentSession(opts) {
-  mkdirSync(opts.homeDir, { recursive: true });
-  mkdirSync(opts.outDir, { recursive: true });
-  mkdirSync(join4(opts.outDir, "media"), { recursive: true });
-  const env = buildAgentEnv({
-    homeDir: opts.homeDir,
-    proxyUrl: opts.proxyUrl,
-    proxyToken: opts.proxyToken,
-    outDir: opts.outDir,
-    ...opts.extraEnv ? { extraEnv: opts.extraEnv } : {}
-  });
-  assertCleanAgentEnv(env, opts.forbiddenSecrets);
-  const claudeArgs = [
-    "-p",
-    opts.prompt,
-    "--model",
-    opts.model,
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--settings",
-    "{}",
-    "--dangerously-skip-permissions"
-  ];
-  if (opts.systemPrompt) claudeArgs.push("--append-system-prompt", opts.systemPrompt);
-  if (opts.resumeSessionId) claudeArgs.push("--resume", opts.resumeSessionId);
-  let bin = opts.claudeBin ?? "claude";
-  let args = claudeArgs;
-  const cwd = opts.workspaceDir;
-  if (opts.useDockerImage && process.platform === "linux") {
-    bin = "docker";
-    const mountMode = opts.readOnly ? "ro" : "rw";
-    const dockerEnvArgs = [];
-    for (const [k, v] of Object.entries(env)) {
-      if (k === "HOME" || k === "USERPROFILE") continue;
-      dockerEnvArgs.push("-e", `${k}=${v}`);
+var codexDriver = {
+  id: "codex",
+  binaryName: "codex",
+  installCommand: "npm install -g @openai/codex",
+  async runSession(resolved, opts) {
+    const codexHome = mkdtempSync4(join8(tmpdir4(), "bsf-codex-auth-"));
+    try {
+      const authEnv = prepareCodexAuth(resolved, codexHome);
+      const env = buildCleanSubprocessEnv({
+        homeDir: opts.homeDir,
+        outDir: opts.outDir,
+        allowEnv: { ...authEnv, ...opts.extraEnv ?? {} }
+      });
+      const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}
+
+(If \`${join8(opts.outDir, "steer.md")}\` appears while you work, read it for live notes from the repository owner.)` : opts.prompt;
+      const args = [
+        "exec",
+        "--json",
+        "--model",
+        opts.model,
+        ...opts.readOnly ? ["--sandbox", "read-only"] : ["--full-auto"],
+        "-"
+      ];
+      const out = await spawnJsonlHarness({
+        bin: "codex",
+        args,
+        cwd: opts.workspaceDir,
+        env,
+        runOpts: opts,
+        secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean),
+        stdinText: combinedPrompt
+      });
+      return {
+        ...out,
+        spentUsd: resolved.billingMode === "subscription" ? 0 : out.spentUsd
+      };
+    } finally {
+      rmSync5(codexHome, { recursive: true, force: true });
     }
-    args = [
-      "run",
-      "--rm",
-      "--add-host=host.docker.internal:host-gateway",
-      "-e",
-      "HOME=/home/bsf",
-      "-v",
-      `${resolve(opts.workspaceDir)}:/workspace:${mountMode}`,
-      "-v",
-      `${resolve(opts.homeDir)}:/home/bsf:rw`,
-      "-v",
-      `${resolve(opts.outDir)}:/out:rw`,
-      "-w",
-      "/workspace",
-      ...dockerEnvArgs,
-      opts.useDockerImage,
-      opts.claudeBin ?? "claude",
-      ...claudeArgs
+  },
+  async runOneShot(resolved, opts) {
+    const scratch = mkdtempSync4(join8(tmpdir4(), "bsf-codex-oneshot-"));
+    try {
+      const res = await this.runSession(resolved, {
+        role: "chief_of_staff",
+        model: opts.model,
+        prompt: opts.userPrompt,
+        systemPrompt: opts.systemPrompt,
+        workspaceDir: opts.cwd ?? scratch,
+        homeDir: join8(scratch, "home"),
+        outDir: join8(scratch, "out"),
+        budgetUsd: 1,
+        readOnly: true,
+        timeoutMs: opts.timeoutMs ?? 9e4
+      });
+      if (res.exitCode !== 0 && !res.finalText) {
+        throw new Error(`Codex one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
+      }
+      return res.finalText.trim();
+    } finally {
+      rmSync5(scratch, { recursive: true, force: true });
+    }
+  }
+};
+
+// src/harness/drivers/copilot.ts
+import { mkdtempSync as mkdtempSync5, rmSync as rmSync6 } from "node:fs";
+import { tmpdir as tmpdir5 } from "node:os";
+import { join as join9 } from "node:path";
+var copilotDriver = {
+  id: "copilot",
+  binaryName: "copilot",
+  installCommand: "npm install -g @github/copilot",
+  async runSession(resolved, opts) {
+    const ghToken = resolved.authSecret || process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: {
+        ...ghToken ? { GITHUB_TOKEN: ghToken } : {},
+        ...opts.extraEnv ?? {}
+      }
+    });
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const maxCredits = resolved.config.max_ai_credits ?? 50;
+    const args = [
+      "-p",
+      combinedPrompt,
+      "--model",
+      opts.model,
+      "--output-format",
+      "json",
+      "--max-ai-credits",
+      String(maxCredits),
+      ...opts.readOnly ? [] : ["--allow-all-tools"]
     ];
+    const out = await spawnJsonlHarness({
+      bin: "copilot",
+      args,
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: opts,
+      secrets: [ghToken, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+    return {
+      ...out,
+      spentUsd: 0
+    };
+  },
+  async runOneShot(resolved, opts) {
+    const scratch = mkdtempSync5(join9(tmpdir5(), "bsf-copilot-oneshot-"));
+    try {
+      const res = await this.runSession(resolved, {
+        role: "chief_of_staff",
+        model: opts.model,
+        prompt: opts.userPrompt,
+        systemPrompt: opts.systemPrompt,
+        workspaceDir: opts.cwd ?? scratch,
+        homeDir: join9(scratch, "home"),
+        outDir: join9(scratch, "out"),
+        budgetUsd: 1,
+        readOnly: true,
+        timeoutMs: opts.timeoutMs ?? 9e4
+      });
+      if (res.exitCode !== 0 && !res.finalText) {
+        throw new Error(`Copilot CLI one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
+      }
+      return res.finalText.trim();
+    } finally {
+      rmSync6(scratch, { recursive: true, force: true });
+    }
   }
-  return await new Promise((resolveRun) => {
-    const child = spawn2(bin, args, {
-      cwd,
-      env: bin === "docker" ? process.env : env,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    let stdoutBuf = "";
-    let stderr = "";
-    let sessionId = opts.resumeSessionId ?? null;
-    let finalText = "";
-    let timedOut = false;
-    const timer = opts.timeoutMs ? setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, opts.timeoutMs) : void 0;
-    child.stdout.on("data", (chunk) => {
-      stdoutBuf += chunk.toString("utf8");
-      const lines = stdoutBuf.split(/\r?\n/);
-      stdoutBuf = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const ev = JSON.parse(line);
-          if (typeof ev.session_id === "string" && ev.session_id.length > 0) sessionId = ev.session_id;
-          if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
-          if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
-            const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
-            if (text) finalText = text;
+};
+
+// src/harness/drivers/opencode.ts
+import { mkdirSync as mkdirSync5, mkdtempSync as mkdtempSync6, rmSync as rmSync7, writeFileSync as writeFileSync7 } from "node:fs";
+import { tmpdir as tmpdir6 } from "node:os";
+import { join as join10 } from "node:path";
+
+// src/harness/providers.ts
+var PROVIDER_PRESETS = [
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude Code)",
+    defaultDriver: "claude-code",
+    envVar: "ANTHROPIC_API_KEY",
+    opencodePrefix: "anthropic",
+    defaultModels: {
+      chief_of_staff: "claude-opus-4-5",
+      builder: "claude-opus-4-5",
+      verifier: "claude-sonnet-4-5",
+      prose: "claude-sonnet-4-5"
+    },
+    docsUrl: "https://console.anthropic.com/settings/keys"
+  },
+  {
+    id: "openai",
+    label: "OpenAI (Codex)",
+    defaultDriver: "codex",
+    envVar: "OPENAI_API_KEY",
+    opencodePrefix: "openai",
+    defaultModels: {
+      chief_of_staff: "gpt-5.3-codex",
+      builder: "gpt-5.3-codex",
+      verifier: "gpt-5.3-codex",
+      prose: "gpt-4.1-mini"
+    },
+    docsUrl: "https://platform.openai.com/api-keys"
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini (AI Studio \u2014 free tier available)",
+    defaultDriver: "antigravity",
+    envVar: "GEMINI_API_KEY",
+    opencodePrefix: "google",
+    defaultModels: {
+      chief_of_staff: "gemini-2.5-pro",
+      builder: "gemini-2.5-pro",
+      verifier: "gemini-2.5-flash",
+      prose: "gemini-2.5-flash"
+    },
+    docsUrl: "https://aistudio.google.com/apikey"
+  },
+  {
+    id: "github-copilot",
+    label: "GitHub Copilot / Models (zero secrets \u2014 uses GITHUB_TOKEN)",
+    defaultDriver: "copilot",
+    envVar: "GITHUB_TOKEN",
+    opencodePrefix: "github-copilot",
+    defaultModels: {
+      chief_of_staff: "claude-sonnet-4.5",
+      builder: "claude-sonnet-4.5",
+      verifier: "claude-sonnet-4.5",
+      prose: "gpt-4.1-mini"
+    },
+    docsUrl: "https://github.com/settings/copilot"
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter (200+ models via one API key)",
+    defaultDriver: "opencode",
+    envVar: "OPENROUTER_API_KEY",
+    opencodePrefix: "openrouter",
+    defaultModels: {
+      chief_of_staff: "anthropic/claude-sonnet-4.5",
+      builder: "anthropic/claude-sonnet-4.5",
+      verifier: "anthropic/claude-sonnet-4.5",
+      prose: "google/gemini-2.5-flash"
+    },
+    docsUrl: "https://openrouter.ai/keys"
+  },
+  {
+    id: "xai",
+    label: "xAI (Grok)",
+    defaultDriver: "opencode",
+    envVar: "XAI_API_KEY",
+    opencodePrefix: "xai",
+    defaultModels: {
+      chief_of_staff: "grok-4",
+      builder: "grok-4",
+      verifier: "grok-4",
+      prose: "grok-3-mini"
+    },
+    docsUrl: "https://console.x.ai/"
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    defaultDriver: "opencode",
+    envVar: "DEEPSEEK_API_KEY",
+    opencodePrefix: "deepseek",
+    defaultModels: {
+      chief_of_staff: "deepseek-reasoner",
+      builder: "deepseek-reasoner",
+      verifier: "deepseek-chat",
+      prose: "deepseek-chat"
+    },
+    docsUrl: "https://platform.deepseek.com/api_keys"
+  },
+  {
+    id: "mistral",
+    label: "Mistral AI",
+    defaultDriver: "opencode",
+    envVar: "MISTRAL_API_KEY",
+    opencodePrefix: "mistral",
+    defaultModels: {
+      chief_of_staff: "devstral-medium",
+      builder: "devstral-medium",
+      verifier: "mistral-medium-latest",
+      prose: "mistral-small-latest"
+    },
+    docsUrl: "https://console.mistral.ai/api-keys/"
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    defaultDriver: "opencode",
+    envVar: "GROQ_API_KEY",
+    opencodePrefix: "groq",
+    defaultModels: {
+      chief_of_staff: "llama-3.3-70b-versatile",
+      builder: "llama-3.3-70b-versatile",
+      verifier: "llama-3.3-70b-versatile",
+      prose: "llama-3.1-8b-instant"
+    },
+    docsUrl: "https://console.groq.com/keys"
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    defaultDriver: "opencode",
+    envVar: "TOGETHER_API_KEY",
+    opencodePrefix: "togetherai",
+    defaultModels: {
+      chief_of_staff: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
+      builder: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
+      verifier: "deepseek-ai/DeepSeek-V3",
+      prose: "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+    },
+    docsUrl: "https://api.together.xyz/settings/api-keys"
+  },
+  {
+    id: "fireworks",
+    label: "Fireworks AI",
+    defaultDriver: "opencode",
+    envVar: "FIREWORKS_API_KEY",
+    opencodePrefix: "fireworks",
+    defaultModels: {
+      chief_of_staff: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
+      builder: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
+      verifier: "accounts/fireworks/models/deepseek-v3",
+      prose: "accounts/fireworks/models/llama-v3p3-70b-instruct"
+    },
+    docsUrl: "https://fireworks.ai/account/api-keys"
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    defaultDriver: "opencode",
+    envVar: "CEREBRAS_API_KEY",
+    opencodePrefix: "cerebras",
+    defaultModels: {
+      chief_of_staff: "qwen-3-coder-480b",
+      builder: "qwen-3-coder-480b",
+      verifier: "llama-3.3-70b",
+      prose: "llama-3.1-8b"
+    },
+    docsUrl: "https://cloud.cerebras.ai/"
+  },
+  {
+    id: "bedrock",
+    label: "AWS Bedrock",
+    defaultDriver: "opencode",
+    envVar: "AWS_BEARER_TOKEN_BEDROCK",
+    opencodePrefix: "amazon-bedrock",
+    defaultModels: {
+      chief_of_staff: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      builder: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      verifier: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      prose: "anthropic.claude-3-5-haiku-20241022-v1:0"
+    },
+    docsUrl: "https://console.aws.amazon.com/bedrock/"
+  },
+  {
+    id: "vertex",
+    label: "Google Cloud Vertex AI",
+    defaultDriver: "opencode",
+    envVar: "GOOGLE_VERTEX_API_KEY",
+    opencodePrefix: "google-vertex",
+    defaultModels: {
+      chief_of_staff: "gemini-2.5-pro",
+      builder: "gemini-2.5-pro",
+      verifier: "gemini-2.5-flash",
+      prose: "gemini-2.5-flash"
+    },
+    docsUrl: "https://console.cloud.google.com/vertex-ai"
+  },
+  {
+    id: "azure",
+    label: "Azure OpenAI / Microsoft Foundry",
+    defaultDriver: "opencode",
+    envVar: "AZURE_OPENAI_API_KEY",
+    opencodePrefix: "azure",
+    defaultModels: {
+      chief_of_staff: "gpt-5",
+      builder: "gpt-5",
+      verifier: "gpt-4.1",
+      prose: "gpt-4.1-mini"
+    },
+    requiresBaseUrl: true,
+    docsUrl: "https://ai.azure.com/"
+  },
+  {
+    id: "custom-openai",
+    label: "Custom OpenAI-Compatible (Ollama, vLLM, LiteLLM, Corporate Gateway)",
+    defaultDriver: "opencode",
+    envVar: "OPENAI_API_KEY",
+    opencodePrefix: "custom-openai",
+    defaultModels: {
+      chief_of_staff: "gpt-4o",
+      builder: "gpt-4o",
+      verifier: "gpt-4o-mini",
+      prose: "gpt-4o-mini"
+    },
+    requiresBaseUrl: true,
+    docsUrl: "https://opencode.ai/docs/providers/"
+  }
+];
+function findProviderPreset(id) {
+  if (!id) return void 0;
+  const norm = id.trim().toLowerCase();
+  return PROVIDER_PRESETS.find((p) => p.id === norm);
+}
+function defaultProviderForDriver(driver) {
+  switch (driver) {
+    case "claude-code":
+      return "anthropic";
+    case "codex":
+      return "openai";
+    case "copilot":
+      return "github-copilot";
+    case "antigravity":
+      return "gemini";
+    case "opencode":
+      return "openrouter";
+  }
+}
+
+// src/harness/drivers/opencode.ts
+function formatOpenCodeModel(providerId, model) {
+  if (model.includes("/")) return model;
+  const preset = findProviderPreset(providerId);
+  const prefix2 = preset?.opencodePrefix ?? providerId;
+  return `${prefix2}/${model}`;
+}
+var opencodeDriver = {
+  id: "opencode",
+  binaryName: "opencode",
+  installCommand: "npm install -g opencode-ai",
+  async runSession(resolved, opts) {
+    const preset = findProviderPreset(resolved.provider);
+    const envVar = preset?.envVar ?? "OPENAI_API_KEY";
+    const allowEnv = { ...opts.extraEnv ?? {} };
+    if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
+    if (resolved.config.base_url) {
+      const cfgDir = join10(opts.homeDir, ".config", "opencode");
+      mkdirSync5(cfgDir, { recursive: true });
+      const providerKey = preset?.opencodePrefix ?? resolved.provider;
+      writeFileSync7(
+        join10(cfgDir, "opencode.json"),
+        `${JSON.stringify({
+          $schema: "https://opencode.ai/config.json",
+          provider: {
+            [providerKey]: {
+              npm: "@ai-sdk/openai-compatible",
+              options: { baseURL: resolved.config.base_url, apiKey: `{env:${envVar}}` }
+            }
           }
-        } catch {
-          finalText += (finalText ? "\n" : "") + line;
-        }
+        }, null, 2)}
+`,
+        "utf8"
+      );
+    }
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv
+    });
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const modelArg = formatOpenCodeModel(resolved.provider, opts.model);
+    const args = [
+      "run",
+      "--format",
+      "json",
+      "--model",
+      modelArg,
+      combinedPrompt
+    ];
+    return spawnJsonlHarness({
+      bin: "opencode",
+      args,
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: opts,
+      secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+  },
+  async runOneShot(resolved, opts) {
+    const scratch = mkdtempSync6(join10(tmpdir6(), "bsf-opencode-oneshot-"));
+    try {
+      const res = await this.runSession(resolved, {
+        role: "chief_of_staff",
+        model: opts.model,
+        prompt: opts.userPrompt,
+        systemPrompt: opts.systemPrompt,
+        workspaceDir: opts.cwd ?? scratch,
+        homeDir: join10(scratch, "home"),
+        outDir: join10(scratch, "out"),
+        budgetUsd: 1,
+        readOnly: true,
+        timeoutMs: opts.timeoutMs ?? 9e4
+      });
+      if (res.exitCode !== 0 && !res.finalText) {
+        throw new Error(`OpenCode one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
       }
+      return res.finalText.trim();
+    } finally {
+      rmSync7(scratch, { recursive: true, force: true });
+    }
+  }
+};
+
+// src/harness/detect.ts
+import { execFileSync } from "node:child_process";
+import { existsSync as existsSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { join as join11 } from "node:path";
+function hasBinary(bin) {
+  try {
+    const cmd = process.platform === "win32" ? "where" : "which";
+    execFileSync(cmd, [bin], { stdio: "ignore", timeout: 3e3 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function detectLocalHarnesses(opts = {}) {
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? homedir();
+  const binOk = opts.checkBin ?? hasBinary;
+  const results = [];
+  const claudeActive = Boolean(env["CLAUDECODE"] || env["CLAUDE_CODE"] || env["CLAUDE_CODE_ENTRYPOINT"] || env["CLAUDE_CODE_SESSION"]);
+  const claudeCli = binOk("claude");
+  const claudeAuth = Boolean(
+    env["CLAUDE_CODE_OAUTH_TOKEN"] || env["ANTHROPIC_API_KEY"] || existsSync3(join11(home, ".claude", ".credentials.json")) || existsSync3(join11(home, ".claude.json"))
+  );
+  if (claudeActive || claudeCli || claudeAuth) {
+    results.push({
+      id: "claude-code",
+      label: "Claude Code",
+      supportedNative: true,
+      activeInEnv: claudeActive,
+      cliInstalled: claudeCli,
+      localAuthFound: claudeAuth,
+      detail: claudeActive ? "Active harness in current session" : claudeAuth ? "Installed with local credentials" : "CLI installed"
     });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString("utf8");
+  }
+  const codexActive = Boolean(env["CODEX_SANDBOX"] || env["CODEX_THREAD_ID"] || env["CODEX_CLI"] || env["CODEX_HOME"]);
+  const codexCli = binOk("codex");
+  const codexHome = env["CODEX_HOME"] ?? join11(home, ".codex");
+  const codexAuth = existsSync3(join11(codexHome, "auth.json")) || Boolean(env["OPENAI_API_KEY"]);
+  if (codexActive || codexCli || codexAuth) {
+    results.push({
+      id: "codex",
+      label: "OpenAI Codex",
+      supportedNative: true,
+      activeInEnv: codexActive,
+      cliInstalled: codexCli,
+      localAuthFound: codexAuth,
+      detail: codexActive ? "Active harness in current session" : existsSync3(join11(codexHome, "auth.json")) ? "ChatGPT auth.json found" : "CLI installed"
     });
-    child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
-      if (stdoutBuf.trim()) {
-        try {
-          const ev = JSON.parse(stdoutBuf);
-          if (typeof ev.session_id === "string") sessionId = ev.session_id;
-          if (typeof ev.result === "string") finalText = ev.result;
-        } catch {
-          finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
-        }
-      }
-      resolveRun({ exitCode: code ?? 1, sessionId, finalText, stderr, timedOut });
+  }
+  const agyActive = Boolean(
+    env["ANTIGRAVITY_AGENT"] || env["ANTIGRAVITY_CLI"] || env["AGY_SESSION_ID"] || env["AGY_WORKSPACE"] || env["TERM_PROGRAM"] && /antigravity/i.test(env["TERM_PROGRAM"])
+  );
+  const agyCli = binOk("agy");
+  const agyAuth = existsSync3(join11(home, ".gemini", "antigravity")) || existsSync3(join11(home, ".gemini", "antigravity-cli", "settings.json"));
+  if (agyActive || agyCli || agyAuth) {
+    results.push({
+      id: "antigravity",
+      label: "Google Antigravity (agy)",
+      supportedNative: true,
+      activeInEnv: agyActive,
+      cliInstalled: agyCli,
+      localAuthFound: agyAuth,
+      detail: agyActive ? "Active harness in current session" : agyAuth ? "Local Antigravity profile found" : "CLI installed"
     });
-    child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolveRun({ exitCode: 1, sessionId, finalText, stderr: `${stderr}
-${err.message}`, timedOut });
+  }
+  const copilotActive = Boolean(env["GITHUB_COPILOT"] || env["COPILOT_CLI"] || env["GH_COPILOT"]);
+  const copilotCli = binOk("copilot") || binOk("gh");
+  const copilotAuth = existsSync3(join11(home, ".config", "github-copilot")) || existsSync3(join11(home, ".config", "gh", "hosts.yml"));
+  if (copilotActive || binOk("copilot") || copilotCli && existsSync3(join11(home, ".config", "github-copilot"))) {
+    results.push({
+      id: "copilot",
+      label: "GitHub Copilot",
+      supportedNative: true,
+      activeInEnv: copilotActive,
+      cliInstalled: copilotCli,
+      localAuthFound: copilotAuth,
+      detail: copilotActive ? "Active harness in current session" : "Zero-secret GitHub Actions auth available"
     });
+  }
+  const unsupportedChecks = [
+    { id: "cursor", label: "Cursor", active: Boolean(env["CURSOR_TRACE_ID"] || env["CURSOR_AGENT"] || env["TERM_PROGRAM"] && /cursor/i.test(env["TERM_PROGRAM"])) },
+    { id: "windsurf", label: "Windsurf", active: Boolean(env["WINDSURF_SESSION"] || env["TERM_PROGRAM"] && /windsurf/i.test(env["TERM_PROGRAM"])) },
+    { id: "cline", label: "Cline", active: Boolean(env["CLINE_ACTIVE"]) },
+    { id: "zed", label: "Zed", active: Boolean(env["ZED_TERM"]) },
+    { id: "aider", label: "Aider", active: Boolean(env["AIDER_MODEL"]) }
+  ];
+  for (const u of unsupportedChecks) {
+    if (u.active) {
+      results.push({
+        id: u.id,
+        label: u.label,
+        supportedNative: false,
+        activeInEnv: true,
+        cliInstalled: false,
+        localAuthFound: false,
+        detail: "IDE/local harness without cloud subscription auth \u2014 use an API key from 16+ providers"
+      });
+    }
+  }
+  return results.sort((a, b) => {
+    if (a.activeInEnv !== b.activeInEnv) return a.activeInEnv ? -1 : 1;
+    if (a.supportedNative !== b.supportedNative) return a.supportedNative ? -1 : 1;
+    if (a.localAuthFound !== b.localAuthFound) return a.localAuthFound ? -1 : 1;
+    return 0;
   });
 }
-function extractJsonObject(text) {
-  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
-  const candidates = [fenced?.[1], text.trim()].filter((s) => typeof s === "string" && s.length > 0);
-  for (const raw of candidates) {
-    try {
-      const v = JSON.parse(raw);
-      if (v !== null && typeof v === "object" && !Array.isArray(v)) return v;
-    } catch {
-      const start = raw.indexOf("{");
-      const end = raw.lastIndexOf("}");
-      if (start !== -1 && end > start) {
-        try {
-          const v = JSON.parse(raw.slice(start, end + 1));
-          if (v !== null && typeof v === "object" && !Array.isArray(v)) return v;
-        } catch {
-        }
-      }
+function primaryDetectedHarness(opts = {}) {
+  const all = detectLocalHarnesses(opts);
+  return all[0] ?? null;
+}
+
+// src/harness/index.ts
+var DRIVERS = {
+  "claude-code": claudeCodeDriver,
+  codex: codexDriver,
+  copilot: copilotDriver,
+  antigravity: antigravityDriver,
+  opencode: opencodeDriver
+};
+function getHarnessDriver(id) {
+  return DRIVERS[id];
+}
+function billingModeForHarness(config) {
+  if (config.driver === "copilot" || config.auth === "github_token") return "credits";
+  if (config.auth === "subscription" || config.auth === "self_hosted") return "subscription";
+  return "api";
+}
+function driverLabel(driver, provider, auth) {
+  const preset = findProviderPreset(provider);
+  const name = preset?.label.split(" (")[0] ?? driver;
+  if (auth === "subscription") return `${name} (subscription)`;
+  if (auth === "github_token") return "GitHub Copilot (GITHUB_TOKEN)";
+  if (auth === "self_hosted") return `${name} (self-hosted subscription)`;
+  return driver === "opencode" ? `${name} via OpenCode` : `${name} (API key)`;
+}
+function resolveHarness(factoryConfig, env = process.env, overrideSecret) {
+  const configured = factoryConfig?.harness ?? {
+    driver: "claude-code",
+    auth: env["CLAUDE_CODE_OAUTH_TOKEN"] || env["FACTORY_HARNESS_AUTH"]?.startsWith("sk-ant-oat") ? "subscription" : "api_key",
+    provider: "anthropic"
+  };
+  const driver = configured.driver;
+  const provider = configured.provider ?? defaultProviderForDriver(driver);
+  const preset = findProviderPreset(provider);
+  let authSecret = (overrideSecret ?? "").trim();
+  if (!authSecret) {
+    authSecret = (env["FACTORY_HARNESS_AUTH"] ?? "").trim();
+  }
+  if (!authSecret) {
+    if (driver === "claude-code") {
+      authSecret = (env["CLAUDE_CODE_OAUTH_TOKEN"] ?? env["ANTHROPIC_API_KEY"] ?? "").trim();
+    } else if (driver === "codex") {
+      authSecret = (env["CODEX_AUTH_B64"] ?? env["OPENAI_API_KEY"] ?? "").trim();
+    } else if (driver === "copilot") {
+      authSecret = (env["GITHUB_TOKEN"] ?? env["GH_TOKEN"] ?? "").trim();
+    } else if (driver === "antigravity") {
+      authSecret = (env["GEMINI_API_KEY"] ?? "").trim();
+    } else if (preset) {
+      authSecret = (env[preset.envVar] ?? "").trim();
     }
   }
-  return null;
+  const effectiveAuth = driver === "claude-code" && authSecret.startsWith("sk-ant-oat") ? "subscription" : configured.auth;
+  const finalConfig = {
+    ...configured,
+    auth: effectiveAuth,
+    provider
+  };
+  return {
+    config: finalConfig,
+    driver,
+    auth: effectiveAuth,
+    provider,
+    billingMode: billingModeForHarness(finalConfig),
+    authSecret,
+    label: driverLabel(driver, provider, effectiveAuth)
+  };
 }
-function readBuilderResult(outDir, fallbackText) {
-  const file = join4(outDir, "result.json");
-  let obj = null;
-  if (existsSync(file)) {
-    try {
-      obj = JSON.parse(readFileSync3(file, "utf8"));
-    } catch {
-      obj = null;
-    }
-  }
-  obj ??= extractJsonObject(fallbackText);
-  if (obj !== null) {
-    return {
-      complete: obj["complete"] === true,
-      report: typeof obj["report"] === "string" && obj["report"].trim() !== "" ? obj["report"] : fallbackText.trim(),
-      ...typeof obj["owner_setup_needed"] === "string" && obj["owner_setup_needed"].trim() !== "" ? { owner_setup_needed: obj["owner_setup_needed"].trim() } : {}
-    };
-  }
-  return { complete: fallbackText.trim().length > 0, report: fallbackText.trim() || "Builder exited without a report." };
+function hasHarnessAuth(resolved) {
+  if (resolved.auth === "self_hosted") return true;
+  if (resolved.auth === "github_token") return Boolean(resolved.authSecret || process.env["GITHUB_TOKEN"]);
+  return resolved.authSecret.length > 0;
 }
-function readVerifierResult(outDir, fallbackText) {
-  const file = join4(outDir, "result.json");
-  let obj = null;
-  if (existsSync(file)) {
-    try {
-      obj = JSON.parse(readFileSync3(file, "utf8"));
-    } catch {
-      obj = null;
-    }
+function ensureHarnessCli(factoryConfig) {
+  const resolved = resolveHarness(factoryConfig);
+  const drv = getHarnessDriver(resolved.driver);
+  const whichCmd = process.platform === "win32" ? "where" : "which";
+  try {
+    execFileSync2(whichCmd, [drv.binaryName], { stdio: "ignore", timeout: 5e3 });
+    return { driver: drv.id, installed: true, message: `${drv.binaryName} CLI is already installed.` };
+  } catch {
   }
-  obj ??= extractJsonObject(fallbackText);
-  if (obj !== null) {
-    const rawVerdict = obj["verdict"];
-    const verdict = rawVerdict === "pass" || rawVerdict === "fail" || rawVerdict === "blocked" ? rawVerdict : "fail";
-    const winner = obj["winner"] === "A" || obj["winner"] === "B" ? obj["winner"] : null;
-    return {
-      verdict,
-      breakdown: typeof obj["breakdown"] === "string" && obj["breakdown"].trim() !== "" ? obj["breakdown"] : fallbackText.trim(),
-      ...winner !== null ? { winner } : {},
-      ...typeof obj["owner_setup_needed"] === "string" && obj["owner_setup_needed"].trim() !== "" ? { owner_setup_needed: obj["owner_setup_needed"].trim() } : {}
-    };
+  const res = spawnSync(drv.installCommand, { shell: true, stdio: "inherit", timeout: 18e4 });
+  if (res.status !== 0) {
+    throw new Error(`Failed to install ${drv.binaryName} CLI via \`${drv.installCommand}\` (exit ${res.status ?? 1}).`);
   }
-  return { verdict: "fail", breakdown: fallbackText.trim() || "Verifier exited without a structured verdict." };
+  return { driver: drv.id, installed: true, message: `Installed ${drv.binaryName} CLI via \`${drv.installCommand}\`.` };
 }
-function deriveSessionKey(keyMaterial) {
-  return Buffer.from(hkdfSync("sha256", Buffer.from(keyMaterial, "utf8"), Buffer.from("bsf-session-salt-v1"), Buffer.from("bsf-session-aes256gcm"), 32));
+async function runHarnessSession(resolved, opts) {
+  const drv = getHarnessDriver(resolved.driver);
+  return drv.runSession(resolved, opts);
 }
-function sealSessionBlob(rawJsonl, encryptWithSecret) {
-  const gz = gzipSync2(rawJsonl, { level: 9 });
-  if (!encryptWithSecret) return gz;
-  const key = deriveSessionKey(encryptWithSecret);
-  const iv = randomBytes3(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(gz), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([Buffer.from("BSFENC1\0", "ascii"), iv, tag, encrypted]);
-}
-function unsealSessionBlob(blob, decryptWithSecret) {
-  const magic = blob.subarray(0, 8).toString("ascii");
-  if (magic === "BSFENC1\0") {
-    if (!decryptWithSecret) throw new Error("Session archive is encrypted and requires FACTORY_APP_PRIVATE_KEY to restore.");
-    const key = deriveSessionKey(decryptWithSecret);
-    const iv = blob.subarray(8, 20);
-    const tag = blob.subarray(20, 36);
-    const ciphertext = blob.subarray(36);
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    return gunzipSync(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
-  }
-  return gunzipSync(blob);
+async function runOneShotText(resolved, opts) {
+  const drv = getHarnessDriver(resolved.driver);
+  return drv.runOneShot(resolved, opts);
 }
 
 // src/sandbox/supervisor.ts
-import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join5, resolve as resolve2 } from "node:path";
+import { execFileSync as execFileSync3, spawn as spawn4 } from "node:child_process";
+import { existsSync as existsSync4, mkdirSync as mkdirSync6, readFileSync as readFileSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join12, resolve as resolve2 } from "node:path";
 var LIVE_KEY_PATTERNS = [
   /\bsk_live_[A-Za-z0-9]{16,}/,
   /\brk_live_[A-Za-z0-9]{16,}/,
@@ -17024,8 +18163,8 @@ function detectLiveKey(name, value) {
   return null;
 }
 function loadSandboxRecipe(repoDir) {
-  const file = join5(repoDir, ".factory", "sandbox", "sandbox.json");
-  if (!existsSync2(file)) throw new Error(`Missing ${file}.`);
+  const file = join12(repoDir, ".factory", "sandbox", "sandbox.json");
+  if (!existsSync4(file)) throw new Error(`Missing ${file}.`);
   return assertValid("sandbox", JSON.parse(readFileSync4(file, "utf8")));
 }
 function resolveSandboxEnv(recipe, sandboxSecrets) {
@@ -17074,28 +18213,28 @@ async function runShellCommand(command, opts) {
   const started = Date.now();
   const secrets = opts.secrets ?? [];
   return await new Promise((resolveCmd) => {
-    const child = spawn3(command, {
+    const child = spawn4(command, {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env ?? {} },
       shell: true,
       stdio: ["ignore", "pipe", "pipe"]
     });
-    let stdout = "";
+    let stdout2 = "";
     let stderr = "";
     const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs) : void 0;
     child.stdout.on("data", (d) => {
-      stdout += d.toString("utf8");
+      stdout2 += d.toString("utf8");
     });
     child.stderr.on("data", (d) => {
       stderr += d.toString("utf8");
     });
     child.on("close", (code) => {
       if (timer) clearTimeout(timer);
-      resolveCmd({ code: code ?? 1, stdout: redactValues(stdout, secrets), stderr: redactValues(stderr, secrets), durationMs: Date.now() - started });
+      resolveCmd({ code: code ?? 1, stdout: redactValues(stdout2, secrets), stderr: redactValues(stderr, secrets), durationMs: Date.now() - started });
     });
     child.on("error", (err) => {
       if (timer) clearTimeout(timer);
-      resolveCmd({ code: 1, stdout: redactValues(stdout, secrets), stderr: redactValues(`${stderr}
+      resolveCmd({ code: 1, stdout: redactValues(stdout2, secrets), stderr: redactValues(`${stderr}
 ${err.message}`, secrets), durationMs: Date.now() - started });
     });
   });
@@ -17132,7 +18271,7 @@ var SandboxSupervisor = class {
     this.secretValues = resolved.secretValues;
     if (networkName && process.platform === "linux") {
       try {
-        execFileSync("docker", ["network", "create", networkName], { stdio: "ignore" });
+        execFileSync3("docker", ["network", "create", networkName], { stdio: "ignore" });
         this.dockerNetwork = networkName;
       } catch {
       }
@@ -17184,7 +18323,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       else if (svc.port) args.push("-p", `127.0.0.1:${svc.port}:${svc.port}`);
       for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
       args.push(svc.image);
-      execFileSync("docker", args, { stdio: "ignore" });
+      execFileSync3("docker", args, { stdio: "ignore" });
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
@@ -17213,7 +18352,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     });
   }
   spawnBackground(name, command, cwd, env) {
-    const proc = spawn3(command, {
+    const proc = spawn4(command, {
       cwd,
       env: { ...process.env, ...env },
       shell: true,
@@ -17243,7 +18382,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     if (!proc.pid) return;
     if (process.platform === "win32") {
       try {
-        execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+        execFileSync3("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
       } catch {
         try {
           proc.kill("SIGKILL");
@@ -17277,14 +18416,14 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     this.daemonProcs.clear();
     for (const cname of this.dockerContainers) {
       try {
-        execFileSync("docker", ["rm", "-f", cname], { stdio: "ignore" });
+        execFileSync3("docker", ["rm", "-f", cname], { stdio: "ignore" });
       } catch {
       }
     }
     this.dockerContainers.length = 0;
     if (this.dockerNetwork) {
       try {
-        execFileSync("docker", ["network", "rm", this.dockerNetwork], { stdio: "ignore" });
+        execFileSync3("docker", ["network", "rm", this.dockerNetwork], { stdio: "ignore" });
       } catch {
       }
     }
@@ -17330,33 +18469,33 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     }
   }
   renderEnvCheatSheet(repoDir, outDir) {
-    const verifyGuidePath = join5(repoDir, ".factory", "sandbox", "how-to-verify.md");
-    const verifyGuide = existsSync2(verifyGuidePath) ? readFileSync4(verifyGuidePath, "utf8").trim() : "Exercise the built artifact directly and capture proof into `/out/media/`.";
+    const verifyGuidePath = join12(repoDir, ".factory", "sandbox", "how-to-verify.md");
+    const verifyGuide = existsSync4(verifyGuidePath) ? readFileSync4(verifyGuidePath, "utf8").trim() : "Exercise the built artifact directly and capture proof into `/out/media/`.";
     const lines = [
       "# Environment Cheat Sheet",
       "",
       `- **Active services:** ${this.recipe.services.length > 0 ? this.recipe.services.map((s) => `${s.name}${s.port ? ` (port ${s.port})` : ""}`).join(", ") : "none"}`,
       `- **Active daemons:** ${this.recipe.daemons.length > 0 ? this.recipe.daemons.map((d) => `${d.name}${d.port ? ` (port ${d.port})` : ""}`).join(", ") : "none"}`,
       `- **Declared checks:** ${this.recipe.checks.length > 0 ? this.recipe.checks.map((c) => `\`${c.name}\`: \`${c.command}\``).join("; ") : "none"}`,
-      `- **Proof output directory:** \`${join5(outDir, "media")}\``,
-      `- **Result JSON path:** \`${join5(outDir, "result.json")}\``,
+      `- **Proof output directory:** \`${join12(outDir, "media")}\``,
+      `- **Result JSON path:** \`${join12(outDir, "result.json")}\``,
       "",
       "## How to Verify This Repository",
       "",
       verifyGuide,
       ""
     ];
-    mkdirSync2(outDir, { recursive: true });
-    writeFileSync4(join5(outDir, "env.md"), lines.join("\n"), "utf8");
+    mkdirSync6(outDir, { recursive: true });
+    writeFileSync8(join12(outDir, "env.md"), lines.join("\n"), "utf8");
     return lines.join("\n");
   }
 };
 
 // src/sandbox/image-cache.ts
 import { createHash } from "node:crypto";
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, readdirSync as readdirSync3, readFileSync as readFileSync5, statSync } from "node:fs";
-import { join as join6, relative } from "node:path";
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { existsSync as existsSync5, readdirSync as readdirSync3, readFileSync as readFileSync5, statSync } from "node:fs";
+import { join as join13, relative } from "node:path";
 
 // ../node_modules/balanced-match/dist/esm/index.js
 var range = (a, b, str) => {
@@ -19998,7 +21137,7 @@ minimatch.unescape = unescape;
 function walkFiles(dir, root, out = []) {
   for (const entry of readdirSync3(dir, { withFileTypes: true })) {
     if (entry.name === ".git" || entry.name === "node_modules") continue;
-    const full = join6(dir, entry.name);
+    const full = join13(dir, entry.name);
     if (entry.isDirectory()) walkFiles(full, root, out);
     else if (entry.isFile()) out.push(relative(root, full).replace(/\\/g, "/"));
   }
@@ -20010,11 +21149,11 @@ function computeSandboxCacheKey(repoDir, recipe) {
   for (const cmd of recipe.setup) hash.update(`setup:${cmd}
 `);
   const patterns = recipe.cache_inputs ?? [];
-  if (patterns.length > 0 && existsSync3(repoDir)) {
+  if (patterns.length > 0 && existsSync5(repoDir)) {
     const allFiles = walkFiles(repoDir, repoDir).sort();
     for (const rel of allFiles) {
       if (patterns.some((p) => minimatch(rel, p, { dot: true }))) {
-        const full = join6(repoDir, rel);
+        const full = join13(repoDir, rel);
         if (statSync(full).size <= 10 * 1024 * 1024) {
           hash.update(`file:${rel}
 `);
@@ -20036,13 +21175,13 @@ function tryPullSandboxImage(opts) {
   if (opts.githubToken) {
     try {
       const owner = opts.repo.split("/")[0] ?? "github";
-      execFileSync2("docker", ["login", "ghcr.io", "-u", owner, "--password-stdin"], { input: opts.githubToken, stdio: ["pipe", "ignore", "ignore"] });
+      execFileSync4("docker", ["login", "ghcr.io", "-u", owner, "--password-stdin"], { input: opts.githubToken, stdio: ["pipe", "ignore", "ignore"] });
     } catch {
       return { hit: false, imageTag: null, reason: "ghcr login unavailable" };
     }
   }
   try {
-    execFileSync2("docker", ["pull", tag], { stdio: "ignore" });
+    execFileSync4("docker", ["pull", tag], { stdio: "ignore" });
     return { hit: true, imageTag: tag, reason: "pulled cached GHCR image" };
   } catch {
     return { hit: false, imageTag: tag, reason: "cache miss" };
@@ -20050,12 +21189,12 @@ function tryPullSandboxImage(opts) {
 }
 
 // src/guardrails/engine.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname2, join as join7 } from "node:path";
+import { existsSync as existsSync6, mkdirSync as mkdirSync7, readFileSync as readFileSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname2, join as join14 } from "node:path";
 var import_yaml = __toESM(require_dist2(), 1);
 function loadGuardrails(repoDir) {
-  const file = join7(repoDir, ".factory", "guardrails", "guardrails.yaml");
-  if (!existsSync4(file)) return { schema: "guardrails/2", guardrails: [] };
+  const file = join14(repoDir, ".factory", "guardrails", "guardrails.yaml");
+  if (!existsSync6(file)) return { schema: "guardrails/2", guardrails: [] };
   return assertValid("guardrails", import_yaml.default.parse(readFileSync6(file, "utf8")));
 }
 function matchingGuardrails(list, kind, changedFiles) {
@@ -20101,8 +21240,8 @@ async function runProseGuardrails(opts) {
   if (matched.length === 0 || opts.changedFiles.length === 0) return { ok: true, ran: 0, failures: [] };
   const fileSnippets = [];
   for (const rel of opts.changedFiles.slice(0, 30)) {
-    const full = join7(opts.repoDir, rel);
-    if (!existsSync4(full)) continue;
+    const full = join14(opts.repoDir, rel);
+    if (!existsSync6(full)) continue;
     try {
       fileSnippets.push(`### ${rel}
 \`\`\`
@@ -20123,14 +21262,26 @@ ${readFileSync6(full, "utf8").slice(0, 8e3)}
     "## Changed Files",
     ...fileSnippets
   ].join("\n");
-  const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: opts.model, max_tokens: 2048, messages: [{ role: "user", content: prompt }] })
-  });
-  if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
-  const body = await res.json();
-  const text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  let text = "";
+  if (opts.harness && hasHarnessAuth(opts.harness)) {
+    text = await runOneShotText(opts.harness, {
+      systemPrompt: "You check changed files against repository prose rules and output JSON only.",
+      userPrompt: prompt,
+      model: opts.model,
+      maxTokens: 2048,
+      cwd: opts.repoDir,
+      ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
+    });
+  } else {
+    const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": opts.apiKey ?? "", "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: opts.model, max_tokens: 2048, messages: [{ role: "user", content: prompt }] })
+    });
+    if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
+    const body = await res.json();
+    text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  }
   const jsonMatch = /\{[\s\S]*\}/.exec(text);
   if (!jsonMatch) return { ok: true, ran: matched.length, failures: [] };
   const parsed = JSON.parse(jsonMatch[0]);
@@ -20178,10 +21329,10 @@ function renderGuardrailsMarkdown(list) {
 }
 function writeGuardrailsWithCopy(repoDir, list) {
   assertValid("guardrails", list);
-  const dir = join7(repoDir, ".factory", "guardrails");
-  mkdirSync3(dir, { recursive: true });
-  writeFileSync5(join7(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
-  writeFileSync5(join7(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
+  const dir = join14(repoDir, ".factory", "guardrails");
+  mkdirSync7(dir, { recursive: true });
+  writeFileSync9(join14(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
+  writeFileSync9(join14(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
 }
 function checkDiffPolicy(changedFiles, pipeline, policy) {
   const allowed = new Set(policy.pipelines[pipeline].may_change);
@@ -20776,8 +21927,8 @@ async function deleteInboxRef(gh, ref) {
 
 // src/state/store.ts
 var import_yaml2 = __toESM(require_dist2(), 1);
-import { existsSync as existsSync5, readFileSync as readFileSync7 } from "node:fs";
-import { join as join8 } from "node:path";
+import { existsSync as existsSync7, readFileSync as readFileSync7 } from "node:fs";
+import { join as join15 } from "node:path";
 function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   return {
     schema: "state/1",
@@ -20791,13 +21942,13 @@ function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   };
 }
 function loadFactoryConfig(repoDir) {
-  const file = join8(repoDir, ".factory", "definition", "factory.yaml");
-  if (!existsSync5(file)) throw new Error(`Missing ${file}.`);
+  const file = join15(repoDir, ".factory", "definition", "factory.yaml");
+  if (!existsSync7(file)) throw new Error(`Missing ${file}.`);
   return assertValid("factory", import_yaml2.default.parse(readFileSync7(file, "utf8")));
 }
 function loadPolicyConfig(repoDir) {
-  const file = join8(repoDir, ".factory", "definition", "policy.yaml");
-  if (!existsSync5(file)) throw new Error(`Missing ${file}.`);
+  const file = join15(repoDir, ".factory", "definition", "policy.yaml");
+  if (!existsSync7(file)) throw new Error(`Missing ${file}.`);
   return assertValid("policy", import_yaml2.default.parse(readFileSync7(file, "utf8")));
 }
 var FactoryStore = class {
@@ -20903,7 +22054,9 @@ var FactoryStore = class {
           duration_sec: run2.duration_sec,
           started_at: run2.started_at,
           ended_at: run2.ended_at,
-          gates: run2.gates
+          gates: run2.gates,
+          ...run2.harness_driver ? { harness_driver: run2.harness_driver } : {},
+          ...run2.billing_mode ? { billing_mode: run2.billing_mode } : {}
         };
         recent_runs = [summary, ...state.recent_runs.filter((r) => r.id !== run2.id)].slice(0, 100);
       }
@@ -21152,18 +22305,18 @@ function renderDefinitionEditPrBody(input) {
 }
 
 // src/work/pr-presenter.ts
-import { existsSync as existsSync6, readFileSync as readFileSync8 } from "node:fs";
-import { join as join9 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync8 } from "node:fs";
+import { join as join16 } from "node:path";
 var GENERIC_SCHEDULED_TITLE_RE = /^scheduled\s+(hardening|gardening|codebase|maintenance|guardrail)/i;
 function isGenericScheduledTitle(title) {
   return GENERIC_SCHEDULED_TITLE_RE.test(title.trim());
 }
 function loadPrPresenterPrompt(repoDir) {
   for (const p of [
-    join9(repoDir, ".factory", "prompts", "pr-presenter.md"),
-    join9(repoDir, "templates", "prompts", "pr-presenter.md")
+    join16(repoDir, ".factory", "prompts", "pr-presenter.md"),
+    join16(repoDir, "templates", "prompts", "pr-presenter.md")
   ]) {
-    if (existsSync6(p)) return readFileSync8(p, "utf8").trim();
+    if (existsSync8(p)) return readFileSync8(p, "utf8").trim();
   }
   return [
     "You are the Software Factory PR Presenter.",
@@ -21307,31 +22460,50 @@ function parsePresenterResponse(rawText, opts) {
   };
 }
 async function runPrPresenter(input) {
-  if (!input.apiKey.trim()) return null;
+  const useHarness = Boolean(input.harness && hasHarnessAuth(input.harness));
+  const rawApiKey = input.apiKey?.trim() ?? "";
+  if (!useHarness && !rawApiKey) return null;
   const systemPrompt = loadPrPresenterPrompt(input.repoDir);
   const userMessage = buildPresenterUserMessage(input);
-  const fetchFn = input.fetchImpl ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45e3);
   try {
-    const res = await fetchFn("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": input.apiKey,
-        "anthropic-version": "2023-06-01"
-      },
-      body: JSON.stringify({
+    let rawText = "";
+    if (useHarness && input.harness) {
+      rawText = await runOneShotText(input.harness, {
+        systemPrompt,
+        userPrompt: userMessage,
         model: input.model,
-        max_tokens: 2048,
-        system: systemPrompt,
-        messages: [{ role: "user", content: userMessage }]
-      })
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rawText = (data.content ?? []).filter((c) => c.type === "text" && typeof c.text === "string").map((c) => c.text ?? "").join("\n").trim();
+        maxTokens: 2048,
+        timeoutMs: input.timeoutMs ?? 45e3,
+        cwd: input.repoDir,
+        ...input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}
+      });
+    } else {
+      const fetchFn = input.fetchImpl ?? fetch;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45e3);
+      try {
+        const res = await fetchFn("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": rawApiKey,
+            "anthropic-version": "2023-06-01"
+          },
+          body: JSON.stringify({
+            model: input.model,
+            max_tokens: 2048,
+            system: systemPrompt,
+            messages: [{ role: "user", content: userMessage }]
+          })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        rawText = (data.content ?? []).filter((c) => c.type === "text" && typeof c.text === "string").map((c) => c.text ?? "").join("\n").trim();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     return parsePresenterResponse(rawText, {
       runId: input.runId,
       dashboardUrl: normalizeDashboardUrl(input.dashboardUrl),
@@ -21341,14 +22513,12 @@ async function runPrPresenter(input) {
     });
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 // src/work/work-loop.ts
 function gitOut(cwd, args) {
-  return execFileSync3("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
+  return execFileSync5("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 function classifyMediaKind(filename) {
   const ext2 = extname(filename).toLowerCase();
@@ -21364,12 +22534,12 @@ function isTextMediaKind(kind) {
   return kind === "text" || kind === "json" || kind === "svg" || kind === "cast" || kind === "jsx";
 }
 function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
-  const mediaDir = join10(outDir, "media");
-  if (!existsSync7(mediaDir)) return { records: [], uploads: [] };
+  const mediaDir = join17(outDir, "media");
+  if (!existsSync9(mediaDir)) return { records: [], uploads: [] };
   const records = [];
   const uploads = [];
   for (const name of readdirSync4(mediaDir).sort()) {
-    const full = join10(mediaDir, name);
+    const full = join17(mediaDir, name);
     if (!statSync2(full).isFile()) continue;
     const kind = classifyMediaKind(name);
     const bytes = readFileSync9(full);
@@ -21396,17 +22566,17 @@ function parseShortStat(shortstat) {
   };
 }
 function loadPromptTemplate(repoDir, name) {
-  for (const p of [join10(repoDir, ".factory", "prompts", name), join10(repoDir, "templates", "prompts", name)]) {
-    if (existsSync7(p)) return readFileSync9(p, "utf8").trim();
+  for (const p of [join17(repoDir, ".factory", "prompts", name), join17(repoDir, "templates", "prompts", name)]) {
+    if (existsSync9(p)) return readFileSync9(p, "utf8").trim();
   }
   return name === "builder.md" ? 'Complete the task cleanly, verify it yourself, and write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"..."}.' : 'Independently verify the built artifact from the spec and write $BSF_OUT_DIR/result.json as {"verdict":"pass"|"fail"|"blocked","breakdown":"..."}.';
 }
 function findClaudeSessionFile(homeDir, sessionId) {
-  const projectsDir = join10(homeDir, ".claude", "projects");
-  if (!existsSync7(projectsDir)) return null;
+  const projectsDir = join17(homeDir, ".claude", "projects");
+  if (!existsSync9(projectsDir)) return null;
   for (const sub of readdirSync4(projectsDir)) {
-    const candidate = join10(projectsDir, sub, `${sessionId}.jsonl`);
-    if (existsSync7(candidate)) return candidate;
+    const candidate = join17(projectsDir, sub, `${sessionId}.jsonl`);
+    if (existsSync9(candidate)) return candidate;
   }
   return null;
 }
@@ -21458,13 +22628,15 @@ async function runWorkSupervisor(opts) {
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null
   });
-  const scratchRoot = join10(tmpdir2(), `bsf-run-${runId}`);
-  const builderHome = join10(scratchRoot, "builder-home");
-  const verifierHome = join10(scratchRoot, "verifier-home");
-  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join10(scratchRoot, "bsf-workspace"));
-  mkdirSync4(builderHome, { recursive: true });
-  mkdirSync4(verifierHome, { recursive: true });
+  const scratchRoot = join17(tmpdir7(), `bsf-run-${runId}`);
+  const builderHome = join17(scratchRoot, "builder-home");
+  const verifierHome = join17(scratchRoot, "verifier-home");
+  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join17(scratchRoot, "bsf-workspace"));
+  mkdirSync8(builderHome, { recursive: true });
+  mkdirSync8(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads = [];
   const attempts = [];
@@ -21489,9 +22661,9 @@ async function runWorkSupervisor(opts) {
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
-          const sessDir = join10(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
-          mkdirSync4(sessDir, { recursive: true });
-          writeFileSync6(join10(sessDir, `${builderSessionId}.jsonl`), restored);
+          const sessDir = join17(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
+          mkdirSync8(sessDir, { recursive: true });
+          writeFileSync10(join17(sessDir, `${builderSessionId}.jsonl`), restored);
         } catch {
           builderSessionId = null;
         }
@@ -21502,17 +22674,31 @@ async function runWorkSupervisor(opts) {
     let lastCleanSha = baseSha;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const attemptStart = Date.now();
-      const attemptOut = join10(scratchRoot, `attempt-${attempt}-builder-out`);
+      const attemptOut = join17(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const builderProxy = await startAnthropicProxy({
-        realApiKey: opts.anthropicApiKey,
+      const prompt = attempt === 1 && !feedbackForNextAttempt ? `${item.spec_markdown}
+
+${envSheet}` : `## Defects / Feedback to Fix (Attempt ${attempt})
+
+${feedbackForNextAttempt}
+
+${envSheet}`;
+      const builderOut = await runHarnessSession(harness, {
         role: "builder",
+        model: config.models.builder,
+        prompt,
+        systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
+        workspaceDir: canonicalWorkspace,
+        homeDir: builderHome,
+        outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
-        secrets: supervisor.secrets,
         omitThinking,
-        budgetFile: join10(opts.repoDir, ".bsf-budget"),
+        budgetFile: join17(opts.repoDir, ".bsf-budget"),
+        resumeSessionId: builderSessionId,
+        timeoutMs: config.limits.step_time_budget_sec * 1e3,
+        forbiddenSecrets,
         pollSteer: async () => {
           const items = await pollInboxEnvelopes(opts.gh);
           return items.filter((x) => x.envelope.kind === "steer" && x.envelope.run_id === runId).map((x) => ({ id: x.ref, note: x.envelope.kind === "steer" ? x.envelope.note : "" }));
@@ -21522,43 +22708,19 @@ async function runWorkSupervisor(opts) {
         },
         onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
       });
-      let builderOut;
-      try {
-        const prompt = attempt === 1 && !feedbackForNextAttempt ? `${item.spec_markdown}
-
-${envSheet}` : `## Defects / Feedback to Fix (Attempt ${attempt})
-
-${feedbackForNextAttempt}
-
-${envSheet}`;
-        builderOut = await runAgentSession({
-          role: "builder",
-          model: config.models.builder,
-          prompt,
-          systemPrompt: loadPromptTemplate(opts.repoDir, "builder.md"),
-          workspaceDir: canonicalWorkspace,
-          homeDir: builderHome,
-          outDir: attemptOut,
-          proxyUrl: builderProxy.url,
-          proxyToken: builderProxy.token,
-          resumeSessionId: builderSessionId,
-          timeoutMs: config.limits.step_time_budget_sec * 1e3,
-          forbiddenSecrets: [opts.anthropicApiKey, ...supervisor.secrets]
-        });
-      } finally {
-        await builderProxy.close();
-      }
-      totalSpent += builderProxy.spentUsd();
+      totalSpent += builderOut.spentUsd;
       if (builderOut.sessionId) builderSessionId = builderOut.sessionId;
       const builderResult = readBuilderResult(attemptOut, builderOut.finalText);
       const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt, sandboxSecrets);
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
-      mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
-      rmSync3(join10(opts.repoDir, ".bsf-budget"), { force: true });
-      const creditLow = /credit balance is too low/i.test(builderOut.finalText) || /credit balance is too low/i.test(builderResult.report);
-      if (builderResult.owner_setup_needed || creditLow) {
-        blockedReason = creditLow ? "Anthropic API credit balance is too low. Top up ANTHROPIC_API_KEY billing and re-run." : builderResult.owner_setup_needed ?? "Owner setup needed.";
+      mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
+      rmSync8(join17(opts.repoDir, ".bsf-budget"), { force: true });
+      const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}
+${builderOut.stderr}
+${builderResult.report}`);
+      if (builderResult.owner_setup_needed || harnessErr) {
+        blockedReason = harnessErr ?? builderResult.owner_setup_needed ?? "Owner setup needed.";
         finalOutcome = "blocked";
         attempts.push({
           attempt,
@@ -21568,10 +22730,10 @@ ${envSheet}`;
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "blocked" },
           verifier_verdict: "blocked",
           verifier_breakdown: blockedReason,
-          steer_notes_delivered: [...builderProxy.deliveredSteers()],
+          steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100,
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100,
           duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
         });
         break;
@@ -21595,7 +22757,7 @@ ${envSheet}`;
       live.setStage(`Deterministic Gates (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
-      const secretHits = scanDiffForSecrets(fullDiff, [opts.anthropicApiKey, ...supervisor.secrets]);
+      const secretHits = scanDiffForSecrets(fullDiff, forbiddenSecrets);
       if (!policyCheck.ok || secretHits.length > 0) {
         try {
           gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]);
@@ -21611,10 +22773,10 @@ ${envSheet}`;
           verifier_verdict: "skip",
           verifier_breakdown: `Policy/secret gate failed:
 ${feedbackForNextAttempt}`,
-          steer_notes_delivered: [...builderProxy.deliveredSteers()],
+          steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100,
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100,
           duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
         });
         continue;
@@ -21624,7 +22786,7 @@ ${feedbackForNextAttempt}`,
       const staticGr = await runStaticGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets);
       const staticOk = checksRes.ok && staticGr.ok;
       const formalGr = staticOk ? await runFormalGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets) : { ok: false, ran: 0, failures: [] };
-      const proseGr = staticOk && formalGr.ok ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, apiKey: opts.anthropicApiKey, model: config.models.prose }) : { ok: false, ran: 0, failures: [] };
+      const proseGr = staticOk && formalGr.ok ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, harness, model: config.models.prose }) : { ok: false, ran: 0, failures: [] };
       if (!staticOk || !formalGr.ok || !proseGr.ok) {
         const failLines = [];
         for (const r of checksRes.results.filter((x) => x.result.code !== 0)) {
@@ -21649,18 +22811,18 @@ ${f.detail}`);
           gates: lastGates,
           verifier_verdict: "skip",
           verifier_breakdown: feedbackForNextAttempt,
-          steer_notes_delivered: [...builderProxy.deliveredSteers()],
+          steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
-          cost_usd: Math.round(builderProxy.spentUsd() * 100) / 100,
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100,
           duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
         });
         continue;
       }
       live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const verifierWorktree = join10(scratchRoot, `verifier-worktree-${attempt}`);
-      const verifierOut = join10(scratchRoot, `attempt-${attempt}-verifier-out`);
+      const verifierWorktree = join17(scratchRoot, `verifier-worktree-${attempt}`);
+      const verifierOut = join17(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
@@ -21677,17 +22839,9 @@ ${f.detail}`);
         "",
         verifierEnvSheet
       ].join("\n");
-      const verifierProxy = await startAnthropicProxy({
-        realApiKey: opts.anthropicApiKey,
-        role: "verifier",
-        budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
-        secrets: supervisor.secrets,
-        omitThinking,
-        onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
-      });
       let verifierOutRun;
       try {
-        verifierOutRun = await runAgentSession({
+        verifierOutRun = await runHarnessSession(harness, {
           role: "verifier",
           model: config.models.verifier,
           prompt: verifierPrompt,
@@ -21695,24 +22849,24 @@ ${f.detail}`);
           workspaceDir: verifierWorktree,
           homeDir: verifierHome,
           outDir: verifierOut,
-          proxyUrl: verifierProxy.url,
-          proxyToken: verifierProxy.token,
+          budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
+          omitThinking,
           timeoutMs: config.limits.step_time_budget_sec * 1e3,
-          forbiddenSecrets: [opts.anthropicApiKey, ...supervisor.secrets]
+          forbiddenSecrets,
+          onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
         });
       } finally {
-        await verifierProxy.close();
         try {
           gitOut(opts.repoDir, ["worktree", "remove", "--force", verifierWorktree]);
         } catch {
         }
       }
-      totalSpent += verifierProxy.spentUsd();
+      totalSpent += verifierOutRun.spentUsd;
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
       const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
       const verifierTrajPath = `runs/${runId}/trajectories/verifier-attempt-${attempt}.jsonl.gz`;
-      mediaUploads.push({ path: verifierTrajPath, bytes: verifierProxy.exportTrajectoryGz() });
+      mediaUploads.push({ path: verifierTrajPath, bytes: verifierOutRun.trajectoryGz });
       lastGates = {
         static: "pass",
         formal: formalGr.ran === 0 ? "skip" : "pass",
@@ -21726,10 +22880,10 @@ ${f.detail}`);
         gates: lastGates,
         verifier_verdict: verifierResult.verdict,
         verifier_breakdown: verifierResult.breakdown,
-        steer_notes_delivered: [...builderProxy.deliveredSteers()],
+        steer_notes_delivered: [...builderOut.deliveredSteers],
         media: [...builderMedia.records, ...verifierMedia.records],
         trajectories: { builder: builderTrajPath, verifier: verifierTrajPath },
-        cost_usd: Math.round((builderProxy.spentUsd() + verifierProxy.spentUsd()) * 100) / 100,
+        cost_usd: Math.round((builderOut.spentUsd + verifierOutRun.spentUsd) * 100) / 100,
         duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
       });
       if (verifierResult.verdict === "pass") {
@@ -21768,7 +22922,7 @@ ${f.detail}`);
         }
         const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
         try {
-          execFileSync3("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
+          execFileSync5("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
             cwd: opts.repoDir,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "pipe"],
@@ -21821,7 +22975,7 @@ ${f.detail}`);
         blockedReason,
         artifacts: presenterArtifacts,
         mediaCommitSha,
-        apiKey: opts.anthropicApiKey,
+        harness,
         model: config.models.chief_of_staff,
         sandboxSecrets
       });
@@ -21905,7 +23059,9 @@ ${presenter.revisionNote}`
       gates: lastGates,
       attempts,
       sandbox_edits: [...supervisor.recordedEdits],
-      ...mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {}
+      ...mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {},
+      harness_driver: harness.driver,
+      billing_mode: harness.billingMode
     };
     const nextItem = {
       ...item,
@@ -21973,20 +23129,20 @@ ${presenter.revisionNote}`
   } finally {
     await supervisor.stopAll();
     await live.close();
-    rmSync3(scratchRoot, { recursive: true, force: true });
+    rmSync8(scratchRoot, { recursive: true, force: true });
   }
 }
 
 // src/chat/chief-of-staff.ts
-import { existsSync as existsSync8, mkdirSync as mkdirSync5, readdirSync as readdirSync5, readFileSync as readFileSync10, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename, extname as extname2, join as join11, posix } from "node:path";
-import { tmpdir as tmpdir3 } from "node:os";
+import { existsSync as existsSync10, mkdirSync as mkdirSync9, readdirSync as readdirSync5, readFileSync as readFileSync10, rmSync as rmSync9, statSync as statSync3, writeFileSync as writeFileSync11 } from "node:fs";
+import { basename, extname as extname2, join as join18, posix } from "node:path";
+import { tmpdir as tmpdir8 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
-  for (const p of [join11(repoDir, ".factory", "prompts", "chief-of-staff.md"), join11(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
-    if (existsSync8(p)) return readFileSync10(p, "utf8").trim();
+  for (const p of [join18(repoDir, ".factory", "prompts", "chief-of-staff.md"), join18(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
+    if (existsSync10(p)) return readFileSync10(p, "utf8").trim();
   }
   return "You are the Software Factory Chief of Staff. Answer questions plainly, propose specs for work, or delegate directly when asked.";
 }
@@ -22034,11 +23190,11 @@ function sanitizeFilename(name) {
   return base || "artifact.bin";
 }
 function collectFilesRecursive(dir, prefix2 = "") {
-  if (!existsSync8(dir)) return [];
+  if (!existsSync10(dir)) return [];
   const out = [];
   for (const name of readdirSync5(dir).sort()) {
     if (name.startsWith(".")) continue;
-    const full = join11(dir, name);
+    const full = join18(dir, name);
     const st = statSync3(full);
     const rel = prefix2 ? `${prefix2}/${name}` : name;
     if (st.isDirectory()) out.push(...collectFilesRecursive(full, rel));
@@ -22047,7 +23203,7 @@ function collectFilesRecursive(dir, prefix2 = "") {
   return out;
 }
 function collectChatArtifacts(opts) {
-  const artifactsDir = join11(opts.outDir, "artifacts");
+  const artifactsDir = join18(opts.outDir, "artifacts");
   const files = collectFilesRecursive(artifactsDir);
   const records = [];
   const uploads = [];
@@ -22127,8 +23283,8 @@ function validateDefinitionEdits(opts) {
       errors.push(`Schema validation failed for ${norm}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
     }
-    const abs = join11(opts.repoDir, norm);
-    const prev = existsSync8(abs) ? readFileSync10(abs, "utf8") : void 0;
+    const abs = join18(opts.repoDir, norm);
+    const prev = existsSync10(abs) ? readFileSync10(abs, "utf8") : void 0;
     resolved.push({
       path: norm,
       content: raw.content,
@@ -22136,8 +23292,8 @@ function validateDefinitionEdits(opts) {
     });
   }
   if (syncedGuardrailsMd !== null && !resolved.some((e) => e.path === ".factory/guardrails/GUARDRAILS.md")) {
-    const mdAbs = join11(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
-    const prevMd = existsSync8(mdAbs) ? readFileSync10(mdAbs, "utf8") : void 0;
+    const mdAbs = join18(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
+    const prevMd = existsSync10(mdAbs) ? readFileSync10(mdAbs, "utf8") : void 0;
     resolved.push({
       path: ".factory/guardrails/GUARDRAILS.md",
       content: syncedGuardrailsMd,
@@ -22404,34 +23560,30 @@ async function handleChatTurn(opts) {
   const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join11(tmpdir3(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
-  const homeDir = join11(scratchDir, "home");
-  const inDir = join11(scratchDir, "in");
-  const outDir = join11(scratchDir, "out");
-  const artifactsDir = join11(outDir, "artifacts");
-  mkdirSync5(homeDir, { recursive: true });
-  mkdirSync5(inDir, { recursive: true });
-  mkdirSync5(artifactsDir, { recursive: true });
+  const scratchDir = join18(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const homeDir = join18(scratchDir, "home");
+  const inDir = join18(scratchDir, "in");
+  const outDir = join18(scratchDir, "out");
+  const artifactsDir = join18(outDir, "artifacts");
+  mkdirSync9(homeDir, { recursive: true });
+  mkdirSync9(inDir, { recursive: true });
+  mkdirSync9(artifactsDir, { recursive: true });
   const recentAttachments = withUser.turns.flatMap((t) => (t.attachments ?? []).map((a) => ({ turnId: t.id, att: a }))).slice(-10);
   const materializedFiles = [];
   for (const { att } of recentAttachments) {
     try {
       const rawB64 = await opts.store.media.read(att.path);
       if (!rawB64) continue;
-      const localPath = join11(inDir, sanitizeFilename(att.name));
-      writeFileSync7(localPath, Buffer.from(rawB64, "base64"));
+      const localPath = join18(inDir, sanitizeFilename(att.name));
+      writeFileSync11(localPath, Buffer.from(rawB64, "base64"));
       materializedFiles.push(`- \`${localPath}\` (${att.mime}, ${att.size} bytes)`);
     } catch {
     }
   }
   opts.live.setStage("Chief of Staff thinking\u2026");
   await opts.live.flush();
-  const proxy = await startAnthropicProxy({
-    realApiKey: opts.anthropicApiKey,
-    role: "chief_of_staff",
-    budgetUsd: remainingUsd,
-    onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s)
-  });
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  const secrets = [harness.authSecret].filter(Boolean);
   try {
     const history = withUser.turns.map(formatTurnForHistory).join("\n\n---\n\n");
     const state = await opts.store.readState();
@@ -22448,7 +23600,7 @@ async function handleChatTurn(opts) {
       "## Conversation",
       history
     ].join("\n");
-    const run2 = await runAgentSession({
+    const run2 = await runHarnessSession(harness, {
       role: "chief_of_staff",
       model: config.models.chief_of_staff,
       prompt,
@@ -22456,22 +23608,22 @@ async function handleChatTurn(opts) {
       workspaceDir: opts.repoDir,
       homeDir,
       outDir,
-      proxyUrl: proxy.url,
-      proxyToken: proxy.token,
+      budgetUsd: remainingUsd,
       readOnly: true,
       timeoutMs: 18e4,
-      forbiddenSecrets: [opts.anthropicApiKey],
-      extraEnv: { BSF_IN_DIR: inDir }
+      forbiddenSecrets: secrets,
+      extraEnv: { BSF_IN_DIR: inDir },
+      onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s)
     });
     const parsed = parseChiefReply(run2.finalText);
-    const turnSpent = proxy.spentUsd();
+    const turnSpent = run2.spentUsd;
     await opts.store.recordSpend(turnSpent);
     const turnId = `t_${ulid()}`;
     const collected = collectChatArtifacts({
       outDir,
       chatId: chat.id,
       turnId,
-      secrets: [opts.anthropicApiKey]
+      secrets
     });
     if (collected.uploads.length > 0) {
       await opts.store.uploadMediaFiles(collected.uploads, `chat-artifacts: ${chat.id}/${turnId}`);
@@ -22489,7 +23641,7 @@ async function handleChatTurn(opts) {
         repoDir: opts.repoDir,
         edits: parsed.definition_edit.edits,
         policy,
-        secrets: [opts.anthropicApiKey]
+        secrets
       });
       if (!check.ok) {
         replyText = `${replyText}
@@ -22531,7 +23683,7 @@ async function handleChatTurn(opts) {
         chat: nextChat,
         edit: proposedDefEdit,
         actor: opts.actor,
-        secrets: [opts.anthropicApiKey]
+        secrets
       });
     }
     if (parsed.launch) {
@@ -22548,8 +23700,7 @@ async function handleChatTurn(opts) {
     }
     return nextChat;
   } finally {
-    await proxy.close();
-    rmSync4(scratchDir, { recursive: true, force: true });
+    rmSync9(scratchDir, { recursive: true, force: true });
   }
 }
 async function runChiefOfStaff(opts) {
@@ -22708,11 +23859,11 @@ async function runChiefOfStaff(opts) {
 }
 
 // src/commands/check-local.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync6 } from "node:child_process";
 function changedFilesFromGit(repoDir) {
   try {
-    const out = execFileSync4("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const untracked = execFileSync4("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync6("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const untracked = execFileSync6("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return [...new Set([...out.split(/\r?\n/), ...untracked.split(/\r?\n/)].filter(Boolean))];
   } catch {
     return [];
@@ -22748,18 +23899,250 @@ ${f.detail}`);
   }
   if (formalRes.ok && formalRes.ran > 0) lines.push(`PASS  guardrails:formal (${formalRes.ran})`);
   if (opts.includeProse) {
-    const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
-    if (apiKey) {
-      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+    const cfg = loadFactoryConfig(opts.repoDir);
+    const harness = resolveHarness(cfg, process.env, opts.anthropicApiKey);
+    if (hasHarnessAuth(harness)) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, harness, model: cfg.models.prose });
       for (const f of proseRes.failures) {
         ok = false;
         lines.push(`FAIL  prose:${f.id} (${f.title})
 ${f.detail}`);
       }
       if (proseRes.ok && proseRes.ran > 0) lines.push(`PASS  guardrails:prose (${proseRes.ran})`);
-    } else lines.push("SKIP  guardrails:prose (set ANTHROPIC_API_KEY to enable)");
+    } else lines.push("SKIP  guardrails:prose (run ./.factory/bin/bsf connect to enable)");
   }
   return { ok, summary: lines.join("\n") };
+}
+
+// src/commands/connect.ts
+var import_yaml4 = __toESM(require_dist2(), 1);
+import { execFileSync as execFileSync7 } from "node:child_process";
+import { existsSync as existsSync11, readFileSync as readFileSync11, writeFileSync as writeFileSync12 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { join as join19 } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+function isRepoPublic(repo, cwd) {
+  try {
+    const args = ["repo", "view", ...repo ? [repo] : [], "--json", "isPrivate", "-q", ".isPrivate"];
+    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1e4 }).trim();
+    if (out === "true") return false;
+    if (out === "false") return true;
+  } catch {
+  }
+  return null;
+}
+function setGitHubSecret(name, value, repo, cwd) {
+  const args = ["secret", "set", name, ...repo ? ["-R", repo] : []];
+  execFileSync7("gh", args, { cwd, input: value, stdio: ["pipe", "inherit", "inherit"], timeout: 2e4 });
+}
+function setGitHubVar(name, value, repo, cwd) {
+  const args = ["variable", "set", name, "--body", value, ...repo ? ["-R", repo] : []];
+  execFileSync7("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
+}
+function writeHarnessToFactoryYaml(repoDir, harness, models) {
+  const path2 = join19(repoDir, ".factory", "definition", "factory.yaml");
+  if (!existsSync11(path2)) return;
+  const doc = import_yaml4.default.parse(readFileSync11(path2, "utf8"));
+  doc["harness"] = {
+    driver: harness.driver,
+    auth: harness.auth,
+    ...harness.provider ? { provider: harness.provider } : {},
+    ...harness.base_url ? { base_url: harness.base_url } : {},
+    ...harness.max_ai_credits ? { max_ai_credits: harness.max_ai_credits } : {}
+  };
+  if (models) doc["models"] = models;
+  writeFileSync12(path2, import_yaml4.default.stringify(doc), "utf8");
+}
+function enableCopilotPermissionInWorkflows(repoDir) {
+  for (const wf of ["factory-work.yml", "factory-chat.yml", "factory-check.yml"]) {
+    const p = join19(repoDir, ".github", "workflows", wf);
+    if (!existsSync11(p)) continue;
+    const raw = readFileSync11(p, "utf8");
+    if (raw.includes("copilot-requests:")) continue;
+    const updated = raw.replace(/^permissions:\r?\n(\s+contents:\s*read)/m, "permissions:\n$1\n  copilot-requests: write");
+    if (updated !== raw) writeFileSync12(p, updated, "utf8");
+  }
+}
+function readLocalCodexAuthB64(home = homedir2()) {
+  const codexHome = process.env["CODEX_HOME"] ?? join19(home, ".codex");
+  const authPath = join19(codexHome, "auth.json");
+  if (!existsSync11(authPath)) return null;
+  return Buffer.from(readFileSync11(authPath, "utf8"), "utf8").toString("base64");
+}
+function generateClaudeSetupToken() {
+  try {
+    const out = execFileSync7("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 12e4 });
+    const match2 = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(out);
+    return match2 ? match2[0] : null;
+  } catch {
+    return null;
+  }
+}
+async function runHarnessSmokeTest(repoDir, overrideSecret) {
+  const cfg = loadFactoryConfig(repoDir);
+  const resolved = resolveHarness(cfg, process.env, overrideSecret);
+  try {
+    const reply = await runOneShotText(resolved, {
+      systemPrompt: "Reply with exactly: OK",
+      userPrompt: "Ping",
+      model: cfg.models.prose || cfg.models.chief_of_staff,
+      maxTokens: 16,
+      timeoutMs: 45e3,
+      cwd: repoDir
+    });
+    return { ok: true, message: `Harness smoke test passed (${resolved.label}): ${reply.slice(0, 60)}` };
+  } catch (err) {
+    return { ok: false, message: `Harness smoke test failed (${resolved.label}): ${err.message}` };
+  }
+}
+async function runConnectCommand(opts) {
+  const detected = detectLocalHarnesses();
+  if (opts.detectOnly) {
+    stdout.write(`${JSON.stringify({ primary: detected[0] ?? null, detected, providers: PROVIDER_PRESETS.map((p) => ({ id: p.id, label: p.label, driver: p.defaultDriver, envVar: p.envVar })) }, null, 2)}
+`);
+    return;
+  }
+  if (opts.refresh) {
+    const cfg = loadFactoryConfig(opts.repoDir);
+    const resolved = resolveHarness(cfg);
+    if (resolved.driver === "codex" && resolved.auth === "subscription") {
+      const b64 = readLocalCodexAuthB64();
+      if (!b64) throw new Error("No ~/.codex/auth.json found. Run `codex login` locally first, then re-run `bsf connect --refresh`.");
+      if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", b64, opts.repo, opts.repoDir);
+      stdout.write("Refreshed Codex auth.json and uploaded FACTORY_HARNESS_AUTH.\n");
+      return;
+    }
+    if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
+      const tok = generateClaudeSetupToken();
+      if (!tok) throw new Error("Could not generate a Claude Code OAuth token. Run `claude setup-token` manually and save it to FACTORY_HARNESS_AUTH.");
+      if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
+      stdout.write("Refreshed Claude Code OAuth token and uploaded FACTORY_HARNESS_AUTH.\n");
+      return;
+    }
+    stdout.write(`Current harness (${resolved.label}) does not use a refreshable OAuth token. Run \`bsf connect\` to reconfigure.
+`);
+    return;
+  }
+  let driver = opts.driver;
+  let auth = opts.auth;
+  let provider = opts.provider;
+  let baseUrl = opts.baseUrl;
+  let secretValue = opts.apiKey ?? "";
+  const rl = stdin.isTTY && !driver ? createInterface({ input: stdin, output: stdout }) : null;
+  try {
+    const primary = primaryDetectedHarness();
+    if (!driver && rl) {
+      if (primary && primary.supportedNative) {
+        const answer = (await rl.question(`I see you're running ${primary.label} (${primary.detail}). Use ${primary.label} to run your Cloud Factory? [Y/n] `)).trim().toLowerCase();
+        if (answer === "" || answer === "y" || answer === "yes") {
+          driver = primary.id;
+        }
+      } else if (primary && !primary.supportedNative) {
+        stdout.write(`Detected ${primary.label}. It doesn't support cloud subscription auth directly \u2014 pick an API-key provider below.
+`);
+      }
+      if (!driver) {
+        stdout.write("\nChoose a provider for your Cloud Factory (16 supported):\n");
+        PROVIDER_PRESETS.forEach((p, idx) => {
+          stdout.write(`  ${String(idx + 1).padStart(2, " ")}. ${p.label}
+`);
+        });
+        const pickRaw = (await rl.question("\nEnter number (1-16) or provider id [1]: ")).trim();
+        const pickNum = Number(pickRaw || "1");
+        const preset2 = Number.isInteger(pickNum) && pickNum >= 1 && pickNum <= PROVIDER_PRESETS.length ? PROVIDER_PRESETS[pickNum - 1] : findProviderPreset(pickRaw) ?? PROVIDER_PRESETS[0];
+        driver = preset2.defaultDriver;
+        provider = preset2.id;
+        auth = preset2.defaultDriver === "copilot" ? "github_token" : "api_key";
+        if (preset2.requiresBaseUrl && !baseUrl) {
+          baseUrl = (await rl.question(`Enter base URL for ${preset2.label}: `)).trim();
+        }
+      }
+    }
+    if (!driver) {
+      const preset2 = findProviderPreset(provider) ?? PROVIDER_PRESETS[0];
+      driver = preset2.defaultDriver;
+      provider = preset2.id;
+      auth = auth ?? (driver === "copilot" ? "github_token" : "api_key");
+    }
+    provider = provider ?? defaultProviderForDriver(driver);
+    const preset = findProviderPreset(provider);
+    const repoIsPublic = isRepoPublic(opts.repo, opts.repoDir);
+    if (!auth) {
+      if (driver === "copilot") {
+        auth = "github_token";
+      } else if (driver === "antigravity") {
+        if (rl) {
+          const modeAns = (await rl.question("Run Antigravity on (1) your own machine/server (uses Google AI Pro subscription, $0 extra) or (2) GitHub Cloud (uses GEMINI_API_KEY, free tier ok)? [1/2] ")).trim();
+          auth = modeAns === "2" ? "api_key" : "self_hosted";
+        } else {
+          auth = secretValue ? "api_key" : "self_hosted";
+        }
+      } else if (driver === "claude-code" || driver === "codex") {
+        if (repoIsPublic && !opts.allowPublicSubscription) {
+          stdout.write("Warning: this repository is public. Consumer subscriptions are single-user only; using an API key (or GitHub Copilot) is recommended for public repos.\n");
+          auth = "api_key";
+        } else {
+          auth = "subscription";
+        }
+      } else {
+        auth = "api_key";
+      }
+    }
+    if (auth === "subscription" && driver === "claude-code" && !secretValue) {
+      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? generateClaudeSetupToken() ?? "";
+      if (!secretValue && rl) {
+        secretValue = (await rl.question("Paste your Claude Code OAuth token (from `claude setup-token`): ")).trim();
+      }
+    } else if (auth === "subscription" && driver === "codex" && !secretValue) {
+      secretValue = readLocalCodexAuthB64() ?? "";
+      if (!secretValue) {
+        throw new Error("Could not find ~/.codex/auth.json. Run `codex login` locally first, then re-run `./.factory/bin/bsf connect`.");
+      }
+    } else if (auth === "api_key" && !secretValue) {
+      const envVar = preset?.envVar ?? "OPENAI_API_KEY";
+      secretValue = process.env[envVar] ?? "";
+      if (!secretValue && rl) {
+        stdout.write(`Get a key at: ${preset?.docsUrl ?? "your provider dashboard"}
+`);
+        secretValue = (await rl.question(`Paste your ${envVar}: `)).trim();
+      }
+    }
+    const harnessConfig = {
+      driver,
+      auth,
+      provider,
+      ...baseUrl ? { base_url: baseUrl } : {},
+      ...driver === "copilot" ? { max_ai_credits: 50 } : {}
+    };
+    writeHarnessToFactoryYaml(opts.repoDir, harnessConfig, preset?.defaultModels);
+    if (driver === "copilot") {
+      enableCopilotPermissionInWorkflows(opts.repoDir);
+      stdout.write("Configured GitHub Copilot CLI (zero secrets needed \u2014 uses GITHUB_TOKEN with copilot-requests: write).\n");
+    } else if (auth === "self_hosted") {
+      if (!opts.skipSecretUpload) {
+        try {
+          setGitHubVar("FACTORY_RUNS_ON", '["self-hosted","factory"]', opts.repo, opts.repoDir);
+        } catch {
+        }
+      }
+      stdout.write('Configured self-hosted runner mode (FACTORY_RUNS_ON=["self-hosted","factory"]) for local Antigravity subscription.\n');
+    } else if (secretValue && !opts.skipSecretUpload) {
+      setGitHubSecret("FACTORY_HARNESS_AUTH", secretValue, opts.repo, opts.repoDir);
+      stdout.write(`Uploaded FACTORY_HARNESS_AUTH for ${driver} (${provider}, ${auth}).
+`);
+    }
+    if (!opts.skipSmokeTest && (secretValue || auth === "github_token" || auth === "self_hosted")) {
+      const smoke = await runHarnessSmokeTest(opts.repoDir, secretValue || void 0);
+      stdout.write(`${smoke.message}
+`);
+      if (!smoke.ok) {
+        stdout.write("Note: smoke test failed locally (the CLI may not be installed on this machine yet, or auth needs checking).\n");
+      }
+    }
+  } finally {
+    rl?.close();
+  }
 }
 
 // src/commands/check-pr.ts
@@ -22806,8 +24189,10 @@ async function runCheckPrClear(opts) {
     const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
     let proseOk = true;
     const proseFailures = [];
-    if (opts.anthropicApiKey) {
-      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, apiKey: opts.anthropicApiKey, model: loadFactoryConfig(opts.repoDir).models.prose });
+    const cfg = loadFactoryConfig(opts.repoDir);
+    const harness = resolveHarness(cfg, process.env, opts.anthropicApiKey);
+    if (hasHarnessAuth(harness)) {
+      const proseRes = await runProseGuardrails({ repoDir: opts.repoDir, changedFiles: changed, list: guardrails, harness, model: cfg.models.prose });
       proseOk = proseRes.ok;
       for (const f of proseRes.failures) proseFailures.push(`Prose guardrail \`${f.id}\`: ${f.detail}`);
     }
@@ -22892,12 +24277,12 @@ async function handleMainlineCiFailure(opts) {
 }
 
 // src/commands/schedule.ts
-import { existsSync as existsSync9, readFileSync as readFileSync11 } from "node:fs";
-import { join as join12 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync12 } from "node:fs";
+import { join as join20 } from "node:path";
 function readTrustedFactoryRepo(repoDir) {
-  const wf = join12(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync9(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync11(wf, "utf8"));
+  const wf = join20(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync12(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync12(wf, "utf8"));
   return m?.[1] ?? null;
 }
 async function runScheduleJob(opts) {
@@ -22980,16 +24365,16 @@ async function runScheduleJob(opts) {
 }
 
 // src/local/memex-sync.ts
-import { execFileSync as execFileSync5 } from "node:child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync13, writeFileSync as writeFileSync10 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join15, resolve as resolve3 } from "node:path";
+import { execFileSync as execFileSync8 } from "node:child_process";
+import { chmodSync as chmodSync3, existsSync as existsSync15, mkdirSync as mkdirSync12, readFileSync as readFileSync14, writeFileSync as writeFileSync15 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+import { dirname as dirname4, join as join23, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
 import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync6, readFileSync as readFileSync12, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
-import { homedir } from "node:os";
-import { dirname as dirname3, join as join13 } from "node:path";
+import { appendFileSync as appendFileSync2, existsSync as existsSync13, mkdirSync as mkdirSync10, readFileSync as readFileSync13, rmSync as rmSync10, statSync as statSync4, writeFileSync as writeFileSync13 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { dirname as dirname3, join as join21 } from "node:path";
 
 // src/commands/corrections.ts
 function redact(text) {
@@ -23104,18 +24489,18 @@ function captureLocal(input, who, now) {
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
-var saidPath = (repo, home = homedir()) => join13(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+var saidPath = (repo, home = homedir3()) => join21(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
-  if (!existsSync10(path2)) return false;
-  rmSync5(path2, { force: true });
+  if (!existsSync13(path2)) return false;
+  rmSync10(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
-var seenPath = (home = homedir()) => join13(home, ".cache", "bsf", "sent-corrections.json");
+var seenPath = (home = homedir3()) => join21(home, ".cache", "bsf", "sent-corrections.json");
 function readSent(path2 = seenPath()) {
   let doc;
   try {
-    doc = JSON.parse(readFileSync12(path2, "utf8"));
+    doc = JSON.parse(readFileSync13(path2, "utf8"));
   } catch {
     return [];
   }
@@ -23136,8 +24521,8 @@ function markSent(key, path2 = seenPath(), about) {
     ...readSent(path2),
     { key, at: about?.at ?? "", title: about?.title ?? "", repo: about?.repo ?? "" }
   ].slice(-SEEN_CAP);
-  mkdirSync6(dirname3(path2), { recursive: true });
-  writeFileSync8(path2, JSON.stringify({ sent }, null, 2));
+  mkdirSync10(dirname3(path2), { recursive: true });
+  writeFileSync13(path2, JSON.stringify({ sent }, null, 2));
 }
 function renderSent(sent) {
   if (sent.length === 0) {
@@ -23158,10 +24543,10 @@ function renderSent(sent) {
 
 // src/local/memex-bin.ts
 import { createHash as createHash3 } from "node:crypto";
-import { spawn as spawn4 } from "node:child_process";
-import { chmodSync, existsSync as existsSync11, mkdirSync as mkdirSync7, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync9 } from "node:fs";
-import { homedir as homedir2, tmpdir as tmpdir4 } from "node:os";
-import { join as join14 } from "node:path";
+import { spawn as spawn5 } from "node:child_process";
+import { chmodSync as chmodSync2, existsSync as existsSync14, mkdirSync as mkdirSync11, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
+import { homedir as homedir4, tmpdir as tmpdir9 } from "node:os";
+import { join as join22 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
   { platform: "win32", arch: "x64", file: "memex-0.36.0-windows-x86_64.zip", sha256: "f834c651c27f5b4d0a17ba36d791841c262986c4f04cd7b3cf89bf83b74d5afe" },
@@ -23174,24 +24559,24 @@ function memexAsset(platform, arch) {
 }
 function runCmd(bin, args) {
   return new Promise((resolve4) => {
-    const child = spawn4(bin, [...args], { stdio: ["ignore", "pipe", "ignore"] });
-    let stdout = "";
+    const child = spawn5(bin, [...args], { stdio: ["ignore", "pipe", "ignore"] });
+    let stdout2 = "";
     child.stdout.on("data", (d) => {
-      stdout += d.toString("utf8");
+      stdout2 += d.toString("utf8");
     });
-    child.on("close", (code) => resolve4({ code: code ?? 1, stdout }));
-    child.on("error", () => resolve4({ code: 1, stdout }));
+    child.on("close", (code) => resolve4({ code: code ?? 1, stdout: stdout2 }));
+    child.on("error", () => resolve4({ code: 1, stdout: stdout2 }));
   });
 }
 async function memexVersionOk(binary) {
-  if (!existsSync11(binary)) return false;
+  if (!existsSync14(binary)) return false;
   const r = await runCmd(binary, ["--version"]);
   return r.code === 0 && r.stdout.includes(MEMEX_VERSION);
 }
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
   for (const e of readdirSync6(dir, { withFileTypes: true })) {
-    const full = join14(dir, e.name);
+    const full = join22(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
       if (nested) return nested;
@@ -23199,25 +24584,25 @@ function findBinary(dir) {
   }
   return null;
 }
-async function ensureMemex(home = homedir2()) {
-  const dir = join14(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join14(dir, process.platform === "win32" ? "memex.exe" : "memex");
+async function ensureMemex(home = homedir4()) {
+  const dir = join22(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join22(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
-  mkdirSync7(dir, { recursive: true });
-  const archive = join14(tmpdir4(), asset.file);
+  mkdirSync11(dir, { recursive: true });
+  const archive = join22(tmpdir9(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   const digest = createHash3("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) throw new Error(`memex sha256 mismatch: got ${digest}, expected ${asset.sha256}`);
-  writeFileSync9(archive, bytes);
+  writeFileSync14(archive, bytes);
   await runCmd("tar", ["-xf", archive, "-C", dir]);
   const found = findBinary(dir);
   if (!found) throw new Error(`memex archive unpacked but no binary found in ${dir}`);
   if (found !== binary) renameSync(found, binary);
-  if (process.platform !== "win32") chmodSync(binary, 493);
+  if (process.platform !== "win32") chmodSync2(binary, 493);
   if (!await memexVersionOk(binary)) throw new Error(`memex binary at ${binary} failed --version`);
   return binary;
 }
@@ -23226,45 +24611,45 @@ async function ensureMemex(home = homedir2()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
-var consentFilePath = (home = homedir3()) => join15(home, ".config", "bsf", "local-hook.json");
-function readLocalConsents(home = homedir3()) {
+var consentFilePath = (home = homedir5()) => join23(home, ".config", "bsf", "local-hook.json");
+function readLocalConsents(home = homedir5()) {
   const file = consentFilePath(home);
-  if (!existsSync12(file)) return [];
+  if (!existsSync15(file)) return [];
   try {
-    const parsed = JSON.parse(readFileSync13(file, "utf8"));
+    const parsed = JSON.parse(readFileSync14(file, "utf8"));
     return Array.isArray(parsed.consents) ? parsed.consents : [];
   } catch {
     return [];
   }
 }
-function writeLocalConsents(consents, home = homedir3()) {
+function writeLocalConsents(consents, home = homedir5()) {
   const file = consentFilePath(home);
-  mkdirSync8(dirname4(file), { recursive: true });
-  writeFileSync10(file, `${JSON.stringify({ consents }, null, 2)}
+  mkdirSync12(dirname4(file), { recursive: true });
+  writeFileSync15(file, `${JSON.stringify({ consents }, null, 2)}
 `, "utf8");
 }
 function resolveGitHooksDir(repoPath) {
   try {
-    const custom = execFileSync5("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const custom = execFileSync8("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
-  return join15(repoPath, ".git", "hooks");
+  return join23(repoPath, ".git", "hooks");
 }
 function removeGitHookBlock(content) {
   return content.replace(new RegExp(`\\r?\\n?${HOOK_START}[\\s\\S]*?${HOOK_END}\\r?\\n?`, "g"), "\n");
 }
 function injectGitHook(hookFile, snippet) {
-  mkdirSync8(dirname4(hookFile), { recursive: true });
-  const existing = existsSync12(hookFile) ? readFileSync13(hookFile, "utf8") : "#!/bin/sh\n";
+  mkdirSync12(dirname4(hookFile), { recursive: true });
+  const existing = existsSync15(hookFile) ? readFileSync14(hookFile, "utf8") : "#!/bin/sh\n";
   const next = `${removeGitHookBlock(existing).trimEnd()}
 
 ${HOOK_START}
 ${snippet}
 ${HOOK_END}
 `;
-  writeFileSync10(hookFile, next, "utf8");
-  if (process.platform !== "win32") chmodSync2(hookFile, 493);
+  writeFileSync15(hookFile, next, "utf8");
+  if (process.platform !== "win32") chmodSync3(hookFile, 493);
 }
 function installLocalHook(opts) {
   if (opts.isPublic && !opts.allowPublic) {
@@ -23276,20 +24661,21 @@ function installLocalHook(opts) {
   writeLocalConsents(consents, opts.home);
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
-  injectGitHook(join15(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${absRepo}" >/dev/null 2>&1 &); fi`);
+  const posixRepo = absRepo.replace(/\\/g, "/");
+  injectGitHook(join23(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
-    injectGitHook(join15(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
+    injectGitHook(join23(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }
   return `Installed universal memex local-hook for ${opts.repo} (covers all 21+ harnesses via background git hook).`;
 }
-function uninstallLocalHook(repoPath, home = homedir3()) {
+function uninstallLocalHook(repoPath, home = homedir5()) {
   const absRepo = resolve3(repoPath);
   writeLocalConsents(readLocalConsents(home).filter((c) => resolve3(c.repoPath) !== absRepo), home);
   const hooksDir = resolveGitHooksDir(absRepo);
   for (const name of ["post-commit", "pre-push"]) {
-    const file = join15(hooksDir, name);
-    if (!existsSync12(file)) continue;
-    writeFileSync10(file, removeGitHookBlock(readFileSync13(file, "utf8")), "utf8");
+    const file = join23(hooksDir, name);
+    if (!existsSync15(file)) continue;
+    writeFileSync15(file, removeGitHookBlock(readFileSync14(file, "utf8")), "utf8");
   }
   return `Removed local-hook for ${absRepo}.`;
 }
@@ -23309,12 +24695,12 @@ async function syncMemexCorrections(opts) {
   }
   if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
   try {
-    execFileSync5(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
+    execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
   } catch {
   }
   let sessionsRaw = "[]";
   try {
-    sessionsRaw = execFileSync5(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
+    sessionsRaw = execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
   } catch {
     return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" };
   }
@@ -23331,7 +24717,7 @@ async function syncMemexCorrections(opts) {
     if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
     let detailRaw = "";
     try {
-      detailRaw = execFileSync5(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
+      detailRaw = execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
     } catch {
       continue;
     }
@@ -23390,7 +24776,7 @@ function strFlag(flags, key) {
 function detectRepoSlug(cwd) {
   if (process.env["GITHUB_REPOSITORY"]) return process.env["GITHUB_REPOSITORY"];
   try {
-    const url = execFileSync6("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync9("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
     if (m?.[1]) return m[1];
   } catch {
@@ -23421,6 +24807,8 @@ function printHelp() {
       `bsf ${VERSION} \u2014 Universal Software Factory Runner`,
       "",
       "Commands:",
+      "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
+      "  bsf harness ensure|test",
       "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
@@ -23438,8 +24826,8 @@ function printHelp() {
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
-    const versionFile = join16(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
-    const out = existsSync13(versionFile) ? readFileSync14(versionFile, "utf8").trim() : VERSION;
+    const versionFile = join24(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
+    const out = existsSync16(versionFile) ? readFileSync15(versionFile, "utf8").trim() : VERSION;
     process.stdout.write(`${out}
 `);
     return 0;
@@ -23452,7 +24840,7 @@ async function main() {
   const repoDir = strFlag(flags, "repo-path") ?? process.cwd();
   switch (cmd) {
     case "schema-surface": {
-      const frozenPath = join16(SCHEMA_DIR, SURFACE_FILE);
+      const frozenPath = join24(SCHEMA_DIR, SURFACE_FILE);
       const live = surfaceForDirectory(SCHEMA_DIR);
       if (flags["freeze"] === true) {
         const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -23461,7 +24849,7 @@ async function main() {
 `);
         return 0;
       }
-      if (!existsSync13(frozenPath)) {
+      if (!existsSync16(frozenPath)) {
         process.stderr.write(`${frozenPath} does not exist; run bsf schema-surface --freeze
 `);
         return 1;
@@ -23602,8 +24990,11 @@ async function main() {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const workItemId = strFlag(flags, "work-item");
       if (!workItemId) throw new Error("--work-item is required.");
-      const apiKey = process.env["ANTHROPIC_API_KEY"] ?? "";
-      if (!apiKey) throw new Error("ANTHROPIC_API_KEY is required.");
+      const cfg = loadFactoryConfig(repoDir);
+      const harness = resolveHarness(cfg);
+      if (!hasHarnessAuth(harness)) {
+        throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
+      }
       const gh = await makeGitHubClient(repo);
       const appPrivateKey = process.env["FACTORY_APP_PRIVATE_KEY"];
       const githubToken = process.env["GITHUB_TOKEN"];
@@ -23612,14 +25003,60 @@ async function main() {
         repoDir,
         workItemId,
         mode: strFlag(flags, "mode") ?? "standard",
-        anthropicApiKey: apiKey,
+        ...harness.authSecret ? { anthropicApiKey: harness.authSecret } : {},
         ...appPrivateKey ? { appPrivateKey } : {},
         ...githubToken ? { githubToken } : {},
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null
       });
-      process.stdout.write(`Run ${run2.id}: ${run2.outcome} ($${run2.cost_usd.toFixed(2)}, ${run2.duration_sec}s)
+      const costText = run2.billing_mode === "subscription" ? "subscription" : run2.billing_mode === "credits" ? "credits" : `$${run2.cost_usd.toFixed(2)}`;
+      process.stdout.write(`Run ${run2.id}: ${run2.outcome} (${costText}, ${run2.duration_sec}s)
 `);
       return run2.outcome === "passed" ? 0 : 1;
+    }
+    case "connect": {
+      const repo = strFlag(flags, "repo");
+      const driver = strFlag(flags, "driver");
+      const auth = strFlag(flags, "auth");
+      const provider = strFlag(flags, "provider");
+      const baseUrl = strFlag(flags, "base-url");
+      const apiKey = strFlag(flags, "api-key");
+      await runConnectCommand({
+        repoDir,
+        ...repo ? { repo } : {},
+        detectOnly: Boolean(flags["detect"]),
+        refresh: Boolean(flags["refresh"]),
+        ...driver ? { driver } : {},
+        ...auth ? { auth } : {},
+        ...provider ? { provider } : {},
+        ...baseUrl ? { baseUrl } : {},
+        ...apiKey ? { apiKey } : {},
+        skipSecretUpload: Boolean(flags["skip-secret-upload"]),
+        skipSmokeTest: Boolean(flags["skip-smoke-test"]),
+        allowPublicSubscription: Boolean(flags["allow-public-subscription"])
+      });
+      return 0;
+    }
+    case "harness": {
+      const sub = positionals[1];
+      if (sub === "ensure") {
+        let cfg;
+        try {
+          cfg = loadFactoryConfig(repoDir);
+        } catch {
+          cfg = null;
+        }
+        const res = ensureHarnessCli(cfg);
+        process.stdout.write(`${res.message}
+`);
+        return 0;
+      }
+      if (sub === "test") {
+        const res = await runHarnessSmokeTest(repoDir);
+        process.stdout.write(`${res.message}
+`);
+        return res.ok ? 0 : 1;
+      }
+      throw new Error(`Unknown harness subcommand: ${sub}`);
     }
     case "check-pr": {
       const sub = positionals[1];
@@ -23687,10 +25124,10 @@ async function main() {
       const pipeline = strFlag(flags, "pipeline") ?? "product_work";
       const specPath = strFlag(flags, "spec");
       const noLlm = Boolean(flags["no-llm"]);
-      const specMarkdown = specPath && existsSync13(specPath) ? readFileSync14(specPath, "utf8") : title;
-      const diffShort = execFileSync6("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffStatText = execFileSync6("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffExcerpt = execFileSync6("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const specMarkdown = specPath && existsSync16(specPath) ? readFileSync15(specPath, "utf8") : title;
+      const diffShort = execFileSync9("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync9("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync9("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
       const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
       const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
       const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
@@ -23713,13 +25150,15 @@ async function main() {
         repo = detectRepoSlug(repoDir);
       } catch {
       }
-      const apiKey = noLlm ? "" : process.env["ANTHROPIC_API_KEY"] ?? "";
       let model = "claude-sonnet-4-5";
+      let harness = resolveHarness(null);
       try {
-        model = loadFactoryConfig(repoDir).models.chief_of_staff;
+        const cfg = loadFactoryConfig(repoDir);
+        model = cfg.models.chief_of_staff;
+        harness = resolveHarness(cfg);
       } catch {
       }
-      const presenter = apiKey ? await runPrPresenter({
+      const presenter = !noLlm && hasHarnessAuth(harness) ? await runPrPresenter({
         repoDir,
         repo,
         runId: "run_preview",
@@ -23735,7 +25174,7 @@ async function main() {
         gates,
         attempts,
         artifacts: [],
-        apiKey,
+        harness,
         model
       }) : null;
       const rendered = renderPrBody({
@@ -23755,10 +25194,12 @@ async function main() {
       return 0;
     }
     case "doctor": {
-      loadFactoryConfig(repoDir);
+      const cfg = loadFactoryConfig(repoDir);
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
-      process.stdout.write("Factory configuration, sandbox/2 recipe, and guardrails/2 are valid.\n");
+      const harness = resolveHarness(cfg);
+      process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).
+`);
       return 0;
     }
     default:

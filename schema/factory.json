@@ -7,6 +7,18 @@
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "factory/3" },
+    "harness": {
+      "type": "object",
+      "required": ["driver", "auth"],
+      "additionalProperties": false,
+      "properties": {
+        "driver": { "type": "string", "enum": ["claude-code", "codex", "copilot", "antigravity", "opencode"] },
+        "auth": { "type": "string", "enum": ["subscription", "api_key", "github_token", "self_hosted"] },
+        "provider": { "type": "string", "minLength": 1 },
+        "base_url": { "type": "string" },
+        "max_ai_credits": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      }
+    },
     "models": {
       "type": "object",
       "required": ["chief_of_staff", "builder", "verifier", "prose"],
