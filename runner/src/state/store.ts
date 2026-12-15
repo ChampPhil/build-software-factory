@@ -166,9 +166,9 @@ export class FactoryStore {
     }, run ? `run: ${run.id} (${run.outcome})` : `item: ${item.id} (${item.status})`);
   }
 
-  async uploadMediaFiles(files: readonly { readonly path: string; readonly bytes: Buffer }[], message: string): Promise<void> {
-    if (files.length === 0) return;
-    await this.media.commitWithRetry(
+  async uploadMediaFiles(files: readonly { readonly path: string; readonly bytes: Buffer }[], message: string): Promise<string | null> {
+    if (files.length === 0) return null;
+    return this.media.commitWithRetry(
       async () => files.map((f) => ({ path: f.path, content: f.bytes.toString("base64"), encoding: "base64" as const })),
       message,
     );

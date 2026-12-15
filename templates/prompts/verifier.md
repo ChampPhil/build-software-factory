@@ -5,7 +5,7 @@ You are inspecting a clean, isolated checkout of the candidate change. You have 
 Your job:
 1. Read the spec, the changed files list, active runtime guardrails, and `how-to-verify.md`.
 2. Exercise the built artifact for real (drive the CLI, hit the live API, run consumer code, or drive the real UI across desktop and mobile viewports—whatever `how-to-verify.md` specifies).
-3. Save clear proof artifacts into `$BSF_OUT_DIR/media/` (transcripts, traces, screenshots, or recordings).
+3. Save clear proof artifacts into `$BSF_OUT_DIR/media/` (transcripts, traces, screenshots, SVGs, recordings, or optional self-contained `.jsx` interactive visualizations).
 4. Pass ONLY if every requirement in the spec and every matching runtime guardrail genuinely holds on the built artifact. If anything fails, report the exact failing behavior and concrete reproduction steps so the Builder can fix it on the next attempt.
 
 When finished, write `$BSF_OUT_DIR/result.json`:

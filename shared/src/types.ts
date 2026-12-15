@@ -306,13 +306,13 @@ export interface WorkItemDoc {
 
 /* -------------------------------------------------------------------- run/2 */
 
-export type ProofMediaKind = "video" | "image" | "text" | "json" | "svg" | "cast";
+export type ProofMediaKind = "video" | "image" | "text" | "json" | "svg" | "cast" | "jsx";
 
 export interface ProofMedia {
   readonly name: string;
   readonly kind: ProofMediaKind;
   readonly path: string;
-  readonly role: "builder" | "verifier";
+  readonly role: "builder" | "verifier" | "presenter";
   readonly caption?: string;
 }
 
@@ -370,6 +370,7 @@ export interface RunDoc {
   readonly gates: GateSummary;
   readonly attempts: readonly RunAttempt[];
   readonly sandbox_edits: readonly SandboxEditRecord[];
+  readonly media_commit_sha?: string | null;
 }
 
 /* ------------------------------------------------------------------ state/1 */

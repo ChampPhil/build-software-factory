@@ -39,6 +39,8 @@ import {
 } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
+import { renderPrBody, type DiffStatSummary } from "./pr-body.js";
+import { runPrPresenter, type PresenterArtifactInput } from "./pr-presenter.js";
 
 export interface WorkRunOptions {
   readonly gh: GitHub;
@@ -65,10 +67,21 @@ function classifyMediaKind(filename: string): ProofMediaKind {
   if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp" || ext === ".gif") return "image";
   if (ext === ".json") return "json";
   if (ext === ".cast") return "cast";
+  if (ext === ".jsx" || ext === ".tsx") return "jsx";
   return "text";
 }
 
-function collectMediaFiles(outDir: string, role: "builder" | "verifier", runId: string, attempt: number): {
+function isTextMediaKind(kind: ProofMediaKind): boolean {
+  return kind === "text" || kind === "json" || kind === "svg" || kind === "cast" || kind === "jsx";
+}
+
+function collectMediaFiles(
+  outDir: string,
+  role: "builder" | "verifier",
+  runId: string,
+  attempt: number,
+  sandboxSecrets?: Readonly<Record<string, string>>,
+): {
   readonly records: ProofMedia[];
   readonly uploads: { path: string; bytes: Buffer }[];
 } {
@@ -79,11 +92,30 @@ function collectMediaFiles(outDir: string, role: "builder" | "verifier", runId: 
   for (const name of readdirSync(mediaDir).sort()) {
     const full = join(mediaDir, name);
     if (!statSync(full).isFile()) continue;
+    const kind = classifyMediaKind(name);
+    const bytes = readFileSync(full);
+    if (isTextMediaKind(kind)) {
+      const hits = scanDiffForSecrets(bytes.toString("utf8"), Object.values(sandboxSecrets ?? {}));
+      if (hits.length > 0) continue;
+    }
     const path = `runs/${runId}/media/attempt-${attempt}-${role}-${name}`;
-    records.push({ name, kind: classifyMediaKind(name), path, role });
-    uploads.push({ path, bytes: readFileSync(full) });
+    records.push({ name, kind, path, role });
+    uploads.push({ path, bytes });
   }
   return { records, uploads };
+}
+
+function parseShortStat(shortstat: string): DiffStatSummary | null {
+  const filesMatch = /(\d+)\s+files?\s+changed/.exec(shortstat);
+  if (!filesMatch) return null;
+  const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(shortstat);
+  const delMatch = /(\d+)\s+deletions?\(-\)/.exec(shortstat);
+  return {
+    filesChanged: Number(filesMatch[1] ?? 0),
+    insertions: Number(insMatch?.[1] ?? 0),
+    deletions: Number(delMatch?.[1] ?? 0),
+    summaryLine: shortstat.trim(),
+  };
 }
 
 function loadPromptTemplate(repoDir: string, name: "builder.md" | "verifier.md"): string {
@@ -257,7 +289,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       totalSpent += builderProxy.spentUsd();
       if (builderOut.sessionId) builderSessionId = builderOut.sessionId;
       const builderResult = readBuilderResult(attemptOut, builderOut.finalText);
-      const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt);
+      const builderMedia = collectMediaFiles(attemptOut, "builder", runId, attempt, sandboxSecrets);
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
@@ -395,7 +427,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
 
       totalSpent += verifierProxy.spentUsd();
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
-      const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt);
+      const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
       const verifierTrajPath = `runs/${runId}/trajectories/verifier-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: verifierTrajPath, bytes: verifierProxy.exportTrajectoryGz() });
@@ -434,10 +466,12 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       }
     }
 
-    await store.uploadMediaFiles(mediaUploads, `media: ${runId}`);
+    let mediaCommitSha = await store.uploadMediaFiles(mediaUploads, `media: ${runId}`);
 
     const headSha = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
     let prNumber = item.pr;
+    let presenterSummary: string | null = null;
+    const presenterMedia: ProofMedia[] = [];
     if (headSha !== baseSha) {
       const pushToken = await opts.gh.accessToken();
       if (pushToken) {
@@ -462,19 +496,106 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       } else {
         gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
       }
-      const lastAttempt = attempts[attempts.length - 1];
-      const prBody = [
-        renderGateBadges(lastGates), "",
-        "## What Changed", "", lastAttempt?.builder_report ?? "See commits for details.", "",
-        "## Independent Verification", "", lastAttempt?.verifier_breakdown ?? "Verification not reached.", "",
-        ...(item.issue ? [`Closes #${item.issue}`] : []),
-      ].join("\n");
+
+      const diffShortStat = gitOut(opts.repoDir, ["diff", "--shortstat", `${baseSha}..HEAD`]);
+      const diffStat = parseShortStat(diffShortStat);
+      const diffStatText = gitOut(opts.repoDir, ["diff", "--stat", `${baseSha}..HEAD`]);
+      let diffExcerpt = "";
+      try {
+        diffExcerpt = gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]);
+      } catch {
+        diffExcerpt = diffStatText;
+      }
+
+      const uploadByPath = new Map(mediaUploads.map((u) => [u.path, u.bytes]));
+      const collectedMedia: ProofMedia[] = attempts.flatMap((a) => [...a.media]);
+      const presenterArtifacts: PresenterArtifactInput[] = collectedMedia.map((m) => {
+        const bytes = uploadByPath.get(m.path);
+        const textExcerpt =
+          bytes && (m.kind === "text" || m.kind === "json")
+            ? bytes.toString("utf8").slice(0, 1_200)
+            : undefined;
+        return textExcerpt !== undefined ? { media: m, textExcerpt } : { media: m };
+      });
+
+      const updatingExistingPr = prNumber !== null;
+      const presenter = await runPrPresenter({
+        repoDir: opts.repoDir,
+        repo: opts.gh.repo,
+        runId,
+        title: item.title,
+        pipeline: item.pipeline,
+        mode,
+        outcome: finalOutcome,
+        updatingExistingPr,
+        specMarkdown: item.spec_markdown,
+        diffStatText,
+        diffStat,
+        diffExcerpt,
+        gates: lastGates,
+        attempts,
+        blockedReason,
+        artifacts: presenterArtifacts,
+        mediaCommitSha,
+        apiKey: opts.anthropicApiKey,
+        model: config.models.chief_of_staff,
+        sandboxSecrets,
+      });
+
+      if (presenter && presenter.generatedJsx.length > 0) {
+        const jsxUploads = presenter.generatedJsx.map((j) => ({
+          path: j.path,
+          bytes: Buffer.from(j.code, "utf8"),
+        }));
+        const nextSha = await store.uploadMediaFiles(jsxUploads, `media: ${runId} presenter visuals`);
+        if (nextSha) mediaCommitSha = nextSha;
+        presenterMedia.push(...presenter.generatedMedia);
+        if (attempts.length > 0) {
+          const lastIdx = attempts.length - 1;
+          const prevLast = attempts[lastIdx]!;
+          attempts[lastIdx] = {
+            ...prevLast,
+            media: [...prevLast.media, ...presenter.generatedMedia],
+          };
+        }
+      }
+
+      const allMediaForPr = [...collectedMedia, ...presenterMedia];
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt.getTime()) / 1000));
+      const prBody = renderPrBody({
+        repo: opts.gh.repo,
+        runId,
+        pipeline: item.pipeline,
+        outcome: finalOutcome,
+        gates: lastGates,
+        attempts,
+        durationSec: elapsedSec,
+        costUsd: Math.round(totalSpent * 100) / 100,
+        diffStat,
+        blockedReason,
+        presenterMarkdown: presenter?.markdown ?? null,
+        media: allMediaForPr,
+        mediaCommitSha,
+        chatId: item.chat_id ?? null,
+        actionsRunId: opts.actionsRunId ?? null,
+        issue: item.issue,
+      });
+
+      const prTitle = presenter?.suggestedTitle ?? item.title;
+      if (presenter?.markdown) {
+        presenterSummary = presenter.markdown.replace(/^#+\s+.*$/gm, "").trim().slice(0, 1200);
+      }
 
       if (prNumber) {
-        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: item.title, body: prBody });
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody });
+        if (presenter?.revisionNote) {
+          await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${prNumber}/comments`, {
+            body: `**Revision update:**\n\n${presenter.revisionNote}`,
+          }).catch(() => undefined);
+        }
       } else {
         const pr = await opts.gh.send<{ number: number }>("POST", `repos/${opts.gh.repo}/pulls`, {
-          title: item.title, head: workBranch, base: baseBranch, body: prBody, draft: finalOutcome !== "passed",
+          title: prTitle, head: workBranch, base: baseBranch, body: prBody, draft: finalOutcome !== "passed",
         });
         prNumber = pr.number;
       }
@@ -488,6 +609,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
       cost_usd: Math.round(totalSpent * 100) / 100, outcome: finalOutcome, gates: lastGates,
       attempts, sandbox_edits: [...supervisor.recordedEdits],
+      ...(mediaCommitSha ? { media_commit_sha: mediaCommitSha } : {}),
     };
 
     const nextItem: WorkItemDoc = {
@@ -512,7 +634,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           const summaryText =
             (cardOutcome === "blocked"
               ? blockedReason
-              : lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+              : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
           const prPart = prNumber ? ` (PR #${prNumber})` : "";
           const replyText =
             cardOutcome === "passed"

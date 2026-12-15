@@ -200,6 +200,27 @@ export interface LiveFile {
   readonly progress?: { readonly check_id: number; readonly sha: string; readonly role: string };
 }
 
+export interface RunProofMedia {
+  readonly name: string;
+  readonly kind: "video" | "image" | "text" | "json" | "svg" | "cast" | "jsx";
+  readonly path: string;
+  readonly role: "builder" | "verifier" | "presenter";
+  readonly caption?: string;
+}
+
+export interface RunAttemptRecord {
+  readonly attempt: number;
+  readonly candidate?: "A" | "B";
+  readonly builder_report: string;
+  readonly builder_complete: boolean;
+  readonly owner_setup_needed?: string | null;
+  readonly verifier_verdict: "pass" | "fail" | "blocked" | "skip";
+  readonly verifier_breakdown: string;
+  readonly media: readonly RunProofMedia[];
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+}
+
 export interface RunFile {
   readonly schema: string;
   readonly id: string;
@@ -213,6 +234,8 @@ export interface RunFile {
   readonly pr?: number | null;
   readonly steps: readonly RunStep[];
   readonly gates: readonly RunGate[];
+  readonly attempts?: readonly RunAttemptRecord[];
+  readonly media_commit_sha?: string | null;
   readonly artifacts?: {
     readonly stored?: readonly { readonly kind: string; readonly path: string; readonly caption?: string; readonly expires_at?: string }[];
     readonly expiring?: readonly { readonly kind: string; readonly artifact_id: number; readonly expires_at?: string }[];
