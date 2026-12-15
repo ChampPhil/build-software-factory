@@ -20915,7 +20915,7 @@ var FactoryStore = class {
 
 // src/work/work-loop.ts
 function gitOut(cwd, args) {
-  return execFileSync3("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync3("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 function classifyMediaKind(filename) {
   const ext2 = extname(filename).toLowerCase();
@@ -21100,8 +21100,9 @@ ${envSheet}`;
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderProxy.exportTrajectoryGz() });
       rmSync3(join9(opts.repoDir, ".bsf-budget"), { force: true });
-      if (builderResult.owner_setup_needed) {
-        blockedReason = builderResult.owner_setup_needed;
+      const creditLow = /credit balance is too low/i.test(builderOut.finalText) || /credit balance is too low/i.test(builderResult.report);
+      if (builderResult.owner_setup_needed || creditLow) {
+        blockedReason = creditLow ? "Anthropic API credit balance is too low. Top up ANTHROPIC_API_KEY billing and re-run." : builderResult.owner_setup_needed ?? "Owner setup needed.";
         finalOutcome = "blocked";
         attempts.push({
           attempt,
