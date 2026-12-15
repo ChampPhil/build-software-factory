@@ -199,7 +199,24 @@ export function useLive(client: GitHubClient | null, version = 0): Loaded<readon
           // Legacy fallback for fixtures or older runners still writing `refs/factory/live/<runId>`.
           const refs = await client.liveRefs().catch(() => []);
           const files = await Promise.all(
-            refs.map((r) => client.fileFromRef<LiveFile>("status.json", r.ref).catch(() => null)),
+            refs
+              .filter((r) => !r.ref.includes("/live/chat_") && !r.ref.includes("/live/warm_"))
+              .map(async (r) => {
+                const raw = await client.fileFromRef<Record<string, unknown>>("status.json", r.ref).catch(() => null);
+                if (!raw) return null;
+                if (raw["kind"] === "chat") return null;
+                const workItem = typeof raw["work_item"] === "string" ? raw["work_item"] : null;
+                const runId = typeof raw["run"] === "string" ? raw["run"] : (typeof raw["id"] === "string" ? raw["id"] : null);
+                if (!workItem || !runId) return null;
+                return {
+                  ...raw,
+                  run: runId,
+                  work_item: workItem,
+                  pipeline: typeof raw["pipeline"] === "string" ? raw["pipeline"] : "product_work",
+                  step: typeof raw["step"] === "string" ? raw["step"] : (typeof raw["stage"] === "string" ? raw["stage"] : "running"),
+                  started_at: typeof raw["started_at"] === "string" ? raw["started_at"] : (typeof raw["updated_at"] === "string" ? raw["updated_at"] : ""),
+                } as unknown as LiveFile;
+              }),
           );
           return files.filter((f): f is LiveFile => f !== null);
         };

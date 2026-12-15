@@ -31,6 +31,9 @@ export const STATUS: Readonly<Record<string, string>> = {
   in_review: "In review",
   in_review_ready: "Ready to merge",
   in_review_blocked: "In review",
+  pr_open: "PR open",
+  blocked: "Blocked",
+  passed: "Passed",
   queued_to_merge: "Merging itself",
   merged: "Merged",
   escalated: "Stuck, needs you",
@@ -97,6 +100,7 @@ export function toneOf(status: string): Tone {
     case "in_conversation":
     case "in_review":
     case "waiting_trust":
+    case "blocked":
       return "you";
     case "escalated":
     case "stalled":
@@ -107,6 +111,8 @@ export function toneOf(status: string): Tone {
     case "queued_to_merge":
       return "busy";
     case "merged":
+    case "pr_open":
+    case "passed":
       return "done";
     default:
       return "";
@@ -129,6 +135,9 @@ export const OUTCOME: Readonly<Record<string, string>> = {
   queued: "Queued",
   needs_info: "Question for you",
   draft_pr: "Opened a PR",
+  pr_open: "PR open",
+  passed: "Passed",
+  blocked: "Blocked",
   merged: "Merged",
   escalated: "Handed to you",
   duplicate: "Duplicate",
@@ -143,9 +152,9 @@ export const OUTCOME: Readonly<Record<string, string>> = {
 };
 export const outcomeName = (o: string): string => OUTCOME[o] ?? o.replace(/_/g, " ");
 export function outcomeTone(o: string): Tone {
-  if (o === "merged") return "done";
+  if (o === "merged" || o === "passed" || o === "pr_open") return "done";
   if (o === "failed" || o === "escalated" || o === "stalled") return "stop";
-  if (o === "needs_info" || o === "in_conversation") return "you";
+  if (o === "needs_info" || o === "in_conversation" || o === "blocked") return "you";
   if (o === "running") return "busy";
   return "";
 }

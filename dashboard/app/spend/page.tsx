@@ -52,7 +52,7 @@ export default function Spend() {
         {recentByCost.length > 0 && (
           <>
             <h2 className="sect">Recent runs by cost</h2>
-            <div className="table" role="table" aria-label="Recent runs by cost">
+            <div className="table cost-t" role="table" aria-label="Recent runs by cost">
               <div className="tr th" role="row">
                 <span role="columnheader">Run</span>
                 <span role="columnheader">Kind</span>
@@ -63,8 +63,8 @@ export default function Spend() {
                 <Link key={r.id} className="tr" role="row" href={`/runs/?id=${encodeURIComponent(r.id)}`}>
                   <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}</small></span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
-                  <span role="cell">{outcomeName(r.outcome)}</span>
-                  <span role="cell" className="r">{usd(r.cost_usd)}</span>
+                  <span role="cell"><span className={`badge ${r.outcome === "passed" ? "done" : r.outcome === "blocked" ? "you" : "stop"}`}>{outcomeName(r.outcome)}</span></span>
+                  <span role="cell" className="r nw">{usd(r.cost_usd)}</span>
                 </Link>
               ))}
             </div>

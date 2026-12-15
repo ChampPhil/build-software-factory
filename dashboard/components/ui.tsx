@@ -103,7 +103,14 @@ export function Out({ href, children }: { href: string; children: ReactNode }) {
 
 /** `blocked`: when the request is held, the badge says so in the shared words instead of "Queued" or "Running". */
 export function Badge({ status, blocked }: { status: string; blocked?: Blocked | undefined }) {
-  if (blocked !== undefined) return <span className="badge you">{blockWords(blocked).status}</span>;
+  if (blocked !== undefined) {
+    const words = blockWords(blocked);
+    return (
+      <span className="badge you" title={words.status}>
+        {blocked.kind === "settings" ? "Needs setup" : blocked.kind === "budget" ? "Budget cap" : "Blocked"}
+      </span>
+    );
+  }
   return <span className={`badge ${toneOf(status)}`}>{statusName(status)}</span>;
 }
 

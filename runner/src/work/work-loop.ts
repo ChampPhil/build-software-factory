@@ -636,11 +636,12 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
               ? blockedReason
               : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
           const prPart = prNumber ? ` (PR #${prNumber})` : "";
+          const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
           const replyText =
             cardOutcome === "passed"
               ? `Finished **${item.title}**${prPart} — all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.`
               : cardOutcome === "blocked"
-                ? `**${item.title}** paused and needs your help${prPart}: ${blockedReason ?? "setup required"}. Reply here once it is ready or tell me how you want to proceed.`
+                ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.`
                 : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
           const proofMedia = lastAttempt?.media ?? [];
           const resultTurn: ChatTurn = {

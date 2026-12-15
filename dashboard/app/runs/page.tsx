@@ -91,12 +91,22 @@ function AllRuns() {
       source: "file" as const,
     }));
   const rows = [...legacyRows, ...stateRows];
+  const stateItemById = new Map((stateDoc?.open_items ?? []).map((i) => [i.id, i]));
+  const stateRunByWorkItem = new Map((stateDoc?.recent_runs ?? []).map((sr) => [sr.work_item, sr]));
   const docs = useWorkItems(client, [...new Set(rows.filter((r) => r.source !== "pending").map((r) => r.work_item))]);
   const title = (r: (typeof rows)[number]): string => {
     if (r.title !== undefined && r.title !== "") return r.title;
+    const fromStateItem = stateItemById.get(r.work_item);
+    if (fromStateItem?.title) return fromStateItem.title;
+    const fromStateRun = stateRunByWorkItem.get(r.work_item);
+    if (fromStateRun?.title) return fromStateRun.title;
     const doc = docs.state === "ready" ? docs.data[r.work_item] : undefined;
     const iss = r.issue !== undefined && r.issue !== null ? issueList.find((i) => i.number === r.issue) : undefined;
     return titleOf(doc, iss, r.work_item);
+  };
+  const pipelineOf = (r: (typeof rows)[number]): string => {
+    const fromState = stateItemById.get(r.work_item)?.pipeline ?? stateRunByWorkItem.get(r.work_item)?.pipeline;
+    return pipeName(fromState ?? r.pipeline);
   };
   // A title is only known once its work item file has arrived; before then the row would show a raw id.
   const titled = ready && docs.state !== "loading";
@@ -158,7 +168,7 @@ function AllRuns() {
                   <span role="cell">
                     <OutcomeBadge outcome={r.outcome} pr={r.pr} blocked={docs.state === "ready" ? docs.data[r.work_item]?.blocked : undefined} />
                   </span>
-                  <span role="cell">{pipeName(r.pipeline)}</span>
+                  <span role="cell">{pipelineOf(r)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
                   <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? (r.outcome === "running" ? `${since(r.started_at) || "just now"} so far` : "Not running") : dur(r.duration_sec)}</span>
                   <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : usd(r.cost)}</span>

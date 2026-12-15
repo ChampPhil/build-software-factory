@@ -20,6 +20,12 @@ export default function Requests() {
   const docs = useWorkItems(client, requestIds(L, 60));
   const legacyAll = requestsFrom(L, docs.state === "ready" ? docs.data : {}, issues.state === "ready" ? issues.data : [], pendingRequests);
   const legacyIds = new Set(legacyAll.map((r) => r.id));
+  const stateSourceById = new Map(
+    (stateDoc?.open_items ?? []).map((item) => [
+      item.id,
+      item.chat_id ? "Chief of Staff" : item.issue !== null ? "GitHub issue" : item.pipeline === "gardening" || item.pipeline === "hardening" ? "Schedule" : "Factory",
+    ]),
+  );
   const stateItems = (stateDoc?.open_items ?? [])
     .filter((item) => !legacyIds.has(item.id))
     .map((item) => ({
@@ -119,6 +125,7 @@ export default function Requests() {
                     {r.pr !== null ? `, PR #${r.pr}` : ""}
                     {r.priority === "high" ? ", high priority" : ""}
                   </small>
+                  {r.blocked && <small className="req-block-note" title={r.blocked.reason}>{r.blocked.reason}</small>}
                 </span>
                 <span role="cell">
                   <Badge status={r.status} blocked={r.blocked} />
@@ -128,7 +135,7 @@ export default function Requests() {
                   })()}
                 </span>
                 <span role="cell">{pipeName(r.pipeline)}</span>
-                <span role="cell">{r.doc === null ? "" : r.doc.source.actor === "factory" ? (SOURCE[r.doc.source.kind] ?? r.doc.source.kind) : r.doc.source.actor}</span>
+                <span role="cell">{r.doc !== null ? (r.doc.source.actor === "factory" ? (SOURCE[r.doc.source.kind] ?? r.doc.source.kind) : r.doc.source.actor) : (stateSourceById.get(r.id) ?? "Factory")}</span>
                 <span role="cell">{ago(r.merged_at ?? r.created_at)}</span>
               </Link>
             ))}
