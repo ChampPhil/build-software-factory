@@ -473,8 +473,8 @@ try {
 
     // The tab names the page it is on, and what needs attention.
     await page.goto(`${base}/`);
-    await page.waitForFunction(() => /^\(2\) widgets · Briefing/.test(document.title), null, { timeout: 15000 }).catch(() => {});
-    check(/^\(2\) widgets · Briefing/.test(await page.title()), `the tab title leads with the count, then the repository and the page (${await page.title()})`);
+    await page.waitForFunction(() => /^\(2\) widgets · Chief of Staff/.test(document.title), null, { timeout: 15000 }).catch(() => {});
+    check(/^\(2\) widgets · Chief of Staff/.test(await page.title()), `the tab title leads with the count, then the repository and the page (${await page.title()})`);
     await page.goto(`${base}/runs/`);
     await page.waitForFunction(() => /^widgets · Runs/.test(document.title), null, { timeout: 5000 }).catch(() => {});
     check(/^widgets · Runs/.test(await page.title()), `and each page names the repository and itself in its tab (${await page.title()})`);
@@ -520,7 +520,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/`);
     await page.waitForTimeout(800);
-    for (const label of ["Briefing", "Requests", "Runs", "Guardrails", "Spend", "Factory"]) {
+    for (const label of ["Chat", "Requests", "Runs", "Guardrails", "Spend", "Factory"]) {
       const link = page.locator(".nav a", { hasText: label });
       await link.scrollIntoViewIfNeeded();
       const box = await link.boundingBox();
@@ -605,11 +605,7 @@ try {
     };
     const { page, context, seen } = await open(browser, base, handler);
     await signIn(page, base);
-    await page.getByText("The sandbox").first().waitFor({ timeout: 15000 });
-    await page.getByText(/adds 1 secret: STRIPE_KEY/).first().waitFor({ timeout: 15000 });
-    await page.getByRole("button", { name: "Approve and merge" }).first().waitFor({ timeout: 15000 });
-    const home = await page.locator("main").innerText();
-    check(/Waits for you/.test(home) && /Approve and merge/.test(home), "the Briefing shows an amendment waiting on the owner, with its actions");
+    await page.getByText("What should the factory work on?").first().waitFor({ timeout: 15000 });
 
     await page.goto(`${base}/request/?id=wi-80&tab=pr`);
     await page.locator(".film-preview").first().waitFor({ timeout: 15000 });
