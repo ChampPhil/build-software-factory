@@ -214,7 +214,7 @@ function ActionsRuns() {
               </small>
             </span>
             <span role="cell" className="wf-state">
-              <WorkflowState run={r} />
+              {held(`run-cancel:${r.id}`) ? <span className="pill">Cancelling…</span> : <WorkflowState run={r} />}
             </span>
             <span role="cell" className="r">
               {r.status !== "completed" && (

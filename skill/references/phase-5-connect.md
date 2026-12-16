@@ -29,15 +29,19 @@ If `gh` is not signed in yet, start `gh auth login` in the background, read the 
 
 Always pass **explicit non-interactive flags** so commands never hang waiting for interactive TTY prompts:
 
-- **Claude Code (subscription — instant, zero browser popups when already signed in):**
-  Run `./.factory/bin/bsf connect --driver claude-code --auth subscription` directly. It reads your existing local `~/.claude/.credentials.json` (or `CLAUDE_CODE_OAUTH_TOKEN`) and uploads `FACTORY_HARNESS_AUTH` in under 2 seconds (the Cloud Factory host proxy automatically refreshes the access token using the refresh token). Only if Claude Code is not signed in on this machine at all will it ask you to sign in locally first.
-- **OpenAI Codex (subscription):**
-  - If `~/.codex/auth.json` already exists, run `./.factory/bin/bsf connect --driver codex --auth subscription` directly (no browser needed).
-  - If `~/.codex/auth.json` does not exist yet, run `codex login` in the background, surface the blocking question with the sign-in instructions, verify `~/.codex/auth.json` exists, then run `./.factory/bin/bsf connect --driver codex --auth subscription`.
-- **GitHub Copilot (zero secrets, no browser needed):**
-  ```bash
-  ./.factory/bin/bsf connect --driver copilot --auth github_token
-  ```
+- **Claude Code (subscription — independent 1-year token via `claude setup-token`):**
+  Never copy `~/.claude/.credentials.json` to GitHub Secrets (its refresh token is shared with the user's laptop and gets revoked as soon as the laptop refreshes). Never run `claude setup-token` inside a non-TTY background pipe either.
+  Instead, if `FACTORY_HARNESS_AUTH` is not already set, surface a **blocking question** telling the user the exact 2 commands to run in their own terminal:
+  1. `claude setup-token` (opens browser, prints a 1-year `sk-ant-oat01-...` cloud token)
+  2. `gh secret set FACTORY_HARNESS_AUTH --repo <owner>/<name>` (paste the token, never paste it into chat)
+  Ask: *"Done — I saved the 1-year token to GitHub"* / *"Use an Anthropic API key instead"*.
+  Once they confirm **Done**, verify `FACTORY_HARNESS_AUTH` exists in `gh secret list` and configure `factory.yaml` with `harness: { driver: claude-code, auth: subscription, provider: anthropic }`.
+- **OpenAI Codex (subscription — isolated login + automatic rotation write-back):**
+  - Prefer a dedicated login (`CODEX_HOME=/tmp/bsf-codex codex login --device-auth`) so the user's laptop never collides with GitHub Actions; rotated refresh tokens are automatically written back to `FACTORY_HARNESS_AUTH` by the Factory App (`secrets: write`).
+  - If `~/.codex/auth.json` (or `$CODEX_HOME/auth.json`) already exists, run `./.factory/bin/bsf connect --driver codex --auth subscription`.
+- **GitHub Copilot:**
+  - **Org repo with org-billed Copilot CLI enabled:** `./.factory/bin/bsf connect --driver copilot --auth github_token` (zero secrets — uses `GITHUB_TOKEN` + `copilot-requests: write`).
+  - **Personal (non-org) repo:** Copilot CLI requires a fine-grained PAT with the **`Copilot Requests`** permission stored in `FACTORY_HARNESS_AUTH` (`./.factory/bin/bsf connect --driver copilot --auth github_token --api-key "<PAT>"` or via `gh secret set FACTORY_HARNESS_AUTH`).
 - **Antigravity (`agy`):**
   - **Self-hosted runner (Google AI Pro subscription, \$0 extra):**
     ```bash

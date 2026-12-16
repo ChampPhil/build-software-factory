@@ -37,8 +37,25 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Restore cached harness CLI
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.npm-global
+            ~/.local/bin
+          key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
+          restore-keys: |
+            bsf-harness-cli-${{ runner.os }}-
       - name: Ensure configured harness CLI is installed
-        run: ./.factory/bin/bsf harness ensure
+        env:
+          NPM_CONFIG_PREFIX: ${{ runner.temp }}/../.npm-global
+        run: |
+          mkdir -p "$HOME/.npm-global/bin" "$HOME/.local/bin"
+          export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+          export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ./.factory/bin/bsf harness ensure
       - name: Run Chief of Staff event
         env:
           FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
@@ -68,8 +85,25 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Restore cached harness CLI
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.npm-global
+            ~/.local/bin
+          key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
+          restore-keys: |
+            bsf-harness-cli-${{ runner.os }}-
       - name: Ensure configured harness CLI is installed
-        run: ./.factory/bin/bsf harness ensure
+        env:
+          NPM_CONFIG_PREFIX: ${{ runner.temp }}/../.npm-global
+        run: |
+          mkdir -p "$HOME/.npm-global/bin" "$HOME/.local/bin"
+          export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+          export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ./.factory/bin/bsf harness ensure
       - name: Run warm Chief of Staff daemon
         env:
           FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}

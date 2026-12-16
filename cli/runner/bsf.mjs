@@ -15415,7 +15415,7 @@ var require_dist2 = __commonJS({
 
 // src/cli.ts
 import { existsSync as existsSync18, readFileSync as readFileSync16 } from "node:fs";
-import { dirname as dirname5, join as join26 } from "node:path";
+import { dirname as dirname5, join as join25 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { execFileSync as execFileSync9 } from "node:child_process";
 
@@ -16260,7 +16260,7 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 // src/work/work-loop.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
 import { existsSync as existsSync11, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync10, rmSync as rmSync8, statSync as statSync2, writeFileSync as writeFileSync10 } from "node:fs";
-import { extname, join as join19 } from "node:path";
+import { extname, join as join18 } from "node:path";
 import { tmpdir as tmpdir7 } from "node:os";
 
 // ../node_modules/@bsf/shared/dist/spend.js
@@ -16341,10 +16341,10 @@ function ulid(now = Date.now(), random = randomBytes(10)) {
 }
 
 // src/harness/index.ts
-import { execFileSync as execFileSync2, spawnSync } from "node:child_process";
+import { execFileSync as execFileSync2, spawnSync as spawnSync2 } from "node:child_process";
 import { appendFileSync as appendFileSync2, existsSync as existsSync5 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
-import { delimiter, join as join13 } from "node:path";
+import { homedir as homedir2 } from "node:os";
+import { delimiter, join as join12 } from "node:path";
 
 // src/harness/drivers/antigravity.ts
 import { mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
@@ -16583,11 +16583,11 @@ function classifyHarnessError(driver, text) {
   if (/credit balance is too low/i.test(text)) {
     return driver === "claude-code" ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`." : "Provider API credit balance is too low. Top up billing or run `./.factory/bin/bsf connect` to switch providers.";
   }
-  if (/token.*expired|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
-    if (driver === "codex") return "Your Codex login expired. Run `./.factory/bin/bsf connect --refresh` locally to refresh it.";
-    if (driver === "claude-code") return "Your Claude Code token was rejected or expired. Run `./.factory/bin/bsf connect --refresh` locally to update it.";
+  if (/token.*expired|token.*revoked|oauth.*revoked|failed to authenticate|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
+    if (driver === "codex") return "Your Codex login expired or was rotated. Run `codex login` (ideally with an isolated CODEX_HOME) and `./.factory/bin/bsf connect --refresh`, or switch to an OPENAI_API_KEY.";
+    if (driver === "claude-code") return "Your Claude Code token was revoked or expired. Run `claude setup-token` in your terminal to mint a 1-year cloud token and save it with `gh secret set FACTORY_HARNESS_AUTH`, then retry.";
     if (driver === "antigravity") return "Antigravity is not authenticated on this runner. Log in locally on a self-hosted runner or configure GEMINI_API_KEY via `./.factory/bin/bsf connect`.";
-    if (driver === "copilot") return "GitHub Copilot authentication failed. Ensure `copilot-requests: write` is enabled and your Copilot subscription allows CLI usage.";
+    if (driver === "copilot") return "GitHub Copilot authentication failed. For org repos enable `copilot-requests: write`; for personal repos save a fine-grained PAT (Copilot Requests permission) in `FACTORY_HARNESS_AUTH`.";
     return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
   }
   if (/rate limit|usage limit|quota exceeded|too many requests|429/i.test(text)) {
@@ -16622,12 +16622,15 @@ var antigravityDriver = {
 ---
 
 ${opts.prompt}` : opts.prompt;
+    const timeoutSec = Math.max(30, Math.round((opts.timeoutMs ?? 60 * 60 * 1e3) / 1e3));
     const args = [
       "-p",
       combinedPrompt,
       "--output-format",
       "stream-json",
-      ...opts.readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"],
+      ...opts.readOnly ? ["--mode", "plan"] : ["--mode", "accept-edits", "--dangerously-skip-permissions"],
+      "--print-timeout",
+      `${timeoutSec}s`,
       ...opts.model ? ["--model", opts.model] : []
     ];
     const out = await spawnJsonlHarness({
@@ -16671,7 +16674,7 @@ ${opts.prompt}` : opts.prompt;
 // src/harness/drivers/claude-code.ts
 import { mkdtempSync as mkdtempSync3, rmSync as rmSync4 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join8 } from "node:path";
+import { join as join7 } from "node:path";
 
 // src/isolate/agent-runner.ts
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes as randomBytes2 } from "node:crypto";
@@ -16984,33 +16987,10 @@ function priceRequest(model, u) {
 }
 
 // src/harness/claude-oauth.ts
-import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
-import { homedir } from "node:os";
-import { join as join7 } from "node:path";
 var CLAUDE_OAUTH_BUNDLE_PREFIX = "bsf-claude-oauth:";
 var CLAUDE_OAUTH_TOKEN_URL = "https://console.anthropic.com/v1/oauth/token";
 var CLAUDE_OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 var REFRESH_SKEW_MS = 5 * 6e4;
-function readLocalClaudeCredentialsB64(home = homedir()) {
-  const configDir = process.env["CLAUDE_CONFIG_DIR"] ?? join7(home, ".claude");
-  const credPath = join7(configDir, ".credentials.json");
-  if (!existsSync3(credPath)) return null;
-  try {
-    const raw = JSON.parse(readFileSync4(credPath, "utf8"));
-    const oauth = raw.claudeAiOauth;
-    if (!oauth || typeof oauth.accessToken !== "string" || !oauth.accessToken.startsWith("sk-ant-oat")) {
-      return null;
-    }
-    const bundle = {
-      accessToken: oauth.accessToken,
-      ...typeof oauth.refreshToken === "string" && oauth.refreshToken ? { refreshToken: oauth.refreshToken } : {},
-      ...typeof oauth.expiresAt === "number" && Number.isFinite(oauth.expiresAt) ? { expiresAt: oauth.expiresAt } : {}
-    };
-    return `${CLAUDE_OAUTH_BUNDLE_PREFIX}${Buffer.from(JSON.stringify(bundle), "utf8").toString("base64")}`;
-  } catch {
-    return null;
-  }
-}
 function isClaudeOAuthSecret(secret) {
   return secret.startsWith("sk-ant-oat") || secret.startsWith(CLAUDE_OAUTH_BUNDLE_PREFIX);
 }
@@ -17536,7 +17516,7 @@ var claudeCodeDriver = {
       const body = await res.json();
       return (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n").trim();
     }
-    const scratch = mkdtempSync3(join8(tmpdir3(), "bsf-claude-oneshot-"));
+    const scratch = mkdtempSync3(join7(tmpdir3(), "bsf-claude-oneshot-"));
     try {
       const res = await this.runSession(resolved, {
         role: "chief_of_staff",
@@ -17544,8 +17524,8 @@ var claudeCodeDriver = {
         prompt: opts.userPrompt,
         systemPrompt: opts.systemPrompt,
         workspaceDir: opts.cwd ?? scratch,
-        homeDir: join8(scratch, "home"),
-        outDir: join8(scratch, "out"),
+        homeDir: join7(scratch, "home"),
+        outDir: join7(scratch, "out"),
         budgetUsd: 1,
         readOnly: true,
         timeoutMs: opts.timeoutMs ?? 9e4
@@ -17561,16 +17541,58 @@ var claudeCodeDriver = {
 };
 
 // src/harness/drivers/codex.ts
-import { chmodSync, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync4, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync4, readFileSync as readFileSync4, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { join as join9 } from "node:path";
+import { join as join8 } from "node:path";
+function extractCodexRefreshToken(jsonText) {
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (typeof parsed["refresh_token"] === "string" && parsed["refresh_token"]) return parsed["refresh_token"];
+    const tokens = parsed["tokens"];
+    if (tokens && typeof tokens["refresh_token"] === "string" && tokens["refresh_token"]) return tokens["refresh_token"];
+    return null;
+  } catch {
+    return null;
+  }
+}
+function detectRotatedCodexAuth(originalSecret, updatedJsonText) {
+  const raw = originalSecret.trim();
+  const originalJson = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+  const prev = extractCodexRefreshToken(originalJson);
+  const next = extractCodexRefreshToken(updatedJsonText);
+  if (!next || next === prev) return null;
+  return Buffer.from(updatedJsonText, "utf8").toString("base64");
+}
+function maybeWriteBackRotatedCodexAuth(originalSecret, codexHome) {
+  const repo = process.env["GITHUB_REPOSITORY"];
+  if (!repo) return;
+  const authPath = join8(codexHome, "auth.json");
+  if (!existsSync3(authPath)) return;
+  try {
+    const updatedJson = readFileSync4(authPath, "utf8");
+    const rotatedB64 = detectRotatedCodexAuth(originalSecret, updatedJson);
+    if (!rotatedB64) return;
+    const res = spawnSync("gh", ["secret", "set", "FACTORY_HARNESS_AUTH", "--repo", repo], {
+      input: rotatedB64,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 2e4
+    });
+    if (res.status === 0) {
+      process.stdout.write("Persisted rotated Codex refresh token back to FACTORY_HARNESS_AUTH.\n");
+    } else {
+      process.stderr.write("Note: Codex rotated its refresh token, but FACTORY_HARNESS_AUTH could not be updated automatically (ensure the Factory App has secrets: write permission).\n");
+    }
+  } catch {
+  }
+}
 function prepareCodexAuth(resolved, codexHome) {
   mkdirSync4(codexHome, { recursive: true });
   const env = { CODEX_HOME: codexHome };
   if (resolved.auth === "subscription") {
     const raw = resolved.authSecret.trim();
     const jsonText = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
-    const authPath = join9(codexHome, "auth.json");
+    const authPath = join8(codexHome, "auth.json");
     writeFileSync6(authPath, jsonText, "utf8");
     if (process.platform !== "win32") chmodSync(authPath, 384);
   } else if (resolved.authSecret) {
@@ -17583,7 +17605,7 @@ var codexDriver = {
   binaryName: "codex",
   installCommand: "npm install -g @openai/codex",
   async runSession(resolved, opts) {
-    const codexHome = mkdtempSync4(join9(tmpdir4(), "bsf-codex-auth-"));
+    const codexHome = mkdtempSync4(join8(tmpdir4(), "bsf-codex-auth-"));
     try {
       const authEnv = prepareCodexAuth(resolved, codexHome);
       const env = buildCleanSubprocessEnv({
@@ -17597,7 +17619,7 @@ var codexDriver = {
 
 ${opts.prompt}
 
-(If \`${join9(opts.outDir, "steer.md")}\` appears while you work, read it for live notes from the repository owner.)` : opts.prompt;
+(If \`${join8(opts.outDir, "steer.md")}\` appears while you work, read it for live notes from the repository owner.)` : opts.prompt;
       const args = [
         "exec",
         "--json",
@@ -17623,11 +17645,14 @@ ${opts.prompt}
         spentUsd: resolved.billingMode === "subscription" ? 0 : out.spentUsd
       };
     } finally {
+      if (resolved.auth === "subscription" && resolved.authSecret) {
+        maybeWriteBackRotatedCodexAuth(resolved.authSecret, codexHome);
+      }
       rmSync5(codexHome, { recursive: true, force: true });
     }
   },
   async runOneShot(resolved, opts) {
-    const scratch = mkdtempSync4(join9(tmpdir4(), "bsf-codex-oneshot-"));
+    const scratch = mkdtempSync4(join8(tmpdir4(), "bsf-codex-oneshot-"));
     try {
       const res = await this.runSession(resolved, {
         role: "chief_of_staff",
@@ -17635,8 +17660,8 @@ ${opts.prompt}
         prompt: opts.userPrompt,
         systemPrompt: opts.systemPrompt,
         workspaceDir: opts.cwd ?? scratch,
-        homeDir: join9(scratch, "home"),
-        outDir: join9(scratch, "out"),
+        homeDir: join8(scratch, "home"),
+        outDir: join8(scratch, "out"),
         budgetUsd: 1,
         readOnly: true,
         timeoutMs: opts.timeoutMs ?? 9e4
@@ -17654,17 +17679,19 @@ ${opts.prompt}
 // src/harness/drivers/copilot.ts
 import { mkdtempSync as mkdtempSync5, rmSync as rmSync6 } from "node:fs";
 import { tmpdir as tmpdir5 } from "node:os";
-import { join as join10 } from "node:path";
+import { join as join9 } from "node:path";
 var copilotDriver = {
   id: "copilot",
   binaryName: "copilot",
   installCommand: "npm install -g @github/copilot",
   async runSession(resolved, opts) {
-    const ghToken = resolved.authSecret || process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
+    const patToken = resolved.authSecret.trim();
+    const ghToken = process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
       allowEnv: {
+        ...patToken ? { COPILOT_GITHUB_TOKEN: patToken } : {},
         ...ghToken ? { GITHUB_TOKEN: ghToken } : {},
         ...opts.extraEnv ?? {}
       }
@@ -17693,7 +17720,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
-      secrets: [ghToken, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+      secrets: [patToken, ghToken, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return {
       ...out,
@@ -17701,7 +17728,7 @@ ${opts.prompt}` : opts.prompt;
     };
   },
   async runOneShot(resolved, opts) {
-    const scratch = mkdtempSync5(join10(tmpdir5(), "bsf-copilot-oneshot-"));
+    const scratch = mkdtempSync5(join9(tmpdir5(), "bsf-copilot-oneshot-"));
     try {
       const res = await this.runSession(resolved, {
         role: "chief_of_staff",
@@ -17709,8 +17736,8 @@ ${opts.prompt}` : opts.prompt;
         prompt: opts.userPrompt,
         systemPrompt: opts.systemPrompt,
         workspaceDir: opts.cwd ?? scratch,
-        homeDir: join10(scratch, "home"),
-        outDir: join10(scratch, "out"),
+        homeDir: join9(scratch, "home"),
+        outDir: join9(scratch, "out"),
         budgetUsd: 1,
         readOnly: true,
         timeoutMs: opts.timeoutMs ?? 9e4
@@ -17728,7 +17755,7 @@ ${opts.prompt}` : opts.prompt;
 // src/harness/drivers/opencode.ts
 import { mkdirSync as mkdirSync5, mkdtempSync as mkdtempSync6, rmSync as rmSync7, writeFileSync as writeFileSync7 } from "node:fs";
 import { tmpdir as tmpdir6 } from "node:os";
-import { join as join11 } from "node:path";
+import { join as join10 } from "node:path";
 
 // src/harness/providers.ts
 var PROVIDER_PRESETS = [
@@ -17739,7 +17766,7 @@ var PROVIDER_PRESETS = [
     envVar: "ANTHROPIC_API_KEY",
     opencodePrefix: "anthropic",
     defaultModels: {
-      chief_of_staff: "opus",
+      chief_of_staff: "sonnet",
       builder: "opus",
       verifier: "sonnet",
       prose: "sonnet"
@@ -17996,11 +18023,11 @@ var opencodeDriver = {
     const allowEnv = { ...opts.extraEnv ?? {} };
     if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
     if (resolved.config.base_url) {
-      const cfgDir = join11(opts.homeDir, ".config", "opencode");
+      const cfgDir = join10(opts.homeDir, ".config", "opencode");
       mkdirSync5(cfgDir, { recursive: true });
       const providerKey = preset?.opencodePrefix ?? resolved.provider;
       writeFileSync7(
-        join11(cfgDir, "opencode.json"),
+        join10(cfgDir, "opencode.json"),
         `${JSON.stringify({
           $schema: "https://opencode.ai/config.json",
           provider: {
@@ -18043,7 +18070,7 @@ ${opts.prompt}` : opts.prompt;
     });
   },
   async runOneShot(resolved, opts) {
-    const scratch = mkdtempSync6(join11(tmpdir6(), "bsf-opencode-oneshot-"));
+    const scratch = mkdtempSync6(join10(tmpdir6(), "bsf-opencode-oneshot-"));
     try {
       const res = await this.runSession(resolved, {
         role: "chief_of_staff",
@@ -18051,8 +18078,8 @@ ${opts.prompt}` : opts.prompt;
         prompt: opts.userPrompt,
         systemPrompt: opts.systemPrompt,
         workspaceDir: opts.cwd ?? scratch,
-        homeDir: join11(scratch, "home"),
-        outDir: join11(scratch, "out"),
+        homeDir: join10(scratch, "home"),
+        outDir: join10(scratch, "out"),
         budgetUsd: 1,
         readOnly: true,
         timeoutMs: opts.timeoutMs ?? 9e4
@@ -18070,8 +18097,8 @@ ${opts.prompt}` : opts.prompt;
 // src/harness/detect.ts
 import { execFileSync } from "node:child_process";
 import { existsSync as existsSync4 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { join as join12 } from "node:path";
+import { homedir } from "node:os";
+import { join as join11 } from "node:path";
 function hasBinary(bin) {
   try {
     const cmd = process.platform === "win32" ? "where" : "which";
@@ -18083,13 +18110,13 @@ function hasBinary(bin) {
 }
 function detectLocalHarnesses(opts = {}) {
   const env = opts.env ?? process.env;
-  const home = opts.home ?? homedir2();
+  const home = opts.home ?? homedir();
   const binOk = opts.checkBin ?? hasBinary;
   const results = [];
   const claudeActive = Boolean(env["CLAUDECODE"] || env["CLAUDE_CODE"] || env["CLAUDE_CODE_ENTRYPOINT"] || env["CLAUDE_CODE_SESSION"]);
   const claudeCli = binOk("claude");
   const claudeAuth = Boolean(
-    env["CLAUDE_CODE_OAUTH_TOKEN"] || env["ANTHROPIC_API_KEY"] || existsSync4(join12(home, ".claude", ".credentials.json")) || existsSync4(join12(home, ".claude.json"))
+    env["CLAUDE_CODE_OAUTH_TOKEN"] || env["ANTHROPIC_API_KEY"] || existsSync4(join11(home, ".claude", ".credentials.json")) || existsSync4(join11(home, ".claude.json"))
   );
   if (claudeActive || claudeCli || claudeAuth) {
     results.push({
@@ -18104,8 +18131,8 @@ function detectLocalHarnesses(opts = {}) {
   }
   const codexActive = Boolean(env["CODEX_SANDBOX"] || env["CODEX_THREAD_ID"] || env["CODEX_CLI"] || env["CODEX_HOME"]);
   const codexCli = binOk("codex");
-  const codexHome = env["CODEX_HOME"] ?? join12(home, ".codex");
-  const codexAuth = existsSync4(join12(codexHome, "auth.json")) || Boolean(env["OPENAI_API_KEY"]);
+  const codexHome = env["CODEX_HOME"] ?? join11(home, ".codex");
+  const codexAuth = existsSync4(join11(codexHome, "auth.json")) || Boolean(env["OPENAI_API_KEY"]);
   if (codexActive || codexCli || codexAuth) {
     results.push({
       id: "codex",
@@ -18114,14 +18141,14 @@ function detectLocalHarnesses(opts = {}) {
       activeInEnv: codexActive,
       cliInstalled: codexCli,
       localAuthFound: codexAuth,
-      detail: codexActive ? "Active harness in current session" : existsSync4(join12(codexHome, "auth.json")) ? "ChatGPT auth.json found" : "CLI installed"
+      detail: codexActive ? "Active harness in current session" : existsSync4(join11(codexHome, "auth.json")) ? "ChatGPT auth.json found" : "CLI installed"
     });
   }
   const agyActive = Boolean(
     env["ANTIGRAVITY_AGENT"] || env["ANTIGRAVITY_CLI"] || env["AGY_SESSION_ID"] || env["AGY_WORKSPACE"] || env["TERM_PROGRAM"] && /antigravity/i.test(env["TERM_PROGRAM"])
   );
   const agyCli = binOk("agy");
-  const agyAuth = existsSync4(join12(home, ".gemini", "antigravity")) || existsSync4(join12(home, ".gemini", "antigravity-cli", "settings.json"));
+  const agyAuth = existsSync4(join11(home, ".gemini", "antigravity")) || existsSync4(join11(home, ".gemini", "antigravity-cli", "settings.json"));
   if (agyActive || agyCli || agyAuth) {
     results.push({
       id: "antigravity",
@@ -18135,8 +18162,8 @@ function detectLocalHarnesses(opts = {}) {
   }
   const copilotActive = Boolean(env["GITHUB_COPILOT"] || env["COPILOT_CLI"] || env["GH_COPILOT"]);
   const copilotCli = binOk("copilot") || binOk("gh");
-  const copilotAuth = existsSync4(join12(home, ".config", "github-copilot")) || existsSync4(join12(home, ".config", "gh", "hosts.yml"));
-  if (copilotActive || binOk("copilot") || copilotCli && existsSync4(join12(home, ".config", "github-copilot"))) {
+  const copilotAuth = existsSync4(join11(home, ".config", "github-copilot")) || existsSync4(join11(home, ".config", "gh", "hosts.yml"));
+  if (copilotActive || binOk("copilot") || copilotCli && existsSync4(join11(home, ".config", "github-copilot"))) {
     results.push({
       id: "copilot",
       label: "GitHub Copilot",
@@ -18251,11 +18278,11 @@ function hasHarnessAuth(resolved) {
   return resolved.authSecret.length > 0;
 }
 function candidateBinDirs() {
-  const home = homedir3();
-  const dirs = [join13(home, ".local", "bin"), join13(home, ".opencode", "bin")];
+  const home = homedir2();
+  const dirs = [join12(home, ".local", "bin"), join12(home, ".opencode", "bin")];
   if (process.platform === "win32") {
     const localAppData = process.env["LOCALAPPDATA"];
-    if (localAppData) dirs.push(join13(localAppData, "agy", "bin"));
+    if (localAppData) dirs.push(join12(localAppData, "agy", "bin"));
   }
   return dirs.filter((d) => existsSync5(d));
 }
@@ -18296,7 +18323,7 @@ function ensureHarnessCli(factoryConfig) {
   if (isHarnessBinaryInstalled(drv.binaryName)) {
     return { driver: drv.id, installed: true, message: `${drv.binaryName} CLI is already installed.` };
   }
-  const res = spawnSync(drv.installCommand, { shell: true, stdio: "inherit", timeout: 18e4 });
+  const res = spawnSync2(drv.installCommand, { shell: true, stdio: "inherit", timeout: 18e4 });
   if (res.status !== 0) {
     throw new Error(`Failed to install ${drv.binaryName} CLI via \`${drv.installCommand}\` (exit ${res.status ?? 1}).`);
   }
@@ -18304,7 +18331,7 @@ function ensureHarnessCli(factoryConfig) {
   if (!isHarnessBinaryInstalled(drv.binaryName)) {
     throw new Error(`Installed ${drv.binaryName} via \`${drv.installCommand}\`, but \`${drv.binaryName}\` is still not on PATH.`);
   }
-  const ver = spawnSync(drv.binaryName, ["--version"], {
+  const ver = spawnSync2(drv.binaryName, ["--version"], {
     shell: process.platform === "win32",
     encoding: "utf8",
     timeout: 15e3
@@ -18326,7 +18353,7 @@ async function runOneShotText(resolved, opts) {
 // src/sandbox/supervisor.ts
 import { execFileSync as execFileSync3, spawn as spawn4 } from "node:child_process";
 import { existsSync as existsSync6, mkdirSync as mkdirSync6, readFileSync as readFileSync5, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join14, resolve as resolve2 } from "node:path";
+import { join as join13, resolve as resolve2 } from "node:path";
 var LIVE_KEY_PATTERNS = [
   /\bsk_live_[A-Za-z0-9]{16,}/,
   /\brk_live_[A-Za-z0-9]{16,}/,
@@ -18343,7 +18370,7 @@ function detectLiveKey(name, value) {
   return null;
 }
 function loadSandboxRecipe(repoDir) {
-  const file = join14(repoDir, ".factory", "sandbox", "sandbox.json");
+  const file = join13(repoDir, ".factory", "sandbox", "sandbox.json");
   if (!existsSync6(file)) throw new Error(`Missing ${file}.`);
   return assertValid("sandbox", JSON.parse(readFileSync5(file, "utf8")));
 }
@@ -18649,7 +18676,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
     }
   }
   renderEnvCheatSheet(repoDir, outDir) {
-    const verifyGuidePath = join14(repoDir, ".factory", "sandbox", "how-to-verify.md");
+    const verifyGuidePath = join13(repoDir, ".factory", "sandbox", "how-to-verify.md");
     const verifyGuide = existsSync6(verifyGuidePath) ? readFileSync5(verifyGuidePath, "utf8").trim() : "Exercise the built artifact directly and capture proof into `/out/media/`.";
     const lines = [
       "# Environment Cheat Sheet",
@@ -18657,8 +18684,8 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       `- **Active services:** ${this.recipe.services.length > 0 ? this.recipe.services.map((s) => `${s.name}${s.port ? ` (port ${s.port})` : ""}`).join(", ") : "none"}`,
       `- **Active daemons:** ${this.recipe.daemons.length > 0 ? this.recipe.daemons.map((d) => `${d.name}${d.port ? ` (port ${d.port})` : ""}`).join(", ") : "none"}`,
       `- **Declared checks:** ${this.recipe.checks.length > 0 ? this.recipe.checks.map((c) => `\`${c.name}\`: \`${c.command}\``).join("; ") : "none"}`,
-      `- **Proof output directory:** \`${join14(outDir, "media")}\``,
-      `- **Result JSON path:** \`${join14(outDir, "result.json")}\``,
+      `- **Proof output directory:** \`${join13(outDir, "media")}\``,
+      `- **Result JSON path:** \`${join13(outDir, "result.json")}\``,
       "",
       "## How to Verify This Repository",
       "",
@@ -18666,7 +18693,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       ""
     ];
     mkdirSync6(outDir, { recursive: true });
-    writeFileSync8(join14(outDir, "env.md"), lines.join("\n"), "utf8");
+    writeFileSync8(join13(outDir, "env.md"), lines.join("\n"), "utf8");
     return lines.join("\n");
   }
 };
@@ -18675,7 +18702,7 @@ ${last?.stderr || last?.stdout || "unknown"}`);
 import { createHash } from "node:crypto";
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { existsSync as existsSync7, readdirSync as readdirSync3, readFileSync as readFileSync6, statSync } from "node:fs";
-import { join as join15, relative } from "node:path";
+import { join as join14, relative } from "node:path";
 
 // ../node_modules/balanced-match/dist/esm/index.js
 var range = (a, b, str) => {
@@ -21317,7 +21344,7 @@ minimatch.unescape = unescape;
 function walkFiles(dir, root, out = []) {
   for (const entry of readdirSync3(dir, { withFileTypes: true })) {
     if (entry.name === ".git" || entry.name === "node_modules") continue;
-    const full = join15(dir, entry.name);
+    const full = join14(dir, entry.name);
     if (entry.isDirectory()) walkFiles(full, root, out);
     else if (entry.isFile()) out.push(relative(root, full).replace(/\\/g, "/"));
   }
@@ -21333,7 +21360,7 @@ function computeSandboxCacheKey(repoDir, recipe) {
     const allFiles = walkFiles(repoDir, repoDir).sort();
     for (const rel of allFiles) {
       if (patterns.some((p) => minimatch(rel, p, { dot: true }))) {
-        const full = join15(repoDir, rel);
+        const full = join14(repoDir, rel);
         if (statSync(full).size <= 10 * 1024 * 1024) {
           hash.update(`file:${rel}
 `);
@@ -21370,10 +21397,10 @@ function tryPullSandboxImage(opts) {
 
 // src/guardrails/engine.ts
 import { existsSync as existsSync8, mkdirSync as mkdirSync7, readFileSync as readFileSync7, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname2, join as join16 } from "node:path";
+import { dirname as dirname2, join as join15 } from "node:path";
 var import_yaml = __toESM(require_dist2(), 1);
 function loadGuardrails(repoDir) {
-  const file = join16(repoDir, ".factory", "guardrails", "guardrails.yaml");
+  const file = join15(repoDir, ".factory", "guardrails", "guardrails.yaml");
   if (!existsSync8(file)) return { schema: "guardrails/2", guardrails: [] };
   return assertValid("guardrails", import_yaml.default.parse(readFileSync7(file, "utf8")));
 }
@@ -21420,7 +21447,7 @@ async function runProseGuardrails(opts) {
   if (matched.length === 0 || opts.changedFiles.length === 0) return { ok: true, ran: 0, failures: [] };
   const fileSnippets = [];
   for (const rel of opts.changedFiles.slice(0, 30)) {
-    const full = join16(opts.repoDir, rel);
+    const full = join15(opts.repoDir, rel);
     if (!existsSync8(full)) continue;
     try {
       fileSnippets.push(`### ${rel}
@@ -21509,10 +21536,10 @@ function renderGuardrailsMarkdown(list) {
 }
 function writeGuardrailsWithCopy(repoDir, list) {
   assertValid("guardrails", list);
-  const dir = join16(repoDir, ".factory", "guardrails");
+  const dir = join15(repoDir, ".factory", "guardrails");
   mkdirSync7(dir, { recursive: true });
-  writeFileSync9(join16(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
-  writeFileSync9(join16(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
+  writeFileSync9(join15(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
+  writeFileSync9(join15(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
 }
 function checkDiffPolicy(changedFiles, pipeline, policy) {
   const allowed = new Set(policy.pipelines[pipeline].may_change);
@@ -22108,7 +22135,7 @@ async function deleteInboxRef(gh, ref) {
 // src/state/store.ts
 var import_yaml2 = __toESM(require_dist2(), 1);
 import { existsSync as existsSync9, readFileSync as readFileSync8 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join16 } from "node:path";
 function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   return {
     schema: "state/1",
@@ -22122,12 +22149,12 @@ function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   };
 }
 function loadFactoryConfig(repoDir) {
-  const file = join17(repoDir, ".factory", "definition", "factory.yaml");
+  const file = join16(repoDir, ".factory", "definition", "factory.yaml");
   if (!existsSync9(file)) throw new Error(`Missing ${file}.`);
   return assertValid("factory", import_yaml2.default.parse(readFileSync8(file, "utf8")));
 }
 function loadPolicyConfig(repoDir) {
-  const file = join17(repoDir, ".factory", "definition", "policy.yaml");
+  const file = join16(repoDir, ".factory", "definition", "policy.yaml");
   if (!existsSync9(file)) throw new Error(`Missing ${file}.`);
   return assertValid("policy", import_yaml2.default.parse(readFileSync8(file, "utf8")));
 }
@@ -22486,15 +22513,15 @@ function renderDefinitionEditPrBody(input) {
 
 // src/work/pr-presenter.ts
 import { existsSync as existsSync10, readFileSync as readFileSync9 } from "node:fs";
-import { join as join18 } from "node:path";
+import { join as join17 } from "node:path";
 var GENERIC_SCHEDULED_TITLE_RE = /^scheduled\s+(hardening|gardening|codebase|maintenance|guardrail)/i;
 function isGenericScheduledTitle(title) {
   return GENERIC_SCHEDULED_TITLE_RE.test(title.trim());
 }
 function loadPrPresenterPrompt(repoDir) {
   for (const p of [
-    join18(repoDir, ".factory", "prompts", "pr-presenter.md"),
-    join18(repoDir, "templates", "prompts", "pr-presenter.md")
+    join17(repoDir, ".factory", "prompts", "pr-presenter.md"),
+    join17(repoDir, "templates", "prompts", "pr-presenter.md")
   ]) {
     if (existsSync10(p)) return readFileSync9(p, "utf8").trim();
   }
@@ -22777,12 +22804,12 @@ function isTextMediaKind(kind) {
   return kind === "text" || kind === "json" || kind === "svg" || kind === "cast" || kind === "jsx";
 }
 function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
-  const mediaDir = join19(outDir, "media");
+  const mediaDir = join18(outDir, "media");
   if (!existsSync11(mediaDir)) return { records: [], uploads: [] };
   const records = [];
   const uploads = [];
   for (const name of readdirSync4(mediaDir).sort()) {
-    const full = join19(mediaDir, name);
+    const full = join18(mediaDir, name);
     if (!statSync2(full).isFile()) continue;
     const kind = classifyMediaKind(name);
     const bytes = readFileSync10(full);
@@ -22809,16 +22836,16 @@ function parseShortStat(shortstat) {
   };
 }
 function loadPromptTemplate(repoDir, name) {
-  for (const p of [join19(repoDir, ".factory", "prompts", name), join19(repoDir, "templates", "prompts", name)]) {
+  for (const p of [join18(repoDir, ".factory", "prompts", name), join18(repoDir, "templates", "prompts", name)]) {
     if (existsSync11(p)) return readFileSync10(p, "utf8").trim();
   }
   return name === "builder.md" ? 'Complete the task cleanly, verify it yourself, and write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"..."}.' : 'Independently verify the built artifact from the spec and write $BSF_OUT_DIR/result.json as {"verdict":"pass"|"fail"|"blocked","breakdown":"..."}.';
 }
 function findClaudeSessionFile(homeDir, sessionId) {
-  const projectsDir = join19(homeDir, ".claude", "projects");
+  const projectsDir = join18(homeDir, ".claude", "projects");
   if (!existsSync11(projectsDir)) return null;
   for (const sub of readdirSync4(projectsDir)) {
-    const candidate = join19(projectsDir, sub, `${sessionId}.jsonl`);
+    const candidate = join18(projectsDir, sub, `${sessionId}.jsonl`);
     if (existsSync11(candidate)) return candidate;
   }
   return null;
@@ -22871,10 +22898,10 @@ async function runWorkSupervisor(opts) {
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null
   });
-  const scratchRoot = join19(tmpdir7(), `bsf-run-${runId}`);
-  const builderHome = join19(scratchRoot, "builder-home");
-  const verifierHome = join19(scratchRoot, "verifier-home");
-  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join19(scratchRoot, "bsf-workspace"));
+  const scratchRoot = join18(tmpdir7(), `bsf-run-${runId}`);
+  const builderHome = join18(scratchRoot, "builder-home");
+  const verifierHome = join18(scratchRoot, "verifier-home");
+  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join18(scratchRoot, "bsf-workspace"));
   mkdirSync8(builderHome, { recursive: true });
   mkdirSync8(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
@@ -22904,9 +22931,9 @@ async function runWorkSupervisor(opts) {
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
-          const sessDir = join19(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
+          const sessDir = join18(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
           mkdirSync8(sessDir, { recursive: true });
-          writeFileSync10(join19(sessDir, `${builderSessionId}.jsonl`), restored);
+          writeFileSync10(join18(sessDir, `${builderSessionId}.jsonl`), restored);
         } catch {
           builderSessionId = null;
         }
@@ -22923,9 +22950,9 @@ async function runWorkSupervisor(opts) {
         live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
         await live.flush();
         const runOneCandidate = async (candidate) => {
-          const wtDir = join19(scratchRoot, `tournament-${candidate}`);
-          const cHome = join19(scratchRoot, `tournament-home-${candidate}`);
-          const cOut = join19(scratchRoot, `attempt-1-builder-${candidate}-out`);
+          const wtDir = join18(scratchRoot, `tournament-${candidate}`);
+          const cHome = join18(scratchRoot, `tournament-home-${candidate}`);
+          const cOut = join18(scratchRoot, `attempt-1-builder-${candidate}-out`);
           gitOut(opts.repoDir, ["worktree", "add", "--detach", wtDir, baseSha]);
           const cEnvSheet = supervisor.renderEnvCheatSheet(wtDir, cOut);
           const cPrompt = `${item.spec_markdown}
@@ -23043,7 +23070,7 @@ ${sel.selected.failureSummary}`,
           }
           live.setStage("Blind Verifier \u2014 Tournament Judge (Attempt 1)", attempt, maxAttempts);
           await live.flush();
-          const judgeOutDir = join19(scratchRoot, "attempt-1-verifier-out");
+          const judgeOutDir = join18(scratchRoot, "attempt-1-verifier-out");
           const judgeTarget = sel.selected;
           const judgeEnvSheet = supervisor.renderEnvCheatSheet(judgeTarget.worktreeDir, judgeOutDir);
           const runtimeRules2 = matchingRuntimeGuardrails(judgeTarget.changedFiles, guardrails);
@@ -23118,7 +23145,7 @@ ${sel.selected.failureSummary}`,
           }
         }
       }
-      const attemptOut = join19(scratchRoot, `attempt-${attempt}-builder-out`);
+      const attemptOut = join18(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
@@ -23139,7 +23166,7 @@ ${envSheet}`;
         outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
         omitThinking,
-        budgetFile: join19(opts.repoDir, ".bsf-budget"),
+        budgetFile: join18(opts.repoDir, ".bsf-budget"),
         resumeSessionId: builderSessionId,
         timeoutMs: config.limits.step_time_budget_sec * 1e3,
         forbiddenSecrets,
@@ -23159,7 +23186,7 @@ ${envSheet}`;
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
-      rmSync8(join19(opts.repoDir, ".bsf-budget"), { force: true });
+      rmSync8(join18(opts.repoDir, ".bsf-budget"), { force: true });
       const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}
 ${builderOut.stderr}
 ${builderResult.report}`);
@@ -23265,8 +23292,8 @@ ${f.detail}`);
       }
       live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const verifierWorktree = join19(scratchRoot, `verifier-worktree-${attempt}`);
-      const verifierOut = join19(scratchRoot, `attempt-${attempt}-verifier-out`);
+      const verifierWorktree = join18(scratchRoot, `verifier-worktree-${attempt}`);
+      const verifierOut = join18(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
@@ -23591,13 +23618,13 @@ ${presenter.revisionNote}`
 
 // src/chat/chief-of-staff.ts
 import { existsSync as existsSync12, mkdirSync as mkdirSync9, readdirSync as readdirSync5, readFileSync as readFileSync11, rmSync as rmSync9, statSync as statSync3, writeFileSync as writeFileSync11 } from "node:fs";
-import { basename, extname as extname2, join as join20, posix } from "node:path";
+import { basename, extname as extname2, join as join19, posix } from "node:path";
 import { tmpdir as tmpdir8 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
-  for (const p of [join20(repoDir, ".factory", "prompts", "chief-of-staff.md"), join20(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
+  for (const p of [join19(repoDir, ".factory", "prompts", "chief-of-staff.md"), join19(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
     if (existsSync12(p)) return readFileSync11(p, "utf8").trim();
   }
   return "You are the Software Factory Chief of Staff. Answer questions plainly, propose specs for work, or delegate directly when asked.";
@@ -23650,7 +23677,7 @@ function collectFilesRecursive(dir, prefix2 = "") {
   const out = [];
   for (const name of readdirSync5(dir).sort()) {
     if (name.startsWith(".")) continue;
-    const full = join20(dir, name);
+    const full = join19(dir, name);
     const st = statSync3(full);
     const rel = prefix2 ? `${prefix2}/${name}` : name;
     if (st.isDirectory()) out.push(...collectFilesRecursive(full, rel));
@@ -23659,7 +23686,7 @@ function collectFilesRecursive(dir, prefix2 = "") {
   return out;
 }
 function collectChatArtifacts(opts) {
-  const artifactsDir = join20(opts.outDir, "artifacts");
+  const artifactsDir = join19(opts.outDir, "artifacts");
   const files = collectFilesRecursive(artifactsDir);
   const records = [];
   const uploads = [];
@@ -23739,7 +23766,7 @@ function validateDefinitionEdits(opts) {
       errors.push(`Schema validation failed for ${norm}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
     }
-    const abs = join20(opts.repoDir, norm);
+    const abs = join19(opts.repoDir, norm);
     const prev = existsSync12(abs) ? readFileSync11(abs, "utf8") : void 0;
     resolved.push({
       path: norm,
@@ -23748,7 +23775,7 @@ function validateDefinitionEdits(opts) {
     });
   }
   if (syncedGuardrailsMd !== null && !resolved.some((e) => e.path === ".factory/guardrails/GUARDRAILS.md")) {
-    const mdAbs = join20(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
+    const mdAbs = join19(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
     const prevMd = existsSync12(mdAbs) ? readFileSync11(mdAbs, "utf8") : void 0;
     resolved.push({
       path: ".factory/guardrails/GUARDRAILS.md",
@@ -24016,11 +24043,11 @@ async function handleChatTurn(opts) {
   const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join20(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
-  const homeDir = join20(scratchDir, "home");
-  const inDir = join20(scratchDir, "in");
-  const outDir = join20(scratchDir, "out");
-  const artifactsDir = join20(outDir, "artifacts");
+  const scratchDir = join19(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const homeDir = join19(scratchDir, "home");
+  const inDir = join19(scratchDir, "in");
+  const outDir = join19(scratchDir, "out");
+  const artifactsDir = join19(outDir, "artifacts");
   mkdirSync9(homeDir, { recursive: true });
   mkdirSync9(inDir, { recursive: true });
   mkdirSync9(artifactsDir, { recursive: true });
@@ -24030,7 +24057,7 @@ async function handleChatTurn(opts) {
     try {
       const rawB64 = await opts.store.media.read(att.path);
       if (!rawB64) continue;
-      const localPath = join20(inDir, sanitizeFilename(att.name));
+      const localPath = join19(inDir, sanitizeFilename(att.name));
       writeFileSync11(localPath, Buffer.from(rawB64, "base64"));
       materializedFiles.push(`- \`${localPath}\` (${att.mime}, ${att.size} bytes)`);
     } catch {
@@ -24071,7 +24098,9 @@ async function handleChatTurn(opts) {
       extraEnv: { BSF_IN_DIR: inDir },
       onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s)
     });
-    const parsed = parseChiefReply(run2.finalText);
+    const classifiedError = run2.exitCode !== 0 || !run2.finalText.trim() ? classifyHarnessError(harness.driver, `${run2.finalText}
+${run2.stderr}`) : null;
+    const parsed = classifiedError ? { reply: classifiedError } : parseChiefReply(run2.finalText);
     const turnSpent = run2.spentUsd;
     await opts.store.recordSpend(turnSpent);
     const turnId = `t_${ulid()}`;
@@ -24306,7 +24335,7 @@ async function runChiefOfStaff(opts) {
           });
         }
       }
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 750));
     }
   } finally {
     await store.setWarmChat(null).catch(() => void 0);
@@ -24374,8 +24403,8 @@ ${f.detail}`);
 var import_yaml4 = __toESM(require_dist2(), 1);
 import { execFileSync as execFileSync7 } from "node:child_process";
 import { existsSync as existsSync13, readFileSync as readFileSync12, writeFileSync as writeFileSync12 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { join as join21 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { join as join20 } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 function isRepoPublic(repo, cwd) {
@@ -24397,7 +24426,7 @@ function setGitHubVar(name, value, repo, cwd) {
   execFileSync7("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
 }
 function writeHarnessToFactoryYaml(repoDir, harness, models) {
-  const path2 = join21(repoDir, ".factory", "definition", "factory.yaml");
+  const path2 = join20(repoDir, ".factory", "definition", "factory.yaml");
   if (!existsSync13(path2)) return;
   const doc = import_yaml4.default.parse(readFileSync12(path2, "utf8"));
   doc["harness"] = {
@@ -24412,7 +24441,7 @@ function writeHarnessToFactoryYaml(repoDir, harness, models) {
 }
 function enableCopilotPermissionInWorkflows(repoDir) {
   for (const wf of ["factory-work.yml", "factory-chat.yml", "factory-check.yml"]) {
-    const p = join21(repoDir, ".github", "workflows", wf);
+    const p = join20(repoDir, ".github", "workflows", wf);
     if (!existsSync13(p)) continue;
     const raw = readFileSync12(p, "utf8");
     if (raw.includes("copilot-requests:")) continue;
@@ -24420,16 +24449,36 @@ function enableCopilotPermissionInWorkflows(repoDir) {
     if (updated !== raw) writeFileSync12(p, updated, "utf8");
   }
 }
-function readLocalCodexAuthB64(home = homedir4()) {
-  const codexHome = process.env["CODEX_HOME"] ?? join21(home, ".codex");
-  const authPath = join21(codexHome, "auth.json");
+function readLocalCodexAuthB64(home = homedir3()) {
+  const codexHome = process.env["CODEX_HOME"] ?? join20(home, ".codex");
+  const authPath = join20(codexHome, "auth.json");
   if (!existsSync13(authPath)) return null;
   return Buffer.from(readFileSync12(authPath, "utf8"), "utf8").toString("base64");
 }
 function resolveLocalClaudeSubscriptionAuth() {
   const fromEnv = process.env["CLAUDE_CODE_OAUTH_TOKEN"]?.trim();
   if (fromEnv && fromEnv.startsWith("sk-ant-oat")) return fromEnv;
-  return readLocalClaudeCredentialsB64();
+  return null;
+}
+function hasRemoteSecret(name, repo, cwd) {
+  try {
+    const args = ["secret", "list", ...repo ? ["--repo", repo] : []];
+    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return new RegExp(`^${name}\\b`, "m").test(out);
+  } catch {
+    return false;
+  }
+}
+function isRepoOwnedByOrg(repo, cwd) {
+  try {
+    const args = repo ? ["api", `repos/${repo}`, "--jq", ".owner.type"] : ["repo", "view", "--json", "owner", "-q", ".owner.__typename"];
+    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (/organization/i.test(out)) return true;
+    if (/user/i.test(out)) return false;
+    return null;
+  } catch {
+    return null;
+  }
 }
 async function runHarnessSmokeTest(repoDir, overrideSecret) {
   const cfg = loadFactoryConfig(repoDir);
@@ -24471,9 +24520,13 @@ async function runConnectCommand(opts) {
     }
     if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
       const tok = resolveLocalClaudeSubscriptionAuth();
-      if (!tok) throw new Error("No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). Sign into Claude Code locally first, then re-run `bsf connect --refresh`.");
+      if (!tok) {
+        throw new Error(
+          "Set CLAUDE_CODE_OAUTH_TOKEN to a 1-year token from `claude setup-token` (run in your terminal), or upload it directly with `gh secret set FACTORY_HARNESS_AUTH`."
+        );
+      }
       if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
-      stdout.write("Refreshed Claude Code subscription credentials and uploaded FACTORY_HARNESS_AUTH.\n");
+      stdout.write("Uploaded 1-year Claude Code setup token to FACTORY_HARNESS_AUTH.\n");
       return;
     }
     stdout.write(`Current harness (${resolved.label}) does not use a refreshable OAuth token. Run \`bsf connect\` to reconfigure.
@@ -24564,10 +24617,11 @@ async function runConnectCommand(opts) {
         secretValue = (await rl.question(`Paste your ${envVar}: `)).trim();
       }
     }
-    if ((auth === "subscription" || auth === "api_key") && !secretValue) {
+    const remoteSecretAlreadySet = !opts.skipSecretUpload && hasRemoteSecret("FACTORY_HARNESS_AUTH", opts.repo, opts.repoDir);
+    if ((auth === "subscription" || auth === "api_key") && !secretValue && !remoteSecretAlreadySet) {
       if (driver === "claude-code" && auth === "subscription") {
         throw new Error(
-          "No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). Sign into Claude Code locally first (`claude`), then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`."
+          "Claude Code cloud auth requires a 1-year token from `claude setup-token` (never the laptop's temporary ~/.claude/.credentials.json, which revokes when your laptop refreshes). Run `claude setup-token` in your terminal, then either run `gh secret set FACTORY_HARNESS_AUTH` or pass it via CLAUDE_CODE_OAUTH_TOKEN / --api-key and re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`."
         );
       }
       throw new Error(
@@ -24584,7 +24638,16 @@ async function runConnectCommand(opts) {
     writeHarnessToFactoryYaml(opts.repoDir, harnessConfig, preset?.defaultModels);
     if (driver === "copilot") {
       enableCopilotPermissionInWorkflows(opts.repoDir);
-      stdout.write("Configured GitHub Copilot CLI (zero secrets needed \u2014 uses GITHUB_TOKEN with copilot-requests: write).\n");
+      const isOrg = isRepoOwnedByOrg(opts.repo, opts.repoDir);
+      const copilotPat = secretValue || process.env["COPILOT_GITHUB_TOKEN"]?.trim() || "";
+      if (copilotPat && !opts.skipSecretUpload) {
+        setGitHubSecret("FACTORY_HARNESS_AUTH", copilotPat, opts.repo, opts.repoDir);
+        stdout.write("Configured GitHub Copilot CLI with fine-grained PAT (COPILOT_GITHUB_TOKEN via FACTORY_HARNESS_AUTH).\n");
+      } else if (isOrg === false) {
+        stdout.write("Configured GitHub Copilot CLI workflows. Note: on personal (non-org) repositories, Copilot CLI requires a fine-grained PAT with the `Copilot Requests` permission saved in FACTORY_HARNESS_AUTH (pass via --api-key or COPILOT_GITHUB_TOKEN).\n");
+      } else {
+        stdout.write("Configured GitHub Copilot CLI (zero secrets needed on org repos with Copilot CLI org billing enabled \u2014 uses GITHUB_TOKEN with copilot-requests: write).\n");
+      }
     } else if (auth === "self_hosted") {
       if (!opts.skipSecretUpload) {
         try {
@@ -24597,6 +24660,9 @@ async function runConnectCommand(opts) {
       setGitHubSecret("FACTORY_HARNESS_AUTH", secretValue, opts.repo, opts.repoDir);
       stdout.write(`Uploaded FACTORY_HARNESS_AUTH for ${driver} (${provider}, ${auth}).
 `);
+      if (driver === "codex" && auth === "subscription") {
+        stdout.write("Tip: For zero-collision Codex cloud runs, mint a dedicated login with `CODEX_HOME=/tmp/bsf-codex codex login --device-auth` so your laptop never collides with GitHub Actions; rotated refresh tokens are written back automatically when the Factory App has `secrets: write`.\n");
+      }
     }
     if (!opts.skipSmokeTest && (secretValue || auth === "github_token" || auth === "self_hosted")) {
       const drv = getHarnessDriver(driver);
@@ -24820,9 +24886,9 @@ async function handleMainlinePush(opts) {
 
 // src/commands/schedule.ts
 import { existsSync as existsSync14, readFileSync as readFileSync13 } from "node:fs";
-import { join as join22 } from "node:path";
+import { join as join21 } from "node:path";
 function readTrustedFactoryRepo(repoDir) {
-  const wf = join22(repoDir, ".github", "workflows", "factory-schedule.yml");
+  const wf = join21(repoDir, ".github", "workflows", "factory-schedule.yml");
   if (!existsSync14(wf)) return null;
   const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync13(wf, "utf8"));
   return m?.[1] ?? null;
@@ -24909,14 +24975,14 @@ async function runScheduleJob(opts) {
 // src/local/memex-sync.ts
 import { execFileSync as execFileSync8 } from "node:child_process";
 import { chmodSync as chmodSync3, existsSync as existsSync17, mkdirSync as mkdirSync12, readFileSync as readFileSync15, writeFileSync as writeFileSync15 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { dirname as dirname4, join as join25, resolve as resolve3 } from "node:path";
+import { homedir as homedir6 } from "node:os";
+import { dirname as dirname4, join as join24, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
 import { createHash as createHash2 } from "node:crypto";
 import { appendFileSync as appendFileSync3, existsSync as existsSync15, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync10, statSync as statSync4, writeFileSync as writeFileSync13 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { dirname as dirname3, join as join23 } from "node:path";
+import { homedir as homedir4 } from "node:os";
+import { dirname as dirname3, join as join22 } from "node:path";
 
 // src/commands/corrections.ts
 function redact(text) {
@@ -25031,14 +25097,14 @@ function captureLocal(input, who, now) {
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
-var saidPath = (repo, home = homedir5()) => join23(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+var saidPath = (repo, home = homedir4()) => join22(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
   if (!existsSync15(path2)) return false;
   rmSync10(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
-var seenPath = (home = homedir5()) => join23(home, ".cache", "bsf", "sent-corrections.json");
+var seenPath = (home = homedir4()) => join22(home, ".cache", "bsf", "sent-corrections.json");
 function readSent(path2 = seenPath()) {
   let doc;
   try {
@@ -25087,8 +25153,8 @@ function renderSent(sent) {
 import { createHash as createHash3 } from "node:crypto";
 import { spawn as spawn5 } from "node:child_process";
 import { chmodSync as chmodSync2, existsSync as existsSync16, mkdirSync as mkdirSync11, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
-import { homedir as homedir6, tmpdir as tmpdir9 } from "node:os";
-import { join as join24 } from "node:path";
+import { homedir as homedir5, tmpdir as tmpdir9 } from "node:os";
+import { join as join23 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
   { platform: "win32", arch: "x64", file: "memex-0.36.0-windows-x86_64.zip", sha256: "f834c651c27f5b4d0a17ba36d791841c262986c4f04cd7b3cf89bf83b74d5afe" },
@@ -25118,7 +25184,7 @@ async function memexVersionOk(binary) {
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
   for (const e of readdirSync6(dir, { withFileTypes: true })) {
-    const full = join24(dir, e.name);
+    const full = join23(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
       if (nested) return nested;
@@ -25126,14 +25192,14 @@ function findBinary(dir) {
   }
   return null;
 }
-async function ensureMemex(home = homedir6()) {
-  const dir = join24(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join24(dir, process.platform === "win32" ? "memex.exe" : "memex");
+async function ensureMemex(home = homedir5()) {
+  const dir = join23(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join23(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
   mkdirSync11(dir, { recursive: true });
-  const archive = join24(tmpdir9(), asset.file);
+  const archive = join23(tmpdir9(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -25153,8 +25219,8 @@ async function ensureMemex(home = homedir6()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
-var consentFilePath = (home = homedir7()) => join25(home, ".config", "bsf", "local-hook.json");
-function readLocalConsents(home = homedir7()) {
+var consentFilePath = (home = homedir6()) => join24(home, ".config", "bsf", "local-hook.json");
+function readLocalConsents(home = homedir6()) {
   const file = consentFilePath(home);
   if (!existsSync17(file)) return [];
   try {
@@ -25164,7 +25230,7 @@ function readLocalConsents(home = homedir7()) {
     return [];
   }
 }
-function writeLocalConsents(consents, home = homedir7()) {
+function writeLocalConsents(consents, home = homedir6()) {
   const file = consentFilePath(home);
   mkdirSync12(dirname4(file), { recursive: true });
   writeFileSync15(file, `${JSON.stringify({ consents }, null, 2)}
@@ -25176,7 +25242,7 @@ function resolveGitHooksDir(repoPath) {
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
-  return join25(repoPath, ".git", "hooks");
+  return join24(repoPath, ".git", "hooks");
 }
 function removeGitHookBlock(content) {
   return content.replace(new RegExp(`\\r?\\n?${HOOK_START}[\\s\\S]*?${HOOK_END}\\r?\\n?`, "g"), "\n");
@@ -25204,18 +25270,18 @@ function installLocalHook(opts) {
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
   const posixRepo = absRepo.replace(/\\/g, "/");
-  injectGitHook(join25(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
+  injectGitHook(join24(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
-    injectGitHook(join25(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
+    injectGitHook(join24(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }
   return `Installed universal memex local-hook for ${opts.repo} (covers all 21+ harnesses via background git hook).`;
 }
-function uninstallLocalHook(repoPath, home = homedir7()) {
+function uninstallLocalHook(repoPath, home = homedir6()) {
   const absRepo = resolve3(repoPath);
   writeLocalConsents(readLocalConsents(home).filter((c) => resolve3(c.repoPath) !== absRepo), home);
   const hooksDir = resolveGitHooksDir(absRepo);
   for (const name of ["post-commit", "pre-push"]) {
-    const file = join25(hooksDir, name);
+    const file = join24(hooksDir, name);
     if (!existsSync17(file)) continue;
     writeFileSync15(file, removeGitHookBlock(readFileSync15(file, "utf8")), "utf8");
   }
@@ -25356,7 +25422,7 @@ function printHelp() {
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
       "  bsf schedule --job garden|harden|upgrade|all [--default-branch NAME]",
-      "  bsf sandbox checks|setup [--repo-path DIR]",
+      "  bsf sandbox checks|setup|prove [--repo-path DIR]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf schema-surface [--check|--freeze]",
@@ -25368,7 +25434,7 @@ function printHelp() {
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
-    const versionFile = join26(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
+    const versionFile = join25(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
     const out = existsSync18(versionFile) ? readFileSync16(versionFile, "utf8").trim() : VERSION;
     process.stdout.write(`${out}
 `);
@@ -25382,7 +25448,7 @@ async function main() {
   const repoDir = strFlag(flags, "repo-path") ?? process.cwd();
   switch (cmd) {
     case "schema-surface": {
-      const frozenPath = join26(SCHEMA_DIR, SURFACE_FILE);
+      const frozenPath = join25(SCHEMA_DIR, SURFACE_FILE);
       const live = surfaceForDirectory(SCHEMA_DIR);
       if (flags["freeze"] === true) {
         const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -25463,6 +25529,26 @@ async function main() {
 `);
         }
         return res.ok ? 0 : 1;
+      }
+      if (sub === "prove") {
+        try {
+          await sup.runSetup();
+          await sup.startServices();
+          const res = await sup.runChecks(repoDir);
+          for (const r of res.results) {
+            process.stdout.write(`${r.result.code === 0 ? "PASS" : "FAIL"} ${r.check.name}
+`);
+          }
+          if (!res.ok) return 1;
+          await sup.startDaemons(repoDir);
+          process.stdout.write(
+            `Sandbox proof passed (${recipe.services.length} service(s), ${recipe.checks.length} check(s), ${recipe.daemons.length} daemon(s)).
+`
+          );
+          return 0;
+        } finally {
+          await sup.stopAll();
+        }
       }
       throw new Error(`Unknown sandbox subcommand: ${sub}`);
     }

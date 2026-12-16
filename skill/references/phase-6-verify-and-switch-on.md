@@ -25,7 +25,7 @@ Run all three checks:
 4. **Real Cloud-Runner Harness & Sandbox Proof (`setup-proof`):**
    Push `factory/install` to GitHub. Pushing `factory/install` automatically triggers the `setup-proof` job in `.github/workflows/factory-check.yml` on the declared target GitHub Actions runner, which runs:
    - `./.factory/bin/bsf harness ensure && ./.factory/bin/bsf harness test` with the real GitHub secrets (`FACTORY_HARNESS_AUTH` / `GITHUB_TOKEN`), proving the CLI installs, resolves on `PATH`, authenticates, and executes a real model turn in the cloud.
-   - `./.factory/bin/bsf doctor && ./.factory/bin/bsf sandbox setup && ./.factory/bin/bsf sandbox checks`, proving the universal sandbox end-to-end on the target runner.
+   - `./.factory/bin/bsf doctor && ./.factory/bin/bsf sandbox prove`, proving the full universal sandbox end-to-end (services, seed, checks, and daemons) on the target runner.
    Wait until `setup-proof` finishes green (`gh run list --branch factory/install --workflow factory-check.yml`). If it fails (model slug, auth, permissions, or sandbox), diagnose the real error from the run logs, fix it, push, and wait until `setup-proof` is green.
 
 **Hard stop rule:** If **any** of the above fails, timed out, or is missing, **DO NOT open the setup PR and DO NOT claim the factory is installed.** Diagnose and fix the root cause (or report the exact blocker if it requires user action) and wait until `bsf doctor --verify-remote` exits `0` and `setup-proof` is green.

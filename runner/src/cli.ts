@@ -112,7 +112,7 @@ function printHelp(): void {
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
       "  bsf schedule --job garden|harden|upgrade|all [--default-branch NAME]",
-      "  bsf sandbox checks|setup [--repo-path DIR]",
+      "  bsf sandbox checks|setup|prove [--repo-path DIR]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf schema-surface [--check|--freeze]",
@@ -215,6 +215,24 @@ async function main(): Promise<number> {
           process.stdout.write(`${r.result.code === 0 ? "PASS" : "FAIL"} ${r.check.name}\n`);
         }
         return res.ok ? 0 : 1;
+      }
+      if (sub === "prove") {
+        try {
+          await sup.runSetup();
+          await sup.startServices();
+          const res = await sup.runChecks(repoDir);
+          for (const r of res.results) {
+            process.stdout.write(`${r.result.code === 0 ? "PASS" : "FAIL"} ${r.check.name}\n`);
+          }
+          if (!res.ok) return 1;
+          await sup.startDaemons(repoDir);
+          process.stdout.write(
+            `Sandbox proof passed (${recipe.services.length} service(s), ${recipe.checks.length} check(s), ${recipe.daemons.length} daemon(s)).\n`,
+          );
+          return 0;
+        } finally {
+          await sup.stopAll();
+        }
       }
       throw new Error(`Unknown sandbox subcommand: ${sub}`);
     }

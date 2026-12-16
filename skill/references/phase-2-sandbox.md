@@ -40,8 +40,7 @@ Validate the schema and run the sandbox locally first — using a **fast ~5-seco
 
 ```bash
 ./.factory/bin/bsf doctor
-./.factory/bin/bsf sandbox setup
-./.factory/bin/bsf sandbox checks
+./.factory/bin/bsf sandbox prove
 ```
 
 If any check fails, diagnose and fix the recipe or test setup immediately — do not skip failing checks or mask them with fake-pass stubs.

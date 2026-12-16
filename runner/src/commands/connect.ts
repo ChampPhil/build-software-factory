@@ -9,7 +9,6 @@ import type { FactoryConfig, HarnessAuthMode, HarnessConfig, HarnessDriverId } f
 import { detectLocalHarnesses, primaryDetectedHarness } from "../harness/detect.js";
 import { defaultProviderForDriver, findProviderPreset, PROVIDER_PRESETS } from "../harness/providers.js";
 import { getHarnessDriver, isHarnessBinaryInstalled, resolveHarness, runOneShotText } from "../harness/index.js";
-import { readLocalClaudeCredentialsB64 } from "../harness/claude-oauth.js";
 import { loadFactoryConfig } from "../state/store.js";
 
 export interface ConnectOptions {
@@ -81,9 +80,34 @@ function readLocalCodexAuthB64(home = homedir()): string | null {
 }
 
 function resolveLocalClaudeSubscriptionAuth(): string | null {
+  // Never copy ~/.claude/.credentials.json to GitHub Secrets: its single-use refresh token
+  // is shared with the local Claude CLI and gets revoked as soon as the laptop refreshes.
+  // Require a real, independent 1-year setup token from `claude setup-token`.
   const fromEnv = process.env["CLAUDE_CODE_OAUTH_TOKEN"]?.trim();
   if (fromEnv && fromEnv.startsWith("sk-ant-oat")) return fromEnv;
-  return readLocalClaudeCredentialsB64();
+  return null;
+}
+
+function hasRemoteSecret(name: string, repo: string | undefined, cwd: string): boolean {
+  try {
+    const args = ["secret", "list", ...(repo ? ["--repo", repo] : [])];
+    const out = execFileSync("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return new RegExp(`^${name}\\b`, "m").test(out);
+  } catch {
+    return false;
+  }
+}
+
+function isRepoOwnedByOrg(repo: string | undefined, cwd: string): boolean | null {
+  try {
+    const args = repo ? ["api", `repos/${repo}`, "--jq", ".owner.type"] : ["repo", "view", "--json", "owner", "-q", ".owner.__typename"];
+    const out = execFileSync("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (/organization/i.test(out)) return true;
+    if (/user/i.test(out)) return false;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function runHarnessSmokeTest(repoDir: string, overrideSecret?: string): Promise<{ readonly ok: boolean; readonly message: string }> {
@@ -128,9 +152,14 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
     }
     if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
       const tok = resolveLocalClaudeSubscriptionAuth();
-      if (!tok) throw new Error("No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). Sign into Claude Code locally first, then re-run `bsf connect --refresh`.");
+      if (!tok) {
+        throw new Error(
+          "Set CLAUDE_CODE_OAUTH_TOKEN to a 1-year token from `claude setup-token` (run in your terminal), " +
+          "or upload it directly with `gh secret set FACTORY_HARNESS_AUTH`.",
+        );
+      }
       if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
-      stdout.write("Refreshed Claude Code subscription credentials and uploaded FACTORY_HARNESS_AUTH.\n");
+      stdout.write("Uploaded 1-year Claude Code setup token to FACTORY_HARNESS_AUTH.\n");
       return;
     }
     stdout.write(`Current harness (${resolved.label}) does not use a refreshable OAuth token. Run \`bsf connect\` to reconfigure.\n`);
@@ -229,12 +258,14 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
       }
     }
 
-    // Hard gate: never silently succeed without a real credential when the chosen auth mode requires one.
-    if ((auth === "subscription" || auth === "api_key") && !secretValue) {
+    // Hard gate: never silently succeed without a real credential when the chosen auth mode requires one,
+    // UNLESS the user already uploaded FACTORY_HARNESS_AUTH directly via `gh secret set`.
+    const remoteSecretAlreadySet = !opts.skipSecretUpload && hasRemoteSecret("FACTORY_HARNESS_AUTH", opts.repo, opts.repoDir);
+    if ((auth === "subscription" || auth === "api_key") && !secretValue && !remoteSecretAlreadySet) {
       if (driver === "claude-code" && auth === "subscription") {
         throw new Error(
-          "No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). " +
-          "Sign into Claude Code locally first (`claude`), then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`.",
+          "Claude Code cloud auth requires a 1-year token from `claude setup-token` (never the laptop's temporary ~/.claude/.credentials.json, which revokes when your laptop refreshes). " +
+          "Run `claude setup-token` in your terminal, then either run `gh secret set FACTORY_HARNESS_AUTH` or pass it via CLAUDE_CODE_OAUTH_TOKEN / --api-key and re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`.",
         );
       }
       throw new Error(
@@ -255,7 +286,16 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
 
     if (driver === "copilot") {
       enableCopilotPermissionInWorkflows(opts.repoDir);
-      stdout.write("Configured GitHub Copilot CLI (zero secrets needed — uses GITHUB_TOKEN with copilot-requests: write).\n");
+      const isOrg = isRepoOwnedByOrg(opts.repo, opts.repoDir);
+      const copilotPat = secretValue || process.env["COPILOT_GITHUB_TOKEN"]?.trim() || "";
+      if (copilotPat && !opts.skipSecretUpload) {
+        setGitHubSecret("FACTORY_HARNESS_AUTH", copilotPat, opts.repo, opts.repoDir);
+        stdout.write("Configured GitHub Copilot CLI with fine-grained PAT (COPILOT_GITHUB_TOKEN via FACTORY_HARNESS_AUTH).\n");
+      } else if (isOrg === false) {
+        stdout.write("Configured GitHub Copilot CLI workflows. Note: on personal (non-org) repositories, Copilot CLI requires a fine-grained PAT with the `Copilot Requests` permission saved in FACTORY_HARNESS_AUTH (pass via --api-key or COPILOT_GITHUB_TOKEN).\n");
+      } else {
+        stdout.write("Configured GitHub Copilot CLI (zero secrets needed on org repos with Copilot CLI org billing enabled — uses GITHUB_TOKEN with copilot-requests: write).\n");
+      }
     } else if (auth === "self_hosted") {
       if (!opts.skipSecretUpload) {
         try { setGitHubVar("FACTORY_RUNS_ON", '["self-hosted","factory"]', opts.repo, opts.repoDir); } catch { /* manual setup */ }
@@ -264,6 +304,9 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
     } else if (secretValue && !opts.skipSecretUpload) {
       setGitHubSecret("FACTORY_HARNESS_AUTH", secretValue, opts.repo, opts.repoDir);
       stdout.write(`Uploaded FACTORY_HARNESS_AUTH for ${driver} (${provider}, ${auth}).\n`);
+      if (driver === "codex" && auth === "subscription") {
+        stdout.write("Tip: For zero-collision Codex cloud runs, mint a dedicated login with `CODEX_HOME=/tmp/bsf-codex codex login --device-auth` so your laptop never collides with GitHub Actions; rotated refresh tokens are written back automatically when the Factory App has `secrets: write`.\n");
+      }
     }
 
     if (!opts.skipSmokeTest && (secretValue || auth === "github_token" || auth === "self_hosted")) {

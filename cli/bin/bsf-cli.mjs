@@ -49,7 +49,7 @@ function printHelp() {
       "  doctor                                                  Validate factory.yaml, sandbox/2, and guardrails/2",
       "  check-local [--prose]                                   Run sandbox checks and guardrails locally",
       "  harness ensure|test                                     Install or smoke-test the configured coding harness",
-      "  sandbox checks|setup                                    Run universal sandbox/2 checks or setup locally",
+      "  sandbox checks|setup|prove                              Run universal sandbox/2 checks, setup, or full-stack proof locally",
       "  guardrails sync|run-static|run-formal|run-prose         Sync GUARDRAILS.md or run guardrails",
       "  local-hook --install|--uninstall|--sync|--sent          Manage the universal memex git hook (21+ harnesses)",
       "",

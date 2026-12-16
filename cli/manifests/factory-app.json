@@ -33,6 +33,7 @@
     "checks": "write",
     "statuses": "write",
     "actions": "write",
+    "secrets": "write",
     "administration": "write",
     "metadata": "read"
   }
