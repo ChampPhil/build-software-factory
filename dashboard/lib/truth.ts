@@ -79,8 +79,9 @@ export function settleLive(input: {
   const active: LiveFile[] = [];
   const stalled: LiveFile[] = [];
   for (const l of newest.values()) {
-    const began = Date.parse(l.started_at);
-    const old = Number.isFinite(began) && clock - began > STALL_MS;
+    // Stopped means stopped reporting: a long run that still speaks is not stalled.
+    const heard = Date.parse(l.heartbeat_at ?? l.updated_at ?? l.started_at);
+    const old = Number.isFinite(heard) && clock - heard > STALL_MS;
     if (!old) active.push(l);
     else if (open.get(l.work_item)?.status !== "needs_info") stalled.push(l);
   }

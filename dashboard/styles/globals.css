@@ -1658,3 +1658,18 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
   .chat-scroll { padding: 1rem .85rem 8.5rem; }
   .chat-composer-wrap { padding: .5rem .75rem .85rem; }
 }
+.live-feed .feed-all { max-height: 26rem; overflow-y: auto; }
+.live-feed .feed .txt { overflow-wrap: anywhere; min-width: 0; }
+.chat-run-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; font-size: .82rem; color: var(--ink-3); }
+.chat-run-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chat-run-lines li:first-child { color: var(--ink); }
+.run-history h3 { font-size: 1rem; margin: 1rem 0 .5rem; }
+.run-history .acts { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+/* The fix of a sandbox that would not start: calm while it works, the stop colour only when it gave up. */
+.repair h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.1rem; margin: 0 0 .35rem; }
+.repair p { margin: 0; overflow-wrap: anywhere; }
+.repair-gave_up h2 { color: var(--stop); }
+.repair-steps { list-style: none; margin: .8rem 0 0; padding: 0; display: grid; gap: .45rem; color: var(--ink-3); font-size: .92rem; }
+.repair-steps li { overflow-wrap: anywhere; }
+.repair-steps li.now { color: var(--ink); font-weight: 600; }

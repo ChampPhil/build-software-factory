@@ -425,14 +425,35 @@ export class GitHubClient {
     return await this.fileFromRef<LiveDoc>("status.json", `refs/factory/live/${id}`);
   }
 
-  /** Reads all active v2 live stream documents (`refs/factory/live/<id>`), excluding warm prewarm refs. */
+  private liveList: { etag: string; refs: readonly { readonly ref: string; readonly sha: string }[] } | null = null;
+  private readonly liveDocs = new Map<string, { sha: string; doc: LiveDoc }>();
+
+  /**
+   * Reads all active v2 live stream documents (`refs/factory/live/<id>`), excluding warm prewarm refs.
+   * Asked often, so it costs little: an unchanged list answers 304, which GitHub does not count against
+   * the rate limit, and a run's document is read again only when its ref has moved.
+   */
   async listLiveStreams(): Promise<readonly LiveDoc[]> {
-    const refs = await this.liveRefs();
-    const ids = refs
-      .map((r) => r.ref.replace(/^refs\/factory\/live\//, ""))
-      .filter((id) => id !== "" && !id.startsWith("warm_"));
-    if (ids.length === 0) return [];
-    const docs = await Promise.all(ids.map((id) => this.readLiveStream(id).catch(() => null)));
+    const path = `repos/${this.auth.repo}/git/matching-refs/factory/live`;
+    const res = await this.request(path, this.liveList === null ? {} : { headers: { "if-none-match": this.liveList.etag } });
+    let refs = this.liveList?.refs ?? [];
+    if (res.status !== 304) {
+      if (res.status !== 404 && !res.ok) throw await GitHubHttpError.from(res, path, "GET");
+      refs = res.status === 404 ? [] : ((await res.json()) as { ref: string; object: { sha: string } }[]).map((r) => ({ ref: r.ref, sha: r.object.sha }));
+      const etag = res.headers.get("etag");
+      this.liveList = etag === null ? null : { etag, refs };
+    }
+    const going = refs
+      .map((r) => ({ id: r.ref.replace(/^refs\/factory\/live\//, ""), sha: r.sha }))
+      .filter((r) => r.id !== "" && !r.id.startsWith("warm_"));
+    for (const id of this.liveDocs.keys()) if (!going.some((r) => r.id === id)) this.liveDocs.delete(id);
+    const docs = await Promise.all(going.map(async ({ id, sha }) => {
+      const had = this.liveDocs.get(id);
+      if (had?.sha === sha) return had.doc;
+      const doc = await this.readLiveStream(id).catch(() => null);
+      if (doc !== null) this.liveDocs.set(id, { sha, doc });
+      return doc ?? had?.doc ?? null;
+    }));
     return docs.filter((d): d is LiveDoc => d !== null);
   }
 

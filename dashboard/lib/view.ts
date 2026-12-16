@@ -46,6 +46,7 @@ export const STATUS: Readonly<Record<string, string>> = {
   in_conversation: "Talking it through",
   closed: "Closed",
   stalled: "Stopped responding",
+  repairing: "Fixing sandbox",
   verify_failed: "Stalled: verification failed",
 };
 export const statusName = (s: string): string => STATUS[s] ?? s.replace(/_/g, " ");
@@ -117,6 +118,7 @@ export function toneOf(status: string): Tone {
       return "stop";
     case "starting":
     case "running":
+    case "repairing":
     case "queued_to_merge":
       return "busy";
     case "merged":
@@ -170,6 +172,9 @@ export function outcomeTone(o: string): Tone {
 
 export const STEP: Readonly<Record<string, string>> = {
   starting: "Picking this up",
+  sandbox: "Starting the sandbox",
+  build: "Building",
+  check: "Checking the work",
   queued: "Waiting for a slot",
   talk: "Conversation",
   triage: "Reading the request",
@@ -224,29 +229,21 @@ export function workflowName(raw: string): string {
   const key = (raw.split("/").pop() ?? raw).replace(/\.ya?ml$/, "").replace(/^factory-/, "");
   return WORKFLOW[key] ?? key.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
-/** A station's short name on a trail. For a bug, the triage role's job is to reproduce it. */
-export const stationName = (step: string, requestKind?: string | null): string =>
-  step === "triage" && requestKind === "bug" ? "Reproduce" : (STEP_SHORT[step] ?? step);
+/** A step's short name on a trail. */
+export const stationName = (step: string, _requestKind?: string | null): string => STEP_SHORT[step] ?? step;
 export const STEP_SHORT: Readonly<Record<string, string>> = {
-  starting: "Start", queued: "Queue",
-  talk: "Talk", triage: "Read", reproduce: "Reproduce", briefer: "Brief", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
-  garden: "Audit", hardener: "Harden", scorer: "Score", merge: "Merge",
+  starting: "Start", queued: "Queue", sandbox: "Start sandbox", build: "Build", check: "Check",
 };
 /**
- * Returns the ordered stations a run passes through for its progress trail (`LiveRun` / `RunLine`).
- * Product work starts as a conversation (`talk`); what follows it is the run.
- *
- * @param pipeline - Factory pipeline (`"product_work"`, `"gardening"`, `"hardening"`).
- * @param requestKind - Optional chosen `request_kind` (`"feature"`, `"bug"`, `"harden"`, `"tidy"`).
- * @returns Ordered step identifiers.
+ * The steps of a run, as the runner does them: start the sandbox, build, check. Talking it through
+ * happens in the chat before a run exists, so it is not a step. Every kind of work takes the same ones.
  */
-export function pathFor(pipeline: string, requestKind?: string | null): readonly string[] {
-  if (pipeline === "gardening") return ["spec", "builder", "verifier", "gate"];
-  if (pipeline === "hardening") return ["triage", "hardener", "verifier", "gate"];
-  // A bug is reproduced (the triage role) after the conversation about it.
-  if (requestKind === "bug") return ["talk", "triage", "spec", "builder", "verifier", "gate"];
-  return ["talk", "spec", "builder", "verifier", "gate"];
+export function pathFor(_pipeline: string, _requestKind?: string | null): readonly string[] {
+  return ["sandbox", "build", "check"];
 }
+
+/** Where a step sits on the trail. A run that has not reported its step yet is at the first. */
+export const trailAt = (step: string): number => pathFor("").indexOf(step === "starting" ? "sandbox" : step);
 
 export const SOURCE: Readonly<Record<string, string>> = {
   issue: "an issue",

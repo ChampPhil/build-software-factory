@@ -17,7 +17,7 @@ import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
 import { parseAudit, parseGuardrailList, type GardenAudit, type GuardrailEntry } from "./guardrails";
 import type {
-  IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile,
+  IndexFile, LedgerFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile,
   ReviewFile, StoredRoleReport, WorkItemDoc, StandingGoalsFile, LedgerOpenItem, RepoBlock,
 } from "./types";
 
@@ -172,55 +172,6 @@ export function useRepoBlock(client: GitHubClient | null, version = 0): Loaded<R
 export function useLedger(client: GitHubClient | null, fast = false, version = 0): Loaded<LedgerFile | null> {
   const load = client === null ? null : () => client.fileFromRef<LedgerFile>("ledger.json");
   return usePolled(load, fast ? 15_000 : 60_000, [client?.repo, fast, version]);
-}
-
-/**
- * Polls active run records (`live/<runId>.json` on `refs/factory/data`), falling back to legacy
- * `refs/factory/live/*` refs when no files are listed under `live/` on the data ref.
- *
- * @param client - Signed-in GitHub client, or `null` before sign-in.
- * @param version - Bumped after user actions or data-ref ETag changes for immediate refresh.
- * @returns Loaded array of active `LiveFile` records.
- */
-export function useLive(client: GitHubClient | null, version = 0): Loaded<readonly LiveFile[]> {
-  const load =
-    client === null
-      ? null
-      : async (): Promise<readonly LiveFile[]> => {
-          const names = await client.listFromRef("live").catch(() => [] as readonly string[]);
-          if (names.length > 0) {
-            const files = await Promise.all(
-              names
-                .filter((name) => name.endsWith(".json"))
-                .map((name) => client.fileFromRef<LiveFile>(`live/${name}`).catch(() => null)),
-            );
-            return files.filter((f): f is LiveFile => f !== null);
-          }
-          // Legacy fallback for fixtures or older runners still writing `refs/factory/live/<runId>`.
-          const refs = await client.liveRefs().catch(() => []);
-          const files = await Promise.all(
-            refs
-              .filter((r) => !r.ref.includes("/live/chat_") && !r.ref.includes("/live/warm_"))
-              .map(async (r) => {
-                const raw = await client.fileFromRef<Record<string, unknown>>("status.json", r.ref).catch(() => null);
-                if (!raw) return null;
-                if (raw["kind"] === "chat") return null;
-                const workItem = typeof raw["work_item"] === "string" ? raw["work_item"] : null;
-                const runId = typeof raw["run"] === "string" ? raw["run"] : (typeof raw["id"] === "string" ? raw["id"] : null);
-                if (!workItem || !runId) return null;
-                return {
-                  ...raw,
-                  run: runId,
-                  work_item: workItem,
-                  pipeline: typeof raw["pipeline"] === "string" ? raw["pipeline"] : "product_work",
-                  step: typeof raw["step"] === "string" ? raw["step"] : (typeof raw["stage"] === "string" ? raw["stage"] : "running"),
-                  started_at: typeof raw["started_at"] === "string" ? raw["started_at"] : (typeof raw["updated_at"] === "string" ? raw["updated_at"] : ""),
-                } as unknown as LiveFile;
-              }),
-          );
-          return files.filter((f): f is LiveFile => f !== null);
-        };
-  return usePolled(load, 5_000, [client?.repo, version]);
 }
 
 export function useGuardrails(client: GitHubClient | null): Loaded<{
@@ -584,7 +535,7 @@ export function useWorkItems(client: GitHubClient | null, ids: readonly string[]
     client === null
       ? null
       : async () => {
-          const docs = await Promise.all(ids.map((id) => client.fileFromRef<WorkItemDoc>(`work-items/${id}.json`).catch(() => null)));
+          const docs = await Promise.all(ids.map((id) => client.fileFromRef<WorkItemDoc>(`work-items/${id}.json`).then((d) => d ?? client.fileFromRef<WorkItemDoc>(`items/${id}.json`)).catch(() => null)));
           return Object.fromEntries(docs.flatMap((d) => (d === null ? [] : [[d.id, d] as const])));
         };
   return usePolled(load, 60_000, [client?.repo, key]);
@@ -593,7 +544,7 @@ export function useWorkItems(client: GitHubClient | null, ids: readonly string[]
 /** Active v2 live stream documents (`refs/factory/live/*`), polled every 5 seconds. */
 export function useLiveStreams(client: GitHubClient | null, version = 0): Loaded<readonly LiveDoc[]> {
   const load = client === null ? null : () => client.listLiveStreams();
-  return usePolled(load, 5_000, [client?.repo, version]);
+  return usePolled(load, 3_000, [client?.repo, version]);
 }
 
 /** Run files for a set of ids, in the order given. */

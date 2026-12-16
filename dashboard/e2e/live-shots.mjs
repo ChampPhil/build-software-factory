@@ -45,10 +45,6 @@ for (const scheme of ["light", "dark"]) {
     const context = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: 2 });
     const page = await context.newPage();
     await demo(page);
-    await page.locator(".live-feed .feed li").first().waitFor();
-    await page.waitForTimeout(13_000);
-    await page.locator(".wi-card").first().screenshot({ path: join(dest, `live-briefing-card-${scheme}-${label}.png`) });
-    await page.screenshot({ path: join(dest, `live-briefing-${scheme}-${label}.png`), fullPage: true });
     await page.goto(`${base}/request/?id=wi-0145`);
     await page.locator(".live-run .live-feed .feed li").first().waitFor();
     await page.waitForTimeout(7_000);

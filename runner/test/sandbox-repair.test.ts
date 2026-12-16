@@ -186,10 +186,10 @@ describe("the repair run", () => {
     const dispatch = sent.find((s) => s.path.endsWith("/workflows/factory-work.yml/dispatches"))!;
     expect(dispatch.body["inputs"]).toMatchObject({ work_item: "wi_ORIGINAL", mode: "standard" });
     expect(store.items.get("wi_ORIGINAL")!.status).toBe("queued");
-    expect(chatText()).toContain("The test machine needed a fix first. Fixed it, now continuing.");
+    expect(chatText()).toContain("I fixed the sandbox and merged the change (PR #7). Now restarting your request.");
     const pr = sent.find((s) => s.method === "POST" && s.path.endsWith("/pulls"))!;
     expect(String(pr.body["body"])).toContain("What broke");
-    expect(git(work, "log", "-1", "--format=%s")).toContain("fix the test machine");
+    expect(git(work, "log", "-1", "--format=%s")).toContain("fix the sandbox");
   });
 
   it("refuses a try that makes a test easier to pass, feeds the reason back, and merges the next honest try", async () => {
@@ -249,7 +249,8 @@ describe("the repair run", () => {
     expect(sent.some((s) => s.method === "POST" && s.path.endsWith("/pulls"))).toBe(false);
     const item = store.items.get("wi_ORIGINAL")!;
     expect(item.status).toBe("escalated");
-    expect(chatText()).toMatch(/could not get the test machine to start.*I tried 3 fixes.*One thing to do/);
+    expect(chatText()).toMatch(/could not get the sandbox to start: the app never answered \(app\)\..*port 9 refused.*I tried 3 fixes.*One thing to do/);
+    expect(item.repair).toEqual({ state: "gave_up", attempt: 3, of: 3 });
   });
 
   it("stops at once and asks one question when the agent says only the owner can fix it", async () => {
@@ -259,6 +260,37 @@ describe("the repair run", () => {
     expect(seen).toHaveLength(1);
     expect(store.items.get("wi_ORIGINAL")!.status).toBe("blocked");
     expect(chatText()).toContain("Save a test value for DB_PASSWORD");
+  });
+
+  it("says each step in one plain sentence, naming the files, the change and the try", async () => {
+    const said: string[] = [];
+    await runSandboxRepair(input({ onStage: (t) => said.push(t), runAgent: agent([() => { writeRecipe(recipe({ setup: ["install deps --fixed"] })); return { report: "The install command was wrong. More detail here." }; }]) }));
+    expect(said).toEqual([
+      "Reading why the sandbox failed, try 1 of 3",
+      "Changed .factory/sandbox/sandbox.json: The install command was wrong.",
+      "Starting the sandbox again to check the fix, try 1 of 3",
+      "Fixed. Merging the change",
+      "Fixed: merged the change (PR #7)",
+      "Restarting your request",
+    ]);
+    expect(store.items.get("wi_ORIGINAL")).toMatchObject({ status: "queued", repair: { state: "fixed", attempt: 1, of: 3 } });
+    const pr = sent.find((s) => s.method === "POST" && s.path.endsWith("/pulls"))!;
+    expect(pr.body["title"]).toBe("Fix the sandbox: a setup step failed");
+    expect(String(pr.body["body"])).toContain("How it was checked");
+  });
+
+  it("keeps secrets out of the steps, and turns the request red only when GitHub refuses the merge", async () => {
+    const secret = "sk_test_abcdefghijklmnop1234";
+    const said: string[] = [];
+    merges = false;
+    const out = await runSandboxRepair(input({
+      onStage: (t) => said.push(t), forbiddenSecrets: [secret],
+      runAgent: agent([() => { writeRecipe(recipe({ setup: ["ok"] })); return { report: `Used ${secret} to check.` }; }]),
+    }));
+    expect(out.kind).toBe("gave_up");
+    expect(said.join("\n") + chatText()).not.toContain(secret);
+    expect(store.items.get("wi_ORIGINAL")).toMatchObject({ status: "escalated", repair: { state: "gave_up" } });
+    expect(chatText()).toContain("merge PR #7");
   });
 
   it("never writes a secret into the change", async () => {
@@ -287,7 +319,9 @@ describe("starting a repair from a work run or the daily check", () => {
     const first = await startSandboxRepair({ gh: gh as never, store: store, defaultBranch: "main", failure, original: { itemId: "wi_ORIGINAL", mode: "standard" } });
     expect(first.started).toBe(true);
     expect(sent[0]!.body["inputs"]).toMatchObject({ mode: "sandbox-repair" });
-    expect(store.items.get("wi_ORIGINAL")!.waiting).toContain("fixed first");
+    const waiting = "Your app's sandbox didn't start: a setup step failed. The factory is fixing the sandbox now, try 1 of 3.";
+    expect(store.items.get("wi_ORIGINAL")).toMatchObject({ status: "queued", waiting, repair: { state: "fixing", attempt: 1, of: 3 } });
+    expect(store.chats.get("chat1")!.turns.map((t) => t.text)).toEqual([waiting]);
     const second = await startSandboxRepair({ gh: gh as never, store: store, defaultBranch: "main", failure, original: { itemId: "wi_ORIGINAL", mode: "standard" } });
     expect(second.started).toBe(false);
     expect(sent).toHaveLength(1);

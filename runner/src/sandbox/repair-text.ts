@@ -14,7 +14,7 @@ export interface FailureFacts {
 const fence = (text: string): string => `\`\`\`\n${text.trim().replace(/```/g, "'''")}\n\`\`\``;
 
 export function failureSentence(f: FailureFacts): string {
-  return `The test machine stopped ${describeStage(f.stage)}${f.subject ? ` (${f.subject})` : ""}.`;
+  return `The sandbox stopped ${describeStage(f.stage)}${f.subject ? ` (${f.subject})` : ""}.`;
 }
 
 /** The one plaintext input the agent gets: the failed step, the real output, and the recipe as it is. */
@@ -34,6 +34,41 @@ export function buildRepairInput(failure: FailureFacts, recipe: SandboxRecipe): 
 
 export function buildRetryInput(attempt: number, why: string): string {
   return `# Attempt ${attempt - 1} did not work\n\n${why.trim()}\n\nFix that and try again.`;
+}
+
+/** The failed step in the words a person would use. */
+const WHAT_FAILED: Readonly<Record<BootStage, string>> = {
+  setup: "a setup step failed",
+  service_download: "downloading a helper service failed",
+  service_ready: "a helper service never answered",
+  app_start: "the app did not start",
+  app_ready: "the app never answered",
+  seed: "filling it with starting data failed",
+};
+
+export function whatFailed(f: FailureFacts): string {
+  return `${WHAT_FAILED[f.stage]}${f.subject ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : ""}`;
+}
+
+/** What the person sees from the moment the sandbox fails until the fix is in or given up on. */
+export function repairingSentence(f: FailureFacts, attempt: number, of: number): string {
+  return `Your app's sandbox didn't start: ${whatFailed(f)}. The factory is fixing the sandbox now, try ${attempt} of ${of}.`;
+}
+
+export const fixedSentence = (pr: number): string => `I fixed the sandbox and merged the change (PR #${pr}). Now restarting your request.`;
+
+export const repairPrTitle = (f: FailureFacts): string => `Fix the sandbox: ${whatFailed(f)}`;
+
+/** The first sentence of the agent's report: the short summary of a change. */
+export function shortSummary(report: string): string {
+  const flat = report.replace(/\s+/g, " ").trim();
+  const first = /^.*?[.!?](?=\s|$)/.exec(flat)?.[0] ?? flat;
+  return first.length > 160 ? `${first.slice(0, 157)}...` : first;
+}
+
+export function namedFiles(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(", ");
+  return files.length > 3 ? `${shown} and ${files.length - 3} more` : shown;
 }
 
 const list = (items: readonly string[]): string => items.map((i) => `- ${i}`).join("\n");
@@ -56,7 +91,7 @@ export function renderRepairPrBody(input: {
 }): string {
   return [
     "## What this is",
-    "Before the factory changes anything, it starts a **test machine** from a short recipe in `.factory/sandbox/`.",
+    "Before the factory changes anything, it starts a **sandbox** (a private test computer) from a short recipe in `.factory/sandbox/`.",
     "",
     "## What broke",
     failureSentence(input.failure),
@@ -64,22 +99,20 @@ export function renderRepairPrBody(input: {
     fence(input.failure.detail),
     "",
     "## What this change does",
-    input.report.trim() || "It changes what is needed so the test machine starts.",
+    input.report.trim() || "It changes what is needed so the sandbox starts.",
     "",
     "Files changed:",
     list(input.files.map((f) => `\`${f}\``)),
     "",
     "## How it was checked",
-    `The test machine started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable.`,
+    `The sandbox started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable. This pull request was opened only after that check passed.`,
     "",
     "## What happens next",
     "This merges by itself, and the work that waited on it carries on.",
   ].join("\n");
 }
 
-export const CHAT_FIXING = "The test machine would not start, so I am fixing it first. Then I will carry on with this.";
-export const CHAT_FIXED = "The test machine needed a fix first. Fixed it, now continuing.";
-export const CHAT_BUSY = "The test machine is already being fixed by another run. Reply here to try again once that is done.";
+export const CHAT_BUSY = "The sandbox is already being fixed by another run. Reply here to try again once that is done.";
 
 export function chatGaveUp(input: { readonly failure: FailureFacts; readonly tried: readonly string[]; readonly ownerNote?: string | undefined }): string {
   const tried = input.tried.length === 0
@@ -88,5 +121,7 @@ export function chatGaveUp(input: { readonly failure: FailureFacts; readonly tri
   const todo = input.ownerNote
     ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.`
     : "One thing to do: open `.factory/sandbox/sandbox.json`, fix the step named above by hand, then reply here to try again.";
-  return [`I could not get the test machine to start. ${failureSentence(input.failure)}`, tried, todo].join(" ");
+  const said = input.failure.detail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+  const cause = said ? `The last thing it said was: "${said.slice(0, 200)}".` : "";
+  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, cause, tried, todo].filter(Boolean).join(" ");
 }

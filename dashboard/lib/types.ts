@@ -181,7 +181,7 @@ export interface LiveFile {
   readonly run: string;
   readonly work_item: string;
   readonly pipeline: Pipeline;
-  readonly step: "starting" | "talk" | "triage" | "brainstorm" | "spec" | "builder" | "verifier" | "briefer" | "hardener" | "scorer" | "gate" | "merge";
+  readonly step: "starting" | "sandbox" | "build" | "check" | "talk" | "triage" | "brainstorm" | "spec" | "builder" | "verifier" | "briefer" | "hardener" | "scorer" | "gate" | "merge";
   readonly gate?: "static" | "verification" | null;
   readonly attempt?: number;
   readonly of?: number;
@@ -196,8 +196,8 @@ export interface LiveFile {
   readonly updated_at?: string;
   /** The Actions run carrying it. */
   readonly actions_run?: number;
-  /** Where the running step publishes its live feed: the factory/live check run. */
-  readonly progress?: { readonly check_id: number; readonly sha: string; readonly role: string };
+  /** The runner's own live document this record was read from (see `lib/live.ts`). */
+  readonly feed?: import("@bsf/shared").LiveDoc;
 }
 
 export interface RunProofMedia {

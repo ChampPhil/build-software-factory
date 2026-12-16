@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useFactoryState, useWorkItems } from "@/lib/data";
 import { OPEN_STATUSES, PIPE, REQUEST_FILTERS, ago, pipeName, requestIds, requestsFrom, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
+import { repairView } from "@/lib/sandbox-repair";
 import { useApp } from "@/components/app";
 import { PhaseLine } from "@/components/run-view";
 import { Badge, Loading, Problem, Skel } from "@/components/ui";
@@ -32,7 +33,7 @@ export default function Requests() {
     .map((item) => ({
       id: item.id,
       title: item.title,
-      status: item.status === "pr_open" ? "pr_open" : item.status,
+      status: repairView(item)?.state === "fixing" ? "repairing" : item.status,
       pipeline: item.pipeline,
       issue: item.issue,
       pr: item.pr,
@@ -40,7 +41,7 @@ export default function Requests() {
       created_at: item.created_at,
       merged_at: null as string | null,
       open: OPEN_STATUSES.includes(item.status),
-      ...(item.blocked_reason
+      ...(item.blocked_reason && repairView(item) === null
         ? { blocked: { kind: "person" as const, who: "you" as const, reason: item.blocked_reason, action: "Review in chat or PR", since: item.updated_at, ref: null } }
         : {}),
       doc: null,

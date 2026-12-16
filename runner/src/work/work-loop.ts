@@ -192,7 +192,9 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
   const guardrails = loadGuardrails(opts.repoDir);
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
 
-  const item = await store.readWorkItem(opts.workItemId);
+  const stored = await store.readWorkItem(opts.workItemId);
+  // A new run starts clean: what the last sandbox repair said no longer applies.
+  const item = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
 
   const mode: RunMode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
@@ -236,6 +238,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     id: runId,
     kind: "work",
     workItem: item.id,
+    pipeline: item.pipeline,
     budgetUsd: allowanceUsd,
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null,
@@ -328,7 +331,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
       finalOutcome = "blocked";
     } else {
-      live.setStage("Booting sandbox…");
+      live.setStage("Starting the sandbox", undefined, undefined, "sandbox");
       await live.flush();
       try { gitOut(opts.repoDir, ["checkout", "-B", workBranch]); } catch { /* ignore */ }
 
@@ -347,12 +350,13 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           gh: opts.gh, store, defaultBranch: baseBranch,
           failure: { stage: err.stage, subject: err.subject, detail: err.detail },
           original: { itemId: item.id, mode },
+          tries: config.limits.max_attempts,
         });
         const endedAt = new Date();
         if (checkRunId) {
           await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
             status: "completed", conclusion: "neutral", completed_at: endedAt.toISOString(),
-            output: { title: "The test machine is being fixed first", summary: "This work continues once the test machine starts again." },
+            output: { title: "The sandbox is being fixed first", summary: "This work continues once the sandbox starts again." },
           }).catch(() => undefined);
         }
         // The item's state and chat were set by the repair hand-off. The run ends as a hand-off, not a failure.
@@ -397,7 +401,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
       // 2x Tournament on Attempt 1: two independent parallel worktrees compete, deterministic gates filter, Blind Verifier judges.
       if (mode === "tournament" && attempt === 1) {
-        live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
+        live.setStage("Two builders are each building it", attempt, maxAttempts, "build");
         await live.flush();
 
         const createdWorktrees: string[] = [];
@@ -517,7 +521,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             continue;
           }
 
-          live.setStage("Blind Verifier — Tournament Judge (Attempt 1)", attempt, maxAttempts);
+          live.setStage("Comparing the two results", attempt, maxAttempts, "check");
           await live.flush();
           const judgeOutDir = join(scratchRoot, "attempt-1-verifier-out");
           const judgeTarget = sel.selected;
@@ -577,7 +581,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       const attemptOut = join(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
 
-      live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage(`Building, try ${attempt} of ${maxAttempts}`, attempt, maxAttempts, "build");
       await live.flush();
 
       // A resumed session already holds the spec; a fresh one needs it alongside any feedback.
@@ -668,7 +672,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       const changedFiles = gitOut(opts.repoDir, ["diff", "--name-only", `${baseSha}..${candidateSha}`]).split(/\r?\n/).filter(Boolean);
       const fullDiff = gitOut(opts.repoDir, ["diff", `${baseSha}..${candidateSha}`]);
 
-      live.setStage(`Deterministic Gates (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage("Running the checks", attempt, maxAttempts, "check");
       await live.flush();
 
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
@@ -721,7 +725,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         continue;
       }
 
-      live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage("A second agent is checking the work", attempt, maxAttempts, "check");
       await live.flush();
 
       const verifierWorktree = join(scratchRoot, `verifier-worktree-${attempt}`);

@@ -9,8 +9,8 @@ const live = (pipeline: Pipeline, step: string, phase: LiveFile["phase"]): LiveF
 
 describe("the now wording", () => {
   it("names the wait between stations with the elapsed time", () => {
-    const l = live("product_work", "builder", { name: "waiting_for_runner", since: "2026-12-06T09:58:50Z" });
-    expect(nowWording(l, T0)).toBe("Spec done. Waiting for a runner to start Build, 1m 10s");
+    const l = live("product_work", "build", { name: "waiting_for_runner", since: "2026-12-06T09:58:50Z" });
+    expect(nowWording(l, T0)).toBe("Start sandbox done. Waiting for a runner to start Build, 1m 10s");
   });
   it("covers every phase with words, never the raw name", () => {
     const names: PhaseName[] = ["waiting_for_runner", "starting_up", "working", "handing_over", "waiting_on_checks", "waiting_on_person", "paused", "blocked", "done"];
