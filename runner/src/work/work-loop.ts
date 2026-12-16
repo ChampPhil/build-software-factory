@@ -487,10 +487,12 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
 
-      const prompt =
-        attempt === 1 && !feedbackForNextAttempt
-          ? `${item.spec_markdown}\n\n${envSheet}`
-          : `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}\n\n${envSheet}`;
+      // A resumed session already holds the spec; a fresh one needs it alongside any feedback.
+      const prompt = [
+        builderSessionId ? "" : item.spec_markdown,
+        feedbackForNextAttempt ? `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}` : "",
+        envSheet,
+      ].filter(Boolean).join("\n\n");
 
       const builderOut = await runHarnessSession(harness, {
         role: "builder",

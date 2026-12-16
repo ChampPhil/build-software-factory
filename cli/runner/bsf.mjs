@@ -23407,13 +23407,13 @@ ${sel.selected.failureSummary}`,
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const prompt = attempt === 1 && !feedbackForNextAttempt ? `${item.spec_markdown}
+      const prompt = [
+        builderSessionId ? "" : item.spec_markdown,
+        feedbackForNextAttempt ? `## Defects / Feedback to Fix (Attempt ${attempt})
 
-${envSheet}` : `## Defects / Feedback to Fix (Attempt ${attempt})
-
-${feedbackForNextAttempt}
-
-${envSheet}`;
+${feedbackForNextAttempt}` : "",
+        envSheet
+      ].filter(Boolean).join("\n\n");
       const builderOut = await runHarnessSession(harness, {
         role: "builder",
         model: config.models.builder,

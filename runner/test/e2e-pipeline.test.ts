@@ -87,6 +87,29 @@ class MockGitHubServer {
     const rawBody = method === "GET" || method === "DELETE" ? "" : await this.readBody(req);
     const body = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
 
+    // GraphQL: the data store reads blobs in batches and moves refs only if nobody else did.
+    if (method === "POST" && path === "/graphql") {
+      const query = body["query"] as string;
+      const vars = (body["variables"] ?? {}) as { updates?: Array<{ name: string; afterOid: string; beforeOid?: string; force?: boolean }> };
+      if (query.includes("updateRefs")) {
+        const none = "0".repeat(40);
+        for (const u of vars.updates ?? []) {
+          if (!u.force && u.beforeOid !== undefined && u.beforeOid !== (this.refs.get(u.name) ?? none)) {
+            return this.sendJson(res, 200, { errors: [{ message: "ref moved" }] });
+          }
+          if (u.afterOid === none) this.refs.delete(u.name);
+          else this.refs.set(u.name, u.afterOid);
+        }
+        return this.sendJson(res, 200, { data: {} });
+      }
+      const repository: Record<string, unknown> = { id: "R_e2e" };
+      for (const [, key, oid] of query.matchAll(/(b\d+):object\(oid:"([0-9a-f]+)"\)/g)) {
+        const blob = this.blobs.get(oid!);
+        if (blob) repository[key!] = { text: Buffer.from(blob.content, "base64").toString("utf8"), isTruncated: false, isBinary: false };
+      }
+      return this.sendJson(res, 200, { data: { repository } });
+    }
+
     // Git Blobs
     if (method === "POST" && path === "git/blobs") {
       const content = ((body["content"] as string | undefined) ?? "");
@@ -185,6 +208,9 @@ class MockGitHubServer {
       this.refs.delete(fullRef);
       return this.sendJson(res, 204, undefined);
     }
+
+    // Repository
+    if (method === "GET" && /^\/repos\/[^/]+\/[^/]+$/.test(path)) return this.sendJson(res, 200, { default_branch: "main" });
 
     // Pull Requests
     if (method === "POST" && path === "pulls") {
@@ -330,7 +356,7 @@ if (prompt.includes("Check changed files against repository prose rules")) {
 }
 
 // PR presenter call
-if (prompt.includes("pull request") && prompt.includes("diff")) {
+if (prompt.includes("<run_meta")) {
   emit({ type: "result", session_id: "sess_pres", result: JSON.stringify({ title: cfg.prTitle || "Add feature cleanly", markdown: "## Summary\\nImplemented and verified end-to-end." }) });
   process.exit(0);
 }
@@ -446,7 +472,7 @@ function createFixtureRepo(rootDir: string, opts?: { withDaemon?: boolean }): { 
     schema: "factory/3",
     harness: { driver: "claude-code", auth: "subscription" },
     models: { chief_of_staff: "sonnet", builder: "sonnet", verifier: "sonnet", prose: "sonnet" },
-    budget: { monthly_usd: 100, per_item_usd: 10, product_work_hard_stop_pct: 90, monthly_actions_minutes: 1000 },
+    budget: { monthly_usd: 100, per_item_usd: 10, product_work_hard_stop_pct: 100, monthly_actions_minutes: 1000 },
     pipelines: {
       product_work: { auto_merge: false },
       gardening: { auto_merge: false, schedule: "0 3 * * 1" },
@@ -620,9 +646,9 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       // 1. Chief of Staff proposes a spec
       setStubMode({ mode: "chief-propose" });
       await runChiefOfStaff({
-        gh, repoDir, mode: "turn", chatId: "chat_s1", actor: "owner", messageText: "Add a greeting helper",
+        gh, repoDir, mode: "turn", chatId: "chat_s1_e2e", actor: "owner", messageText: "Add a greeting helper",
       });
-      const chatAfterPropose = await store.readChat("chat_s1");
+      const chatAfterPropose = await store.readChat("chat_s1_e2e");
       expect(chatAfterPropose?.turns.length).toBe(2);
       const spec = chatAfterPropose?.turns[1]?.proposed_spec;
       expect(spec?.title).toBe("Add greeting helper");
@@ -633,7 +659,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
         at: new Date().toISOString(),
         actor: "owner",
         kind: "approve",
-        chat_id: "chat_s1",
+        chat_id: "chat_s1_e2e",
         spec: spec!,
       });
       await runChiefOfStaff({ gh, repoDir, mode: "approve", inboxId: "inb_approve_s1", actor: "owner" });
@@ -667,7 +693,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       expect(remoteHeads).toContain("factory/product_work/");
 
       // Verify Chief of Staff chat notified with Option A subscription cost label
-      const finalChat = await store.readChat("chat_s1");
+      const finalChat = await store.readChat("chat_s1_e2e");
       const lastTurn = finalChat?.turns[finalChat.turns.length - 1];
       expect(lastTurn?.text).toContain("Included (~$");
       expect(lastTurn?.pipeline_result?.outcome).toBe("passed");
@@ -741,11 +767,11 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       const gh = new LocalHttpGitHub(server.url);
       const store = new FactoryStore(gh);
       const now = new Date().toISOString();
-      const chat: ChatDoc = { schema: "chat/1", id: "chat_s3", title: "Crash test", created_at: now, updated_at: now, spent_usd: 0, turns: [] };
+      const chat: ChatDoc = { schema: "chat/1", id: "chat_s3_e2e", title: "Crash test", created_at: now, updated_at: now, spent_usd: 0, turns: [] };
       await store.saveChat(chat);
       const item: WorkItemDoc = {
         schema: "work-item/2", id: `wi_${ulid()}`, pipeline: "product_work", status: "queued", title: "Crash recovery test",
-        chat_id: "chat_s3", issue: null, pr: null, branch: null, spec_markdown: "Test crash", spec_version: 1,
+        chat_id: "chat_s3_e2e", issue: null, pr: null, branch: null, spec_markdown: "Test crash", spec_version: 1,
         agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
       };
       await store.saveWorkAndRun(item);
@@ -766,7 +792,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       expect(liveRefs).toEqual([]);
 
       // Chat must receive plain-English failure turn
-      const updatedChat = await store.readChat("chat_s3");
+      const updatedChat = await store.readChat("chat_s3_e2e");
       expect(updatedChat?.turns.some((t) => t.text.includes("stopped unexpectedly"))).toBe(true);
     } finally {
       await server.stop();
@@ -872,7 +898,8 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       const unreadable: WorkItemDoc = { ...item, id: `wi_${ulid()}`, title: "Unreadable review" };
       await store.saveWorkAndRun(unreadable);
       setStubMode({ mode: "malformed-prose" });
-      const bad = await runWorkSupervisor({ gh, repoDir, workItemId: unreadable.id, mode: "standard" });
+      const fresh = createFixtureRepo(mkdtempSync(join(root, "s6b-")));
+      const bad = await runWorkSupervisor({ gh, repoDir: fresh.repoDir, workItemId: unreadable.id, mode: "standard" });
       expect(bad.gates.prose).toBe("fail");
       expect(bad.outcome).toBe("failed");
     } finally {
@@ -934,9 +961,9 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
 
       // Queue two duplicate approve envelopes AND a crashing chat turn
       const spec = { version: 1, pipeline: "product_work" as const, title: "Dedup Feature", spec_markdown: "Build dedup" };
-      await writeInboxRef(gh, { id: "inb_dup_1", at: now, actor: "owner", kind: "approve", chat_id: "chat_s8", spec });
-      await writeInboxRef(gh, { id: "inb_dup_2", at: new Date(Date.now() + 10).toISOString(), actor: "owner", kind: "approve", chat_id: "chat_s8", spec });
-      await writeInboxRef(gh, { id: "inb_crash_1", at: new Date(Date.now() + 20).toISOString(), actor: "owner", kind: "chat_turn", chat_id: "chat_s8", text: "Hello?" });
+      await writeInboxRef(gh, { id: "inb_dup_1", at: now, actor: "owner", kind: "approve", chat_id: "chat_s8_e2e", spec });
+      await writeInboxRef(gh, { id: "inb_dup_2", at: new Date(Date.now() + 10).toISOString(), actor: "owner", kind: "approve", chat_id: "chat_s8_e2e", spec });
+      await writeInboxRef(gh, { id: "inb_crash_1", at: new Date(Date.now() + 20).toISOString(), actor: "owner", kind: "chat_turn", chat_id: "chat_s8_e2e", text: "Hello?" });
 
       setStubMode({ mode: "chief-crash" });
       const beats: string[] = [];
@@ -960,7 +987,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       expect(launched.length).toBe(1);
 
       // Crashing harness turn must surface plain-English error instead of killing daemon or returning fake fallback
-      const chat = await store.readChat("chat_s8");
+      const chat = await store.readChat("chat_s8_e2e");
       const errTurn = chat?.turns.find((t) => t.role === "assistant" && t.text.includes("exited with code 2"));
       expect(errTurn).toBeDefined();
 
