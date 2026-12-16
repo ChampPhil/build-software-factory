@@ -19,6 +19,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(HERE, "..");
 const INSTALL_SCRIPT = join(PKG_ROOT, "scripts", "install-factory.mjs");
 const CREATE_APP_SCRIPT = join(PKG_ROOT, "scripts", "create-app.mjs");
+const ENV_SCREEN_SCRIPT = join(PKG_ROOT, "scripts", "env-screen.mjs");
+const ENV_BLOB_SCRIPT = join(PKG_ROOT, "scripts", "env-blob.mjs");
+const INIT_DATA_REFS_SCRIPT = join(PKG_ROOT, "scripts", "init-data-refs.mjs");
+const VERIFY_UPGRADE_SCRIPT = join(PKG_ROOT, "scripts", "verify-upgrade.mjs");
 const RUNNER_ENTRY = join(PKG_ROOT, "runner", "bsf.mjs");
 
 function printHelp() {
@@ -35,6 +39,10 @@ function printHelp() {
       "  upgrade [--into DIR] [--force] [--dry-run]              Upgrade an existing factory installation in place",
       "  connect [--detect] [--refresh] [--driver ID]            Connect Claude Code, Codex, Copilot, Antigravity, or 16+ API providers",
       "  setup-app --repo OWNER/NAME [--org ORG] [--port 8787]   1-click GitHub App creation & credential upload",
+      "  init-data-refs [--repo OWNER/NAME] [--dry-run]          Initialize refs/factory/data (state/1) and refs/factory/media",
+      "  env-screen [--list-only|--upload] [--exclude K1,K2]     Screen local .env files safely (never prints values) & upload test secrets",
+      "  env-blob [--exclude K1,K2] <env-file>...                Strip comments/blanks/excluded keys for FACTORY_SANDBOX_ENV",
+      "  verify-upgrade --release DIR --into DIR --base SHA      Verify an upgrade PR matches the release MANIFEST",
       "  uninstall [--into DIR]                                  Remove .factory/, factory-* workflows, and local git hooks",
       "",
       "Factory Runner Commands (forwarded to bsf):",
@@ -147,6 +155,22 @@ if (cmd === "init" || cmd === "install" || cmd === "upgrade") {
 
 if (cmd === "setup-app" || cmd === "create-app") {
   runNodeScript(CREATE_APP_SCRIPT, rest);
+}
+
+if (cmd === "env-screen") {
+  runNodeScript(ENV_SCREEN_SCRIPT, rest);
+}
+
+if (cmd === "env-blob") {
+  runNodeScript(ENV_BLOB_SCRIPT, rest);
+}
+
+if (cmd === "init-data-refs") {
+  runNodeScript(INIT_DATA_REFS_SCRIPT, rest);
+}
+
+if (cmd === "verify-upgrade") {
+  runNodeScript(VERIFY_UPGRADE_SCRIPT, rest);
 }
 
 if (cmd === "uninstall") {

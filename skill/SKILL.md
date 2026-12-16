@@ -5,60 +5,65 @@ description: Turn any GitHub repository into a repo-agnostic autonomous software
 
 # Build Software Factory
 
-Use this lightweight skill to install, upgrade, repair, or drive the Software Factory on **any** GitHub repository (web app, mobile app, CLI, library, backend API, compiler, formal spec, or monorepo).
+Use this skill to install, upgrade, repair, or uninstall the Software Factory on **any** GitHub repository (web app, mobile app, CLI, library, backend API, compiler, formal spec, or monorepo).
 
-All executable machinery lives in the standalone npm CLI package (`npx build-software-factory`); this skill contains pure instructions only.
+All executable machinery lives in the standalone zero-dependency npm CLI (`npx build-software-factory`); this skill contains pure Markdown instructions only.
+
+---
 
 ## Communication Style (Always Follow)
 
-- Talk to the user in **short, plain, everyday English** — easy to read on a phone screen in one glance.
-- Never use internal jargon or schema names (`sandbox/2`, `guardrails/2`, `factory/3`, `refs/factory/data`, `memex`) when talking to the user. Say what each thing *does* instead (e.g., "the test environment", "the code rules", "learning from your local coding sessions").
-- **Batch your questions into ONE single message.** Do all silent inspection first, then ask the user everything you need in one concise numbered list so they only have to reply once.
+- Talk to the user in **short, plain, everyday English** — easy to read once on a phone or laptop and immediately understand.
+- **Never** expose internal schema names, phase numbers, or plumbing jargon (`sandbox/2`, `guardrails/2`, `factory/3`, `refs/factory/data`, `memex`, `Phase 3`) to the user. Name things by what the person sees and gets (e.g., "the test environment", "the code rules", "learning from your local coding sessions").
+- **Batch your questions into at most 2 human checkpoints:**
+  - **Checkpoint 1 (after silent prep):** Summarize what you found, propose the starter code rules, and ask all setup decisions in **one** concise numbered message.
+  - **Checkpoint 2 (only if a browser click is needed):** Tell the user the exact browser action needed (e.g., authorizing their coding harness or clicking "Create GitHub App") and **wait** until it completes.
+- **Zero-caveat rule:** Never open the setup PR or tell the user "the factory is installed" with missing credentials, an unproved test environment, or empty code rules.
 
-## 1. Detect Whether a Factory Is Installed
+---
+
+## 1. Detect Whether a Factory Is Already Installed
 
 Check **only** for `.factory/definition/factory.yaml` in the repository root. Never guess from `AGENTS.md` or `CLAUDE.md`.
 
-- **If `.factory/definition/factory.yaml` already exists:** Ask the user whether they want to handle their request locally, through the Cloud Factory Dashboard (`https://buildsoftwarefactory.com`), or upgrade/repair the factory (`npx --yes build-software-factory upgrade`).
-- **If it does not exist:** Follow the Setup flow below.
+- **If `.factory/definition/factory.yaml` already exists:** Ask the user in plain English whether they want to:
+  1. Work on their task locally right now,
+  2. Hand it to their Cloud Factory Dashboard (`https://buildsoftwarefactory.com`),
+  3. Upgrade or repair the factory (see `references/repair.md`), or
+  4. Uninstall the factory (see `references/uninstalling.md`).
+- **If it does not exist:** Run the full 6-phase setup below, reading each reference file before executing that phase.
 
-## 2. Fast Setup Flow (One User Reply)
+---
 
-### Step A — Silent Prep & Discovery (Do not stop to ask yet)
-1. **Install the factory files on a fresh branch:**
-   ```bash
-   npx --yes build-software-factory init
-   ```
-   *(This automatically runs a quick preflight check, creates `factory/install` off the default branch, and copies the 4 workflows, 4 prompts, templates, and runner into `.factory/bin/`.)*
-2. **Inspect the repository** to determine:
-   - How it builds, runs (`0..N` services/daemons — empty `[]` for CLIs/libraries/formal repos), checks (`[{ name, command }]`), and proves itself.
-   - Whether any test-only environment variables are required for the test environment (never use production keys; prefer local stubs/fake test keys whenever possible).
-   - Which coding harness the user is currently running (`./.factory/bin/bsf connect --detect`).
-   - Whether `FACTORY_APP_ID` and `FACTORY_APP_PRIVATE_KEY` are already configured (`gh variable list` / `gh secret list`).
+## 2. Full 6-Phase Setup Flow
 
-### Step B — Ask ONE Combined Question
-Present a short, plain-English summary of what you found and ask **all needed decisions in a single message**:
-1. **Coding harness:**
-   - If the detected harness is one of the 4 native harnesses (`claude-code`, `codex`, `copilot`, or `antigravity`), ask: *"I see you're running `<Harness>` — want me to connect it to run your Cloud Factory?"*
-   - For **Antigravity (`agy`)**, include the choice: *(a) run on your own machine/server using your Google AI Pro subscription (\$0 extra)* or *(b) run in GitHub Cloud using a `GEMINI_API_KEY` (free tier available)*.
-   - If the user is on another editor/IDE (Cursor, Windsurf, Cline, Zed, Aider, etc.) or declines subscription auth, offer the 16+ supported API-key providers (Anthropic/Claude Code, OpenAI/Codex, Google Gemini, GitHub Copilot, OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, AWS Bedrock, Google Vertex, Azure OpenAI, or Custom OpenAI-Compatible).
-2. **Local learning hook:** Ask whether they want a silent local git hook that learns from their local coding corrections and feeds them into the Cloud Factory's rules.
-3. **Only if needed:** Ask for any missing test-only env values (for `FACTORY_SANDBOX_ENV`) or let them know you will open the 1-click GitHub App creator if `FACTORY_APP_ID` / `FACTORY_APP_PRIVATE_KEY` are not yet set.
+Run Phases 1–3 silently first so you come to the user with real findings and real starter code rules in **Checkpoint 1**, then finish Phases 4–6 cleanly after they approve.
 
-### Step C — Apply Everything, Prove It, and Open the Setup PR
-1. **Write `.factory/sandbox/sandbox.json` (`schema: "sandbox/2"`) and `.factory/sandbox/how-to-verify.md`**, then prove them locally with `./.factory/bin/bsf doctor` and `./.factory/bin/bsf sandbox checks`.
-2. **Sync guardrails:** Review `.factory/guardrails/guardrails.yaml` (`schema: "guardrails/2"`) and run `./.factory/bin/bsf guardrails sync`.
-3. **Connect the chosen harness non-interactively** (always pass explicit flags so commands never hang in a non-TTY subshell):
-   - Claude Code subscription: `./.factory/bin/bsf connect --driver claude-code --auth subscription`
-   - OpenAI Codex subscription: `./.factory/bin/bsf connect --driver codex --auth subscription`
-   - GitHub Copilot (zero secrets): `./.factory/bin/bsf connect --driver copilot --auth github_token`
-   - Antigravity self-hosted / Gemini Cloud: `./.factory/bin/bsf connect --driver antigravity --auth self_hosted` or `--auth api_key --api-key "<KEY>"`
-   - Any of the 16+ API-key providers: `./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"`
-4. **Optional local hook & GitHub App:**
-   - If approved: `./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]`.
-   - Only if `FACTORY_APP_ID` or `FACTORY_APP_PRIVATE_KEY` is missing: `npx --yes build-software-factory setup-app --repo <owner>/<name>`.
-   - Only if test-only sandbox secrets were needed: upload them to `FACTORY_SANDBOX_ENV` via `gh secret set`.
-5. **Hard Readiness Gate (No Caveats Allowed):**
-   - Run `./.factory/bin/bsf doctor --verify-remote`.
-   - **NEVER open the setup PR or tell the user the factory is installed if `bsf doctor --verify-remote` fails or if a browser sign-in (such as Claude Code authorization or GitHub App creation) has not completed.** Stop, tell the user the exact one thing they need to click or run, and wait until `bsf doctor --verify-remote` passes with exit code `0`.
-6. **Open the install PR** and hand the user the PR link plus their Dashboard link: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`.
+| Phase | Reference | What you do |
+| --- | --- | --- |
+| **0. Install files** | *(below)* | Run `npx --yes build-software-factory init` to create `factory/install` and unpack `.factory/bin/`, templates, prompts, and workflows. |
+| **1. Assess** | `references/phase-1-assess.md` | Survey languages, tooling, CI, dominant patterns, real external integrations, and past local corrections across 21+ harnesses. |
+| **2. Sandbox** | `references/phase-2-sandbox.md` | Write `.factory/sandbox/sandbox.json` and `how-to-verify.md`. Prove it for real locally — or on the target GitHub Actions runner if the local machine cannot run the declared environment. |
+| **3. Guardrails** | `references/phase-3-guardrails.md` | Draft and prove a real starter set across **all 4 kinds** (`static`, `formal` with seeded-violation proof, `runtime`, `prose`). Never leave `guardrails.yaml` empty. |
+| **→ Checkpoint 1** | *(one batched message)* | Present your plain-English summary + proposed starter rules and ask all needed choices in one message (harness, starter rules, local learning hook, test-only secrets if any, budget for API plans only). |
+| **4. Comply** | `references/phase-4-comply.md` | Bring the codebase into compliance with all approved rules **before** switching on, in clean commit(s) separate from the factory installation commit. |
+| **5. Connect** | `references/phase-5-connect.md` | Initialize hidden data/media refs (`init-data-refs`), connect the chosen harness (`bsf connect`), create the GitHub App if missing (`setup-app`), upload test-only secrets if needed (`env-screen`), and install the local learning hook if approved. |
+| **→ Checkpoint 2** | *(only if browser auth needed)* | Wait until any browser click (harness sign-in or GitHub App creation) finishes and is verified on GitHub. |
+| **6. Verify & Switch On** | `references/phase-6-verify-and-switch-on.md` | Pass the hard readiness gate (`bsf doctor --verify-remote` + `bsf check-local` + active guardrails check), open the setup PR, and hand off the Dashboard link. |
+
+### Phase 0 — Install the Factory Files
+
+Run from the repository root:
+
+```bash
+npx --yes build-software-factory init
+```
+
+This checks Node 22+ and `gh auth status`, creates the `factory/install` branch off the default branch, and copies `.factory/bin/bsf`, `.factory/definition/factory.yaml`, `.factory/guardrails/guardrails.yaml`, `.factory/prompts/`, and `.github/workflows/factory-*.yml`.
+
+---
+
+## 3. Maintenance & Removal References
+
+- **Upgrade or repair an existing factory:** read `references/repair.md`.
+- **Completely uninstall a factory (local + GitHub):** read `references/uninstalling.md`.
