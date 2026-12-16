@@ -53,6 +53,12 @@ Always pass **explicit non-interactive flags** so commands never hang waiting fo
   ./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"
   ```
 
+### Recovering From a Failed Smoke Test
+`bsf connect` hard-fails (exits `1`) if the local harness CLI is installed and the smoke test fails:
+- **Invalid or unavailable model name:** update `models.*` in `.factory/definition/factory.yaml` to the harness's supported model names (e.g., `opus`/`sonnet` for Claude Code, or check available models for Codex/Copilot/Antigravity) and re-run `./.factory/bin/bsf harness test` until it passes.
+- **Expired or rejected auth:** refresh/fix the credentials and re-run `./.factory/bin/bsf connect`.
+- **CLI not installed locally:** `bsf connect` will note that local smoke testing was skipped — the `setup-proof` job on GitHub Actions will install and smoke-test the harness on the real target runner in Phase 6.
+
 ---
 
 ## 2. 1-Click GitHub App (Only If Missing — External Browser Action)

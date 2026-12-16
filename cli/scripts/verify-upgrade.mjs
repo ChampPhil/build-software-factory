@@ -20,7 +20,7 @@ const MANIFEST = ".factory/bin/MANIFEST";
 
 const lf = (buf) => buf.toString("latin1").replace(/\r\n/g, "\n");
 const sha256 = (text) => createHash("sha256").update(text, "latin1").digest("hex");
-const unfilled = (text) => text.replace(/^(\s*branches: \[)[^\],\s]+(\])$/gm, "$1__DEFAULT_BRANCH__$2");
+const unfilled = (text) => text.replace(/^(\s*branches: \[)[^\],\s]+/gm, "$1__DEFAULT_BRANCH__");
 
 function treeDigest(dir) {
   const walk = (rel) =>

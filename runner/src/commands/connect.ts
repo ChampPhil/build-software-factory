@@ -8,7 +8,7 @@ import YAML from "yaml";
 import type { FactoryConfig, HarnessAuthMode, HarnessConfig, HarnessDriverId } from "@bsf/shared";
 import { detectLocalHarnesses, primaryDetectedHarness } from "../harness/detect.js";
 import { defaultProviderForDriver, findProviderPreset, PROVIDER_PRESETS } from "../harness/providers.js";
-import { resolveHarness, runOneShotText } from "../harness/index.js";
+import { getHarnessDriver, isHarnessBinaryInstalled, resolveHarness, runOneShotText } from "../harness/index.js";
 import { readLocalClaudeCredentialsB64 } from "../harness/claude-oauth.js";
 import { loadFactoryConfig } from "../state/store.js";
 
@@ -267,10 +267,18 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
     }
 
     if (!opts.skipSmokeTest && (secretValue || auth === "github_token" || auth === "self_hosted")) {
-      const smoke = await runHarnessSmokeTest(opts.repoDir, secretValue || undefined);
-      stdout.write(`${smoke.message}\n`);
-      if (!smoke.ok) {
-        stdout.write("Note: smoke test failed locally (the CLI may not be installed on this machine yet, or auth needs checking).\n");
+      const drv = getHarnessDriver(driver);
+      if (!isHarnessBinaryInstalled(drv.binaryName)) {
+        stdout.write(`Note: \`${drv.binaryName}\` is not installed on this machine, so the local smoke test was skipped. The cloud-runner setup-proof job will install and smoke-test it on GitHub Actions.\n`);
+      } else {
+        const smoke = await runHarnessSmokeTest(opts.repoDir, secretValue || undefined);
+        stdout.write(`${smoke.message}\n`);
+        if (!smoke.ok) {
+          throw new Error(
+            `${smoke.message}\n` +
+            `Fix the model name in .factory/definition/factory.yaml (if it is a model error) or check your credentials, then re-run \`./.factory/bin/bsf harness test\`.`,
+          );
+        }
       }
     }
   } finally {
