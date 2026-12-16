@@ -99,7 +99,7 @@ describe("changing a setting from the dashboard", () => {
     expect(r.status).toBe("applied");
     const parsed = parseYaml(decodeBase64(put(calls, "factory.yaml")!.content)) as Record<string, unknown>;
     const pipelines = parsed["pipelines"] as Record<string, { auto_merge?: boolean }>;
-    const sandbox = parsed["sandbox"] as Record<string, unknown>;
+    const sandbox = (parsed["sandbox"] ?? {}) as Record<string, unknown>;
     const models = parsed["models"] as Record<string, string>;
     expect(pipelines["definition"]?.auto_merge).toBe(true);
     expect(pipelines["conflict"]?.auto_merge).toBe(true);

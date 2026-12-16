@@ -46,7 +46,7 @@ The factory supports any coding harness via \`./.factory/bin/bsf connect\`
 (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, or 16+
 API-key providers via OpenCode).
 
-The runner (.factory/bin), the 4 prompts (.factory/prompts) and the 4
+The runner (.factory/bin), the 5 prompts (.factory/prompts) and the 4
 factory-* workflows are the factory's own: they are replaced whole, and files
 the new version no longer ships are removed. The definition and guardrails are
 the user's once written: an upgrade keeps them even with --force, and replaces
@@ -537,7 +537,7 @@ if (!dryRun) {
     "## Software Factory installed",
     "",
     "This adds the streamlined Software Factory: the packed runner in `.factory/bin`,",
-    "its definition and guardrails under `.factory/`, the 4 freehand prompts in",
+    "its definition and guardrails under `.factory/`, the 5 freehand prompts in",
     "`.factory/prompts/`, and the 4 workflows in `.github/workflows/`.",
     "",
     "### Next steps",
@@ -562,7 +562,7 @@ function upgradeBody() {
   return [
     `## Upgrade the factory${had === undefined || had === now ? "" : ` from ${had}`} to ${now}`,
     "",
-    "Only the factory's own files change: the runner in `.factory/bin`, the 4 prompts",
+    "Only the factory's own files change: the runner in `.factory/bin`, the 5 prompts",
     "in `.factory/prompts/`, and the 4 `factory-*` workflows. Your definition,",
     "guardrails, sandbox recipe, and harness configuration are untouched.",
     "",

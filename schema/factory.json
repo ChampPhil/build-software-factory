@@ -3,7 +3,7 @@
   "$id": "https://build-software-factory.dev/schema/factory.json",
   "title": "Factory configuration (factory/3)",
   "type": "object",
-  "required": ["schema", "models", "budget", "pipelines", "limits", "sandbox", "data"],
+  "required": ["schema", "models", "budget", "pipelines", "limits", "data"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "factory/3" },
@@ -115,12 +115,11 @@
     },
     "sandbox": {
       "type": "object",
-      "required": ["amendments_auto_merge"],
       "additionalProperties": false,
       "properties": {
         "image_cache": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
         "open_network": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
-        "amendments_auto_merge": { "type": "boolean" }
+        "amendments_auto_merge": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     },
     "data": {

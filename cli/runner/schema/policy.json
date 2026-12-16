@@ -44,7 +44,7 @@
         "conflict": { "$ref": "#/$defs/pipelineRule" }
       }
     },
-    "sandbox_repairs": { "type": "string", "enum": ["automatic", "reviewed"] }
+    "sandbox_repairs": { "type": "string", "enum": ["automatic", "reviewed"], "description": "No longer used. Accepted so existing settings files stay valid." }
   },
   "$defs": {
     "pipelineRule": {

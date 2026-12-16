@@ -10,13 +10,14 @@ import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
 import { compareSurface, readFrozen, surfaceForDirectory, uncoveredBreaking, writeFrozen } from "./commands/schema-freeze.js";
 import { markWorkItemAborted, runWorkSupervisor } from "./work/work-loop.js";
 import { renderPrBody } from "./work/pr-body.js";
+import { wasHandedOff } from "./work/run-result.js";
 import { runPrPresenter } from "./work/pr-presenter.js";
 import { runChiefOfStaff } from "./chat/chief-of-staff.js";
 import { runCheckLocal } from "./commands/check-local.js";
 import { runConnectCommand, runHarnessSmokeTest } from "./commands/connect.js";
 import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/index.js";
 import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
-import { runScheduleJob } from "./commands/schedule.js";
+import { runScheduleJob, sandboxFilesTouched, type ScheduleJob } from "./commands/schedule.js";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "./sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "./state/store.js";
@@ -110,11 +111,11 @@ function printHelp(): void {
       "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
       "  bsf harness ensure|test",
       "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
-      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial]",
+      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
-      "  bsf schedule --job garden|harden|upgrade|all [--default-branch NAME]",
-      "  bsf sandbox checks|setup|prove [--repo-path DIR]",
+      "  bsf schedule --job garden|harden|upgrade|sandbox|all [--default-branch NAME]",
+      "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf schema-surface [--check|--freeze]",
@@ -206,6 +207,12 @@ async function main(): Promise<number> {
 
     case "sandbox": {
       const sub = positionals[1] ?? "checks";
+      if (sub === "touched") {
+        // Did the pushed change touch the test machine's recipe or a file its cache is built from?
+        const touched = sandboxFilesTouched(repoDir, strFlag(flags, "before"));
+        process.stdout.write(`${touched}\n`);
+        return 0;
+      }
       const recipe = loadSandboxRecipe(repoDir);
       const secrets = parseSandboxSecretsEnv(process.env["FACTORY_SANDBOX_ENV"]);
       const sup = new SandboxSupervisor(repoDir, recipe, secrets);
@@ -357,7 +364,7 @@ async function main(): Promise<number> {
         ? `Included (~$${run.cost_usd.toFixed(2)} est.)`
         : run.billing_mode === "credits" ? "credits" : `$${run.cost_usd.toFixed(2)}`;
       process.stdout.write(`Run ${run.id}: ${run.outcome} (${costText}, ${run.duration_sec}s)\n`);
-      return run.outcome === "passed" ? 0 : 1;
+      return run.outcome === "passed" || wasHandedOff(run) ? 0 : 1;
     }
 
     case "connect": {
@@ -458,8 +465,8 @@ async function main(): Promise<number> {
       const gh = await makeGitHubClient(repo);
       const job = strFlag(flags, "job") ?? "all";
       const defaultBranch = strFlag(flags, "default-branch") ?? "main";
-      const jobs: readonly ("garden" | "harden" | "upgrade")[] =
-        job === "all" ? ["garden", "harden", "upgrade"] : [job as "garden" | "harden" | "upgrade"];
+      const jobs: readonly ScheduleJob[] =
+        job === "all" ? ["garden", "harden", "upgrade"] : [job as ScheduleJob];
       for (const j of jobs) {
         const r = await runScheduleJob({ gh, repoDir, job: j, defaultBranch });
         process.stdout.write(`${j}: ${r.status}\n`);

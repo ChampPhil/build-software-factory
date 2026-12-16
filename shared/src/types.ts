@@ -7,7 +7,7 @@ export type Pipeline = "product_work" | "gardening" | "hardening" | "definition"
 
 export type GateVerdict = "pass" | "fail" | "skip" | "blocked";
 
-export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial";
+export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial" | "sandbox-repair";
 
 export type SessionPrivacy = "auto" | "always" | "never";
 
@@ -59,8 +59,9 @@ export interface FactoryConfig {
     readonly files_per_tidy_pr: number;
     readonly hardening_review_hours: number;
   };
-  readonly sandbox: {
-    readonly amendments_auto_merge: boolean;
+  /** No longer used. Accepted so existing settings files stay valid. */
+  readonly sandbox?: {
+    readonly amendments_auto_merge?: boolean;
   };
   readonly data: {
     readonly location: "same_repo";
@@ -98,6 +99,7 @@ export interface PolicyConfig {
     readonly may_change: readonly ("code" | "tests" | "guardrails:tighten" | "guardrails" | "definition" | "prose")[];
     readonly requires?: "trusted_human_approval";
   }>>;
+  /** No longer used. Accepted so existing settings files stay valid. */
   readonly sandbox_repairs?: "automatic" | "reviewed";
 }
 
