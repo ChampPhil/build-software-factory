@@ -98,7 +98,6 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
               Every few days it grades its own recent work, finds what it keeps getting wrong, and adds the guardrail that
               would have caught it. Static checks, written rules, runtime verification, formal specifications.
             </p>
-            <p>Guardrails only ever go one way. Loosening one takes a person.</p>
           </div>
           <Ratchet />
         </section>
@@ -114,8 +113,8 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
               <p>Your Anthropic key and your Actions minutes, under a monthly cap the factory enforces itself. Nothing to pay us.</p>
             </div>
             <div>
-              <h3>It can&rsquo;t grade its own homework</h3>
-              <p>It can&rsquo;t edit its workflows or the checks that judge it, and product work waits for you to merge it.</p>
+              <h3>You have the last word</h3>
+              <p>It can&rsquo;t edit its workflows, and product work waits for you to merge it.</p>
             </div>
           </div>
         </section>
