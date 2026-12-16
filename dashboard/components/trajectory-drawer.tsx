@@ -55,17 +55,22 @@ export function TrajectoryDrawer({
         const runMatch = /^runs\/([^/]+)\/trajectories\/(.+)$/.exec(path);
         if (runMatch) {
           const runId = runMatch[1];
-          const runDoc = await client.fileFromRef<{ attempts?: readonly { trajectory_path?: string }[]; trajectories?: readonly string[] }>(`runs/${runId}.json`).catch(() => null);
+          const runDoc = await client.fileFromRef<{
+            readonly attempts?: readonly { readonly trajectory_path?: string }[];
+            readonly trajectories?: readonly string[];
+          }>(`runs/${runId}.json`).catch(() => null);
           const candidatePaths: string[] = [];
-          if (Array.isArray(runDoc?.attempts)) {
-            for (let i = runDoc.attempts.length - 1; i >= 0; i--) {
-              const tp = runDoc.attempts[i]?.trajectory_path;
+          const attempts = runDoc?.attempts;
+          if (attempts !== undefined) {
+            for (let i = attempts.length - 1; i >= 0; i--) {
+              const tp = attempts[i]?.trajectory_path;
               if (typeof tp === "string" && tp.trim() !== "") candidatePaths.push(tp);
             }
           }
-          if (Array.isArray(runDoc?.trajectories)) {
-            for (let i = runDoc.trajectories.length - 1; i >= 0; i--) {
-              const tp = runDoc.trajectories[i];
+          const trajectories = runDoc?.trajectories;
+          if (trajectories !== undefined) {
+            for (let i = trajectories.length - 1; i >= 0; i--) {
+              const tp = trajectories[i];
               if (typeof tp === "string" && tp.trim() !== "") candidatePaths.push(tp);
             }
           }

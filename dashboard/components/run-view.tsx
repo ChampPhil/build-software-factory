@@ -24,7 +24,7 @@ const model = (m: string | undefined): string => (recordedModel(m) ?? "").replac
 
 /** Each step and each gate attempt, in the order they happened. Supports both v1 and v2 run shapes. */
 export function StepsAndGates({ run }: { run: RunFile }) {
-  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const steps: RunFile["steps"] = Array.isArray(run.steps) ? run.steps : [];
   const rawGates = (run as unknown as { gates?: unknown }).gates;
   const v1Gates = Array.isArray(rawGates) ? (rawGates as RunFile["gates"]) : [];
   const v2Gates =

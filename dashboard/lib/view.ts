@@ -650,7 +650,7 @@ export type BillingMode = "api_key" | "subscription" | "credits";
  */
 export function formatCost(
   costUsd: number | null | undefined,
-  billingMode?: BillingMode | string | null,
+  billingMode?: string | null,
   opts?: { readonly compact?: boolean },
 ): string {
   const n = typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0;
