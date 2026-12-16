@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import type { FactoryConfig, HarnessAuthMode, HarnessConfig, HarnessDriverId } f
 import { detectLocalHarnesses, primaryDetectedHarness } from "../harness/detect.js";
 import { defaultProviderForDriver, findProviderPreset, PROVIDER_PRESETS } from "../harness/providers.js";
 import { resolveHarness, runOneShotText } from "../harness/index.js";
+import { readLocalClaudeCredentialsB64 } from "../harness/claude-oauth.js";
 import { loadFactoryConfig } from "../state/store.js";
 
 export interface ConnectOptions {
@@ -79,78 +80,10 @@ function readLocalCodexAuthB64(home = homedir()): string | null {
   return Buffer.from(readFileSync(authPath, "utf8"), "utf8").toString("base64");
 }
 
-function stripAnsi(text: string): string {
-  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
-}
-
-function extractClaudeOAuthToken(raw: string): string | null {
-  const clean = stripAnsi(raw);
-  // First try direct single-line match.
-  const direct = /\bsk-ant-oat[A-Za-z0-9_-]{40,}\b/.exec(clean);
-  if (direct) return direct[0];
-  // Ink/TUI output can wrap long tokens across lines at 80 columns.
-  const startIdx = clean.indexOf("sk-ant-oat");
-  if (startIdx < 0) return null;
-  const tail = clean.slice(startIdx, startIdx + 300).replace(/[\r\n\s]+/g, "");
-  const wrapped = /^sk-ant-oat[A-Za-z0-9_-]{40,}/.exec(tail);
-  return wrapped ? wrapped[0] : null;
-}
-
-function generateClaudeSetupToken(): Promise<string | null> {
-  return new Promise((resolveToken) => {
-    stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)…\n");
-    // Keep stdin open ("pipe", never "ignore") because `claude setup-token` runs
-    // an Ink TUI that stalls on Windows when stdin is NUL / closed.
-    const child = spawn("claude", ["setup-token"], { stdio: ["pipe", "pipe", "pipe"] });
-    let combined = "";
-    let settled = false;
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
-    const emittedUrls = new Set<string>();
-
-    const finish = (token: string | null): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutTimer);
-      if (settleTimer) clearTimeout(settleTimer);
-      try {
-        child.kill();
-      } catch {
-        // ignore
-      }
-      resolveToken(token);
-    };
-
-    const timeoutTimer = setTimeout(() => finish(extractClaudeOAuthToken(combined)), 600_000);
-
-    const onChunk = (buf: Buffer): void => {
-      const text = buf.toString("utf8");
-      combined += text;
-      const clean = stripAnsi(text);
-      // Flush any OAuth URL immediately (never echo tokens) so a backgrounded
-      // agent can surface the exact clickable link inside a blocking question.
-      for (const m of clean.matchAll(/https:\/\/[^\s"'<>]+/g)) {
-        const url = m[0];
-        if (!emittedUrls.has(url)) {
-          emittedUrls.add(url);
-          stdout.write(`EXTERNAL_ACTION_URL=${url}\n`);
-        }
-      }
-      // Resolve as soon as the token finishes printing (short 1.2s debounce so
-      // wrapped chunks arrive) instead of hanging on Ink's TUI exit.
-      if (stripAnsi(combined).includes("sk-ant-oat")) {
-        if (settleTimer) clearTimeout(settleTimer);
-        settleTimer = setTimeout(() => {
-          const tok = extractClaudeOAuthToken(combined);
-          if (tok) finish(tok);
-        }, 1200);
-      }
-    };
-
-    child.stdout?.on("data", onChunk);
-    child.stderr?.on("data", onChunk);
-    child.on("error", () => finish(null));
-    child.on("close", () => finish(extractClaudeOAuthToken(combined)));
-  });
+function resolveLocalClaudeSubscriptionAuth(): string | null {
+  const fromEnv = process.env["CLAUDE_CODE_OAUTH_TOKEN"]?.trim();
+  if (fromEnv && fromEnv.startsWith("sk-ant-oat")) return fromEnv;
+  return readLocalClaudeCredentialsB64();
 }
 
 export async function runHarnessSmokeTest(repoDir: string, overrideSecret?: string): Promise<{ readonly ok: boolean; readonly message: string }> {
@@ -165,7 +98,11 @@ export async function runHarnessSmokeTest(repoDir: string, overrideSecret?: stri
       timeoutMs: 45_000,
       cwd: repoDir,
     });
-    return { ok: true, message: `Harness smoke test passed (${resolved.label}): ${reply.slice(0, 60)}` };
+    const trimmed = reply.trim();
+    if (!trimmed || /issue with the selected model|model.*not found|invalid.*model/i.test(trimmed)) {
+      return { ok: false, message: `Harness smoke test failed (${resolved.label}): ${trimmed.slice(0, 160) || "empty response"}` };
+    }
+    return { ok: true, message: `Harness smoke test passed (${resolved.label}): ${trimmed.slice(0, 60)}` };
   } catch (err) {
     return { ok: false, message: `Harness smoke test failed (${resolved.label}): ${(err as Error).message}` };
   }
@@ -190,10 +127,10 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
       return;
     }
     if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
-      const tok = await generateClaudeSetupToken();
-      if (!tok) throw new Error("Could not generate a Claude Code OAuth token. Run `claude setup-token` manually and save it to FACTORY_HARNESS_AUTH.");
+      const tok = resolveLocalClaudeSubscriptionAuth();
+      if (!tok) throw new Error("No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). Sign into Claude Code locally first, then re-run `bsf connect --refresh`.");
       if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
-      stdout.write("Refreshed Claude Code OAuth token and uploaded FACTORY_HARNESS_AUTH.\n");
+      stdout.write("Refreshed Claude Code subscription credentials and uploaded FACTORY_HARNESS_AUTH.\n");
       return;
     }
     stdout.write(`Current harness (${resolved.label}) does not use a refreshable OAuth token. Run \`bsf connect\` to reconfigure.\n`);
@@ -274,7 +211,7 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
 
     // Gather credential if needed
     if (auth === "subscription" && driver === "claude-code" && !secretValue) {
-      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? (await generateClaudeSetupToken()) ?? "";
+      secretValue = resolveLocalClaudeSubscriptionAuth() ?? "";
       if (!secretValue && rl) {
         secretValue = (await rl.question("Paste your Claude Code OAuth token (from `claude setup-token`): ")).trim();
       }
@@ -296,8 +233,8 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
     if ((auth === "subscription" || auth === "api_key") && !secretValue) {
       if (driver === "claude-code" && auth === "subscription") {
         throw new Error(
-          "Claude Code authorization did not finish (no OAuth token was received). " +
-          "Make sure you click Authorize in the browser window when it opens, then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`.",
+          "No local Claude Code sign-in found (~/.claude/.credentials.json or CLAUDE_CODE_OAUTH_TOKEN). " +
+          "Sign into Claude Code locally first (`claude`), then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`.",
         );
       }
       throw new Error(

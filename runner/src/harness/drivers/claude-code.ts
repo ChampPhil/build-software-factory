@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentSession } from "../../isolate/agent-runner.js";
 import { startAnthropicProxy } from "../../proxy/anthropic-proxy.js";
+import { isClaudeOAuthSecret } from "../claude-oauth.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const claudeCodeDriver: HarnessDriver = {
@@ -11,7 +12,7 @@ export const claudeCodeDriver: HarnessDriver = {
   installCommand: "npm install -g @anthropic-ai/claude-code",
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
-    const isOAuth = resolved.auth === "subscription" || resolved.authSecret.startsWith("sk-ant-oat");
+    const isOAuth = resolved.auth === "subscription" || isClaudeOAuthSecret(resolved.authSecret);
     const proxy = await startAnthropicProxy({
       realApiKey: resolved.authSecret,
       authMode: isOAuth ? "oauth" : "api_key",
@@ -62,7 +63,7 @@ export const claudeCodeDriver: HarnessDriver = {
   },
 
   async runOneShot(resolved: ResolvedHarness, opts: OneShotTextOptions): Promise<string> {
-    const isOAuth = resolved.auth === "subscription" || resolved.authSecret.startsWith("sk-ant-oat");
+    const isOAuth = resolved.auth === "subscription" || isClaudeOAuthSecret(resolved.authSecret);
     if (!isOAuth) {
       const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
         method: "POST",

@@ -111,6 +111,33 @@ function runUninstall(rest) {
     }
   }
 
+  // Clean up legacy Claude Code UserPromptSubmit factory hook if present.
+  const claudeLocal = join(targetDir, ".claude", "settings.local.json");
+  if (existsSync(claudeLocal)) {
+    try {
+      const raw = readFileSync(claudeLocal, "utf8");
+      if (raw.includes(".factory/bin/bsf")) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.hooks?.UserPromptSubmit && Array.isArray(parsed.hooks.UserPromptSubmit)) {
+          parsed.hooks.UserPromptSubmit = parsed.hooks.UserPromptSubmit.filter(
+            (entry) => !JSON.stringify(entry).includes(".factory/bin/bsf"),
+          );
+          if (parsed.hooks.UserPromptSubmit.length === 0) delete parsed.hooks.UserPromptSubmit;
+          if (Object.keys(parsed.hooks).length === 0) delete parsed.hooks;
+          if (Object.keys(parsed).length === 0) {
+            rmSync(claudeLocal, { force: true });
+            removed.push(".claude/settings.local.json (removed legacy factory hook)");
+          } else {
+            writeFileSync(claudeLocal, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+            removed.push(".claude/settings.local.json (cleaned legacy factory hook)");
+          }
+        }
+      }
+    } catch {
+      // ignore non-JSON settings file
+    }
+  }
+
   if (removed.length === 0) {
     process.stdout.write(`No factory files found in ${targetDir}.\n`);
   } else {

@@ -114,6 +114,58 @@ describe("host-side OAuth proxy & error classification", () => {
     }
   });
 
+  it("auto-refreshes expired bsf-claude-oauth bundles in the host proxy without exposing tokens", async () => {
+    const oat = ["sk", "ant", "oat01"].join("-");
+    const ort = ["sk", "ant", "ort01"].join("-");
+    const freshToken = `${oat}-fresh-fixture-222222`;
+    const bundle = `bsf-claude-oauth:${Buffer.from(
+      JSON.stringify({
+        accessToken: `${oat}-expired-fixture-000000`,
+        refreshToken: `${ort}-refresh-fixture-111111`,
+        expiresAt: Date.now() - 60_000,
+      }),
+      "utf8",
+    ).toString("base64")}`;
+
+    let refreshedCalled = false;
+    let seenAuth = "";
+    const proxy = await startAnthropicProxy({
+      realApiKey: bundle,
+      authMode: "oauth",
+      billingMode: "subscription",
+      role: "builder",
+      budgetUsd: 0.01,
+      fetchImpl: async (url, init) => {
+        const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+        if (u.includes("/v1/oauth/token")) {
+          refreshedCalled = true;
+          return new Response(
+            JSON.stringify({ access_token: freshToken, expires_in: 3600 }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenAuth = headers["authorization"] ?? "";
+        return new Response(
+          JSON.stringify({ id: "msg_2", content: [{ type: "text", text: "OK" }], usage: { input_tokens: 5, output_tokens: 2 } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    try {
+      const res = await fetch(`${proxy.url}/v1/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": proxy.token },
+        body: JSON.stringify({ model: "claude-sonnet-4-5", messages: [{ role: "user", content: "hi" }] }),
+      });
+      expect(res.status).toBe(200);
+      expect(refreshedCalled).toBe(true);
+      expect(seenAuth).toBe(`Bearer ${freshToken}`);
+    } finally {
+      await proxy.close();
+    }
+  });
+
   it("normalizes generic JSONL tool/text events and redacts secrets", () => {
     const secret = "sk-super-secret-value-999";
     const toolEv = parseGenericJsonEvent(
