@@ -16259,9 +16259,9 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 
 // src/work/work-loop.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync10, mkdirSync as mkdirSync8, readdirSync as readdirSync3, readFileSync as readFileSync9, rmSync as rmSync8, statSync, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync10, mkdirSync as mkdirSync8, readdirSync as readdirSync3, readFileSync as readFileSync9, rmSync as rmSync9, statSync, writeFileSync as writeFileSync10 } from "node:fs";
 import { extname, join as join17 } from "node:path";
-import { tmpdir as tmpdir7 } from "node:os";
+import { tmpdir as tmpdir8 } from "node:os";
 
 // ../node_modules/@bsf/shared/dist/spend.js
 function budgetAllowance(b) {
@@ -18461,8 +18461,37 @@ async function runOneShotText(resolved, opts) {
 
 // src/sandbox/supervisor.ts
 import { execFileSync as execFileSync3, spawn as spawn4 } from "node:child_process";
-import { existsSync as existsSync6, mkdirSync as mkdirSync6, readFileSync as readFileSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync6, mkdtempSync as mkdtempSync7, readFileSync as readFileSync5, rmSync as rmSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { tmpdir as tmpdir7 } from "node:os";
 import { join as join13, resolve as resolve2 } from "node:path";
+function docker(args, env, secrets) {
+  try {
+    execFileSync3("docker", [...args], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", env });
+  } catch (err) {
+    const raw = err.stderr;
+    const stderr = typeof raw === "string" ? raw.trim() : "";
+    throw new Error(redactValues(stderr || (err instanceof Error ? err.message : String(err)), secrets).slice(-500));
+  }
+}
+function pullImage(image, secrets = []) {
+  try {
+    docker(["image", "inspect", image], process.env, secrets);
+    return;
+  } catch {
+  }
+  try {
+    docker(["pull", "-q", image], process.env, secrets);
+  } catch {
+    const noLogin = mkdtempSync7(join13(tmpdir7(), "bsf-docker-"));
+    try {
+      docker(["pull", "-q", image], { ...process.env, DOCKER_CONFIG: noLogin }, secrets);
+    } catch (err) {
+      throw new Error(`Could not download the "${image}" image. Docker said: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      rmSync8(noLogin, { recursive: true, force: true });
+    }
+  }
+}
 var LIVE_KEY_PATTERNS = [
   /\bsk_live_[A-Za-z0-9]{16,}/,
   /\brk_live_[A-Za-z0-9]{16,}/,
@@ -18676,7 +18705,8 @@ ${last?.stderr || last?.stdout || "unknown"}`);
         }
       }
       args.push(svc.image);
-      execFileSync3("docker", args, { stdio: "ignore", env: { ...process.env, ...passedByName } });
+      pullImage(svc.image, this.secretValues);
+      docker(args, { ...process.env, ...passedByName }, this.secretValues);
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
@@ -23123,7 +23153,7 @@ async function superviseWorkItem(opts) {
     actionsRunId: opts.actionsRunId ?? null,
     billingMode: harness.billingMode
   });
-  const scratchRoot = join17(tmpdir7(), `bsf-run-${runId}`);
+  const scratchRoot = join17(tmpdir8(), `bsf-run-${runId}`);
   const builderHome = join17(scratchRoot, "builder-home");
   const verifierHome = join17(scratchRoot, "verifier-home");
   const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join17(scratchRoot, "bsf-workspace"));
@@ -23501,7 +23531,7 @@ ${feedbackForNextAttempt}` : "",
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
-      rmSync8(join17(opts.repoDir, ".bsf-budget"), { force: true });
+      rmSync9(join17(opts.repoDir, ".bsf-budget"), { force: true });
       const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}
 ${builderOut.stderr}
 ${builderResult.report}`);
@@ -23975,7 +24005,7 @@ ${presenter.revisionNote}`
     process.off("SIGINT", onSignal);
     await supervisor.stopAll();
     await live.close();
-    rmSync8(scratchRoot, { recursive: true, force: true });
+    rmSync9(scratchRoot, { recursive: true, force: true });
   }
 }
 async function markWorkItemAborted(opts) {
@@ -24016,9 +24046,9 @@ async function markWorkItemAborted(opts) {
 }
 
 // src/chat/chief-of-staff.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync9, readdirSync as readdirSync4, readFileSync as readFileSync10, rmSync as rmSync9, statSync as statSync2, writeFileSync as writeFileSync11 } from "node:fs";
+import { existsSync as existsSync11, mkdirSync as mkdirSync9, readdirSync as readdirSync4, readFileSync as readFileSync10, rmSync as rmSync10, statSync as statSync2, writeFileSync as writeFileSync11 } from "node:fs";
 import { basename, extname as extname2, join as join18, posix } from "node:path";
-import { tmpdir as tmpdir8 } from "node:os";
+import { tmpdir as tmpdir9 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -24452,7 +24482,7 @@ async function handleChatTurn(opts) {
   await opts.store.saveChat(withUser);
   if (opts.onUserSaved) await opts.onUserSaved();
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join18(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const scratchDir = join18(tmpdir9(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
   const homeDir = join18(scratchDir, "home");
   const inDir = join18(scratchDir, "in");
   const outDir = join18(scratchDir, "out");
@@ -24616,7 +24646,7 @@ ${run2.stderr}`) : null;
     }
     return nextChat;
   } finally {
-    rmSync9(scratchDir, { recursive: true, force: true });
+    rmSync10(scratchDir, { recursive: true, force: true });
   }
 }
 async function runChiefOfStaff(opts) {
@@ -25591,7 +25621,7 @@ import { dirname as dirname4, join as join23, resolve as resolve3 } from "node:p
 
 // src/commands/local-hook.ts
 import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync as appendFileSync3, existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync10, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync11, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
 import { dirname as dirname3, join as join21 } from "node:path";
 
@@ -25711,7 +25741,7 @@ var SAID_CAP_BYTES = 20 * 1024 * 1024;
 var saidPath = (repo, home = homedir4()) => join21(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
   if (!existsSync14(path2)) return false;
-  rmSync10(path2, { force: true });
+  rmSync11(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
@@ -25764,7 +25794,7 @@ function renderSent(sent) {
 import { createHash as createHash3 } from "node:crypto";
 import { spawn as spawn5 } from "node:child_process";
 import { chmodSync as chmodSync2, existsSync as existsSync15, mkdirSync as mkdirSync11, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
-import { homedir as homedir5, tmpdir as tmpdir9 } from "node:os";
+import { homedir as homedir5, tmpdir as tmpdir10 } from "node:os";
 import { join as join22 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
@@ -25810,7 +25840,7 @@ async function ensureMemex(home = homedir5()) {
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
   mkdirSync11(dir, { recursive: true });
-  const archive = join22(tmpdir9(), asset.file);
+  const archive = join22(tmpdir10(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
