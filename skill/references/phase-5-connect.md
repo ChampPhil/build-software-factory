@@ -29,11 +29,8 @@ If `gh` is not signed in yet, start `gh auth login` in the background, read the 
 
 Always pass **explicit non-interactive flags** so commands never hang waiting for interactive TTY prompts:
 
-- **Claude Code (subscription — external browser OAuth):**
-  Run `./.factory/bin/bsf connect --driver claude-code --auth subscription` **in the background**, read any `EXTERNAL_ACTION_URL=...` printed in the first ~2 seconds, and immediately surface the blocking question:
-  - What to do: *"Click **Authorize** in the Claude Code browser window that just opened on your computer (or open `<EXTERNAL_ACTION_URL>` if shown)."*
-  - Choices: *"Done — I clicked Authorize"* / *"Nothing opened — retry"* / *"I'm away from my PC — use an API key instead"*.
-  - After they confirm **Done**, wait for the background command to finish and verify `FACTORY_HARNESS_AUTH` is present in `gh secret list`.
+- **Claude Code (subscription — instant, zero browser popups when already signed in):**
+  Run `./.factory/bin/bsf connect --driver claude-code --auth subscription` directly. It reads your existing local `~/.claude/.credentials.json` (or `CLAUDE_CODE_OAUTH_TOKEN`) and uploads `FACTORY_HARNESS_AUTH` in under 2 seconds (the Cloud Factory host proxy automatically refreshes the access token using the refresh token). Only if Claude Code is not signed in on this machine at all will it ask you to sign in locally first.
 - **OpenAI Codex (subscription):**
   - If `~/.codex/auth.json` already exists, run `./.factory/bin/bsf connect --driver codex --auth subscription` directly (no browser needed).
   - If `~/.codex/auth.json` does not exist yet, run `codex login` in the background, surface the blocking question with the sign-in instructions, verify `~/.codex/auth.json` exists, then run `./.factory/bin/bsf connect --driver codex --auth subscription`.

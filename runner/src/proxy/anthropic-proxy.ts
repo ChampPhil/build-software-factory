@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import type { LiveLine, TrajectoryEvent } from "@bsf/shared";
 import { priceRequest, type RequestUsage } from "../lib/prices.js";
 import { redactValues } from "../lib/redact.js";
+import { ClaudeOAuthTokenManager, isClaudeOAuthSecret } from "../harness/claude-oauth.js";
 
 const MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
 const DEFAULT_UPSTREAM = "https://api.anthropic.com";
@@ -88,6 +89,15 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
   const bindHost = opts.bindHost ?? "127.0.0.1";
   const fetchImpl = opts.fetchImpl ?? fetch;
   const secrets = [...(opts.secrets ?? []), opts.realApiKey, token].filter((s) => s.length >= 6);
+  const useOAuth = opts.authMode === "oauth" || isClaudeOAuthSecret(opts.realApiKey);
+  const oauthManager = useOAuth
+    ? new ClaudeOAuthTokenManager(opts.realApiKey, {
+        fetchImpl,
+        onNewSecret: (s) => {
+          if (s.length >= 6 && !secrets.includes(s)) secrets.push(s);
+        },
+      })
+    : null;
 
   let spent = opts.initialSpentUsd ?? 0;
   let turnCount = 0;
@@ -241,9 +251,9 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
       if (lower === "host" || lower === "content-length" || lower === "x-api-key" || lower === "authorization" || lower === "connection") continue;
       outHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
     }
-    const useOAuth = opts.authMode === "oauth" || opts.realApiKey.startsWith("sk-ant-oat");
-    if (useOAuth) {
-      outHeaders["authorization"] = `Bearer ${opts.realApiKey}`;
+    if (useOAuth && oauthManager) {
+      const accessToken = await oauthManager.getAccessToken();
+      outHeaders["authorization"] = `Bearer ${accessToken}`;
       const existingBeta = outHeaders["anthropic-beta"] ?? "";
       if (!existingBeta.includes("oauth-2025-04-20")) {
         outHeaders["anthropic-beta"] = existingBeta ? `${existingBeta},oauth-2025-04-20` : "oauth-2025-04-20";
@@ -252,11 +262,22 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
       outHeaders["x-api-key"] = opts.realApiKey;
     }
 
-    const upRes = await fetchImpl(`${upstream}${reqPath}`, {
+    let upRes = await fetchImpl(`${upstream}${reqPath}`, {
       method: req.method ?? "POST",
       headers: outHeaders,
       ...(req.method !== "GET" && req.method !== "HEAD" ? { body: new Uint8Array(forwardBody) } : {}),
     });
+
+    // If an OAuth access token expired mid-run, refresh once and retry transparently.
+    if (upRes.status === 401 && useOAuth && oauthManager) {
+      const refreshed = await oauthManager.getAccessToken(true);
+      outHeaders["authorization"] = `Bearer ${refreshed}`;
+      upRes = await fetchImpl(`${upstream}${reqPath}`, {
+        method: req.method ?? "POST",
+        headers: outHeaders,
+        ...(req.method !== "GET" && req.method !== "HEAD" ? { body: new Uint8Array(forwardBody) } : {}),
+      });
+    }
 
     const respHeaders: Record<string, string> = {};
     upRes.headers.forEach((v, k) => {
