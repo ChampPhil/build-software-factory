@@ -79,46 +79,77 @@ function readLocalCodexAuthB64(home = homedir()): string | null {
   return Buffer.from(readFileSync(authPath, "utf8"), "utf8").toString("base64");
 }
 
+function stripAnsi(text: string): string {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
+function extractClaudeOAuthToken(raw: string): string | null {
+  const clean = stripAnsi(raw);
+  // First try direct single-line match.
+  const direct = /\bsk-ant-oat[A-Za-z0-9_-]{40,}\b/.exec(clean);
+  if (direct) return direct[0];
+  // Ink/TUI output can wrap long tokens across lines at 80 columns.
+  const startIdx = clean.indexOf("sk-ant-oat");
+  if (startIdx < 0) return null;
+  const tail = clean.slice(startIdx, startIdx + 300).replace(/[\r\n\s]+/g, "");
+  const wrapped = /^sk-ant-oat[A-Za-z0-9_-]{40,}/.exec(tail);
+  return wrapped ? wrapped[0] : null;
+}
+
 function generateClaudeSetupToken(): Promise<string | null> {
   return new Promise((resolveToken) => {
     stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)…\n");
-    const child = spawn("claude", ["setup-token"], { stdio: ["ignore", "pipe", "pipe"] });
+    // Keep stdin open ("pipe", never "ignore") because `claude setup-token` runs
+    // an Ink TUI that stalls on Windows when stdin is NUL / closed.
+    const child = spawn("claude", ["setup-token"], { stdio: ["pipe", "pipe", "pipe"] });
     let combined = "";
+    let settled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
     const emittedUrls = new Set<string>();
-    const timer = setTimeout(() => {
+
+    const finish = (token: string | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (settleTimer) clearTimeout(settleTimer);
       try {
         child.kill();
       } catch {
         // ignore
       }
-      resolveToken(null);
-    }, 600_000);
+      resolveToken(token);
+    };
+
+    const timeoutTimer = setTimeout(() => finish(extractClaudeOAuthToken(combined)), 600_000);
 
     const onChunk = (buf: Buffer): void => {
       const text = buf.toString("utf8");
       combined += text;
+      const clean = stripAnsi(text);
       // Flush any OAuth URL immediately (never echo tokens) so a backgrounded
       // agent can surface the exact clickable link inside a blocking question.
-      for (const m of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+      for (const m of clean.matchAll(/https:\/\/[^\s"'<>]+/g)) {
         const url = m[0];
         if (!emittedUrls.has(url)) {
           emittedUrls.add(url);
           stdout.write(`EXTERNAL_ACTION_URL=${url}\n`);
         }
       }
+      // Resolve as soon as the token finishes printing (short 1.2s debounce so
+      // wrapped chunks arrive) instead of hanging on Ink's TUI exit.
+      if (stripAnsi(combined).includes("sk-ant-oat")) {
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          const tok = extractClaudeOAuthToken(combined);
+          if (tok) finish(tok);
+        }, 1200);
+      }
     };
 
     child.stdout?.on("data", onChunk);
     child.stderr?.on("data", onChunk);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolveToken(null);
-    });
-    child.on("close", () => {
-      clearTimeout(timer);
-      const match = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(combined);
-      resolveToken(match ? match[0] : null);
-    });
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(extractClaudeOAuthToken(combined)));
   });
 }
 

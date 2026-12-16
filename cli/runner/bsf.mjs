@@ -24246,23 +24246,44 @@ function readLocalCodexAuthB64(home = homedir2()) {
   if (!existsSync11(authPath)) return null;
   return Buffer.from(readFileSync11(authPath, "utf8"), "utf8").toString("base64");
 }
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+function extractClaudeOAuthToken(raw) {
+  const clean = stripAnsi(raw);
+  const direct = /\bsk-ant-oat[A-Za-z0-9_-]{40,}\b/.exec(clean);
+  if (direct) return direct[0];
+  const startIdx = clean.indexOf("sk-ant-oat");
+  if (startIdx < 0) return null;
+  const tail = clean.slice(startIdx, startIdx + 300).replace(/[\r\n\s]+/g, "");
+  const wrapped = /^sk-ant-oat[A-Za-z0-9_-]{40,}/.exec(tail);
+  return wrapped ? wrapped[0] : null;
+}
 function generateClaudeSetupToken() {
   return new Promise((resolveToken) => {
     stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)\u2026\n");
-    const child = spawn5("claude", ["setup-token"], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn5("claude", ["setup-token"], { stdio: ["pipe", "pipe", "pipe"] });
     let combined = "";
+    let settled = false;
+    let settleTimer = null;
     const emittedUrls = /* @__PURE__ */ new Set();
-    const timer = setTimeout(() => {
+    const finish = (token) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (settleTimer) clearTimeout(settleTimer);
       try {
         child.kill();
       } catch {
       }
-      resolveToken(null);
-    }, 6e5);
+      resolveToken(token);
+    };
+    const timeoutTimer = setTimeout(() => finish(extractClaudeOAuthToken(combined)), 6e5);
     const onChunk = (buf) => {
       const text = buf.toString("utf8");
       combined += text;
-      for (const m of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+      const clean = stripAnsi(text);
+      for (const m of clean.matchAll(/https:\/\/[^\s"'<>]+/g)) {
         const url = m[0];
         if (!emittedUrls.has(url)) {
           emittedUrls.add(url);
@@ -24270,18 +24291,18 @@ function generateClaudeSetupToken() {
 `);
         }
       }
+      if (stripAnsi(combined).includes("sk-ant-oat")) {
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          const tok = extractClaudeOAuthToken(combined);
+          if (tok) finish(tok);
+        }, 1200);
+      }
     };
     child.stdout?.on("data", onChunk);
     child.stderr?.on("data", onChunk);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolveToken(null);
-    });
-    child.on("close", () => {
-      clearTimeout(timer);
-      const match2 = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(combined);
-      resolveToken(match2 ? match2[0] : null);
-    });
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(extractClaudeOAuthToken(combined)));
   });
 }
 async function runHarnessSmokeTest(repoDir, overrideSecret) {
