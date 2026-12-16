@@ -24712,19 +24712,20 @@ You asked: "${asked.slice(0, 500)}". Please send it again.`
     if (match2) await handleInboxItem(match2, 1);
     return;
   }
+  const openChatId = opts.chatId && /^chat_[0-9A-Za-z_-]{4,40}$/.test(opts.chatId) ? opts.chatId : null;
   const streamId = opts.chatId ?? `warm_${ulid().slice(0, 10).toLowerCase()}`;
   const live = new LivePublisher({
     gh: opts.gh,
     id: streamId,
     kind: "chat",
-    chatId: opts.chatId ?? null,
+    chatId: openChatId,
     budgetUsd: config.limits.chat_thread_usd,
     debounceMs: 1500,
     actionsRunId: opts.actionsRunId ?? null
   });
   let timer;
   try {
-    warm = { live_ref: live.refName, active_chat_id: opts.chatId ?? null };
+    warm = { live_ref: live.refName, active_chat_id: openChatId };
     await beat();
     timer = setInterval(() => void beat(), heartbeatMs);
     let lastActivity = Date.now();
