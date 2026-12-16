@@ -974,7 +974,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
         return realSet.call(this, doc);
       });
       await runChiefOfStaff({
-        gh, repoDir, mode: "warm", actor: "owner",
+        gh, repoDir, mode: "warm", actor: "owner", chatId: "warm_prewarm",
         warmMsOverride: 900, heartbeatMsOverride: 250, pollMsOverride: 100,
       });
 

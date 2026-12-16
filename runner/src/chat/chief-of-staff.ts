@@ -792,15 +792,17 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
     return;
   }
 
+  // A warm start may arrive with a placeholder instead of a chat. Only a real chat ID is ever saved.
+  const openChatId = opts.chatId && /^chat_[0-9A-Za-z_-]{4,40}$/.test(opts.chatId) ? opts.chatId : null;
   const streamId = opts.chatId ?? `warm_${ulid().slice(0, 10).toLowerCase()}`;
   const live = new LivePublisher({
-    gh: opts.gh, id: streamId, kind: "chat", chatId: opts.chatId ?? null,
+    gh: opts.gh, id: streamId, kind: "chat", chatId: openChatId,
     budgetUsd: config.limits.chat_thread_usd, debounceMs: 1_500, actionsRunId: opts.actionsRunId ?? null,
   });
   // A timer, so the heartbeat keeps going during a long reply.
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    warm = { live_ref: live.refName, active_chat_id: opts.chatId ?? null };
+    warm = { live_ref: live.refName, active_chat_id: openChatId };
     await beat();
     timer = setInterval(() => void beat(), heartbeatMs);
     let lastActivity = Date.now();
