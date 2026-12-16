@@ -566,7 +566,7 @@ function upgradeBody() {
     "in `.factory/prompts/`, and the 4 `factory-*` workflows. Your definition,",
     "guardrails, sandbox recipe, and harness configuration are untouched.",
     "",
-    "`factory/clear` checks the updated runner and sandbox; `factory/policy` waits for a trusted human's approval.",
+    "`Factory-Clear` checks the updated runner and sandbox. `policy` lets an official upgrade through, because these files match what the factory ships. You merge it when you are ready.",
     ...(settingsReport.length === 0 ? [] : ["", "### Your settings", "", ...settingsReport]),
     ...(notes.length === 0 ? [] : ["", "### What the release says", "", ...notes]),
     "",

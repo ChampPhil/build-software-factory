@@ -8,6 +8,7 @@ import { startSandboxRepair } from "../sandbox/repair-run.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
+import { dispatchOrQueue } from "../work/dispatch.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
 import { ulid } from "../lib/ids.js";
 
@@ -96,9 +97,7 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
       spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
     };
     await store.saveWorkAndRun(item);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "gardening", mode: "standard" },
-    });
+    await dispatchOrQueue({ gh: opts.gh, store, config, item, ref: opts.defaultBranch, mode: "standard" });
     return { status: `dispatched gardening item ${id}`, workItemId: id };
   }
 
@@ -140,8 +139,6 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
     }),
     `hardening: watermark ${now}`,
   ).catch(() => undefined);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "hardening", mode: "standard" },
-  });
+  await dispatchOrQueue({ gh: opts.gh, store, config, item, ref: opts.defaultBranch, mode: "standard" });
   return { status: `dispatched hardening item ${id}`, workItemId: id };
 }

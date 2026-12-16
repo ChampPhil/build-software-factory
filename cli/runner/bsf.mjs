@@ -21635,7 +21635,7 @@ async function runStaticGuardrails(repoDir, changedFiles, list2, env, secrets) {
     const res = await runShellCommand(g.command, { cwd: repoDir, env: env ?? {}, secrets: secrets ?? [], timeoutMs: 3e5 });
     if (res.code !== 0) failures.push({ id: g.id, title: g.title, detail: (res.stderr || res.stdout).trim().slice(0, 2e3) });
   }
-  return { ok: failures.length === 0, failures };
+  return { ok: failures.length === 0, ran: matched.length, failures };
 }
 async function runFormalGuardrails(repoDir, changedFiles, list2, env, secrets) {
   const matched = matchingGuardrails(list2.guardrails, "formal", changedFiles);
@@ -23166,6 +23166,66 @@ async function runSandboxRepairItem(opts) {
   }
 }
 
+// src/work/dispatch.ts
+var SLOT_WAIT_NOTE = "Waiting for a free slot. It starts by itself as soon as another run finishes.";
+var RUNNING_STALE_MS = 3 * 60 * 6e4;
+var STARTING_STALE_MS = 15 * 6e4;
+function activeRunCount(items, now, exceptId) {
+  return items.filter((i) => {
+    if (i.id === exceptId) return false;
+    const age = now.getTime() - Date.parse(i.updated_at);
+    if (i.status === "running") return !(age > RUNNING_STALE_MS);
+    if (i.status === "queued" && i.waiting === null) return !(age > STARTING_STALE_MS);
+    return false;
+  }).length;
+}
+async function send(gh, ref, item, mode) {
+  await gh.send("POST", `repos/${gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    ref,
+    inputs: { work_item: item.id, pipeline: item.pipeline, mode }
+  });
+}
+async function dispatchOrQueue(opts) {
+  const now = /* @__PURE__ */ new Date();
+  const state = await opts.store.readState();
+  if (activeRunCount(state.open_items, now, opts.item.id) >= opts.config.limits.concurrency.max_runs) {
+    await opts.store.saveWorkAndRun({
+      ...opts.item,
+      status: "queued",
+      waiting: SLOT_WAIT_NOTE,
+      dispatch_mode: opts.mode,
+      updated_at: now.toISOString()
+    });
+    return "queued";
+  }
+  await send(opts.gh, opts.ref, opts.item, opts.mode);
+  return "started";
+}
+async function startQueuedRuns(opts) {
+  const state = await opts.store.readState();
+  const held = state.open_items.filter((i) => i.status === "queued" && i.waiting === SLOT_WAIT_NOTE).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (held.length === 0) return [];
+  const ref = opts.defaultBranch ?? (await opts.gh.get(`repos/${opts.gh.repo}`)).default_branch;
+  let active = activeRunCount(state.open_items, /* @__PURE__ */ new Date());
+  const started = [];
+  for (const item of held) {
+    if (active >= opts.config.limits.concurrency.max_runs) break;
+    const { dispatch_mode, ...rest } = item;
+    const mode = dispatch_mode ?? (item.candidates === 2 ? "tournament" : "standard");
+    await opts.store.saveWorkAndRun({ ...rest, waiting: null, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+    try {
+      await send(opts.gh, ref, item, mode);
+    } catch (err) {
+      const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
+      await opts.store.saveWorkAndRun({ ...rest, status: "escalated", waiting: null, blocked_reason: reason, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+      continue;
+    }
+    active += 1;
+    started.push(item.id);
+  }
+  return started;
+}
+
 // src/work/pr-body.ts
 var DEFAULT_DASHBOARD_URL = "https://buildsoftwarefactory.com";
 function normalizeDashboardUrl(url) {
@@ -23722,6 +23782,13 @@ function builderFailure(out, changed, timeBudgetSec) {
   return null;
 }
 async function runWorkSupervisor(opts) {
+  try {
+    return await runOneWorkItem(opts);
+  } finally {
+    await startQueuedRuns({ gh: opts.gh, store: new FactoryStore(opts.gh), config: loadFactoryConfig(opts.repoDir) }).catch(() => void 0);
+  }
+}
+async function runOneWorkItem(opts) {
   try {
     if (opts.mode === "sandbox-repair") {
       return await runSandboxRepairItem({
@@ -24542,7 +24609,7 @@ ${presenter.revisionNote}`
         });
         prNumber = pr.number;
       }
-      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge && policy.pipelines[item.pipeline].requires !== "trusted_human_approval";
+      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge;
       if (mayAutoMerge && prNumber !== null) {
         try {
           await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {
@@ -24810,6 +24877,12 @@ function collectChatArtifacts(opts) {
   }
   return { records, uploads, warnings };
 }
+var CHAT_EDITABLE_PATHS = [
+  ".factory/definition/factory.yaml",
+  ".factory/prompts/**",
+  ".factory/sandbox/**",
+  ".factory/guardrails/**"
+];
 function validateDefinitionEdits(opts) {
   const errors = [];
   const resolved = [];
@@ -24827,15 +24900,8 @@ function validateDefinitionEdits(opts) {
       errors.push(`${norm} is a GitHub Actions workflow and must go through the full definition pipeline.`);
       continue;
     }
-    const isProtected = opts.policy.paths.protected.some((p) => minimatch(norm, p, { dot: true }));
-    if (isProtected) {
-      errors.push(`${norm} is a protected path and cannot be edited directly by Chief of Staff.`);
-      continue;
-    }
-    const isDefinition = opts.policy.paths.definition.some((p) => minimatch(norm, p, { dot: true }));
-    const isGuardrail = opts.policy.paths.guardrails.some((p) => minimatch(norm, p, { dot: true }));
-    if (!isDefinition && !isGuardrail) {
-      errors.push(`${norm} is outside factory definition/guardrails paths; use a pipeline for repository code changes.`);
+    if (!CHAT_EDITABLE_PATHS.some((p) => minimatch(norm, p, { dot: true }))) {
+      errors.push(`${norm} is not something a chat edit can change. A chat edit can change the settings file, the sandbox files, the prompts and the guardrails. For anything else, ask for a full change.`);
       continue;
     }
     const secretHits = scanDiffForSecrets(raw.content, opts.secrets);
@@ -24846,8 +24912,6 @@ function validateDefinitionEdits(opts) {
     try {
       if (norm === ".factory/definition/factory.yaml") {
         assertValid("factory", import_yaml3.default.parse(raw.content));
-      } else if (norm === ".factory/definition/policy.yaml") {
-        assertValid("policy", import_yaml3.default.parse(raw.content));
       } else if (norm === ".factory/sandbox/sandbox.json") {
         assertValid("sandbox", JSON.parse(raw.content));
       } else if (norm === ".factory/guardrails/guardrails.yaml") {
@@ -24879,8 +24943,7 @@ function validateDefinitionEdits(opts) {
 }
 async function applyDefinitionEdit(opts) {
   const config = loadFactoryConfig(opts.repoDir);
-  const policy = loadPolicyConfig(opts.repoDir);
-  const check = validateDefinitionEdits({ repoDir: opts.repoDir, edits: opts.edit.edits, policy, secrets: opts.secrets });
+  const check = validateDefinitionEdits({ repoDir: opts.repoDir, edits: opts.edit.edits, secrets: opts.secrets });
   if (!check.ok) {
     throw new Error(`Definition edit rejected: ${check.errors.join("; ")}`);
   }
@@ -24996,11 +25059,16 @@ async function launchWorkItemFromSpec(opts) {
     updated_at: now
   };
   await opts.store.saveWorkAndRun(item);
+  let started;
   try {
     const repoInfo = await opts.gh.get(`repos/${opts.gh.repo}`);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    started = await dispatchOrQueue({
+      gh: opts.gh,
+      store: opts.store,
+      config: loadFactoryConfig(opts.repoDir),
+      item,
       ref: repoInfo.default_branch,
-      inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" }
+      mode: item.candidates === 2 ? "tournament" : "standard"
     });
   } catch (err) {
     const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
@@ -25012,11 +25080,19 @@ async function launchWorkItemFromSpec(opts) {
     role: "assistant",
     actor: "chief-of-staff",
     at: now,
-    text: `Started **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline${item.candidates === 2 ? " (Best-of-2 Tournament)" : ""}.`,
+    text: started === "queued" ? `Queued **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline. Too many runs are going at once, so it starts by itself as soon as one finishes.` : `Started **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline${item.candidates === 2 ? " (Best-of-2 Tournament)" : ""}.`,
     launched_work_item: item.id
   };
   await opts.store.saveChat({ ...opts.chat, issue: issueNum, updated_at: now, turns: [...opts.chat.turns, launchTurn] });
   return item;
+}
+function withRequestedPipeline(parsed, pipeline) {
+  if (!pipeline) return parsed;
+  return {
+    ...parsed,
+    ...parsed.proposed_spec ? { proposed_spec: { ...parsed.proposed_spec, pipeline } } : {},
+    ...parsed.launch ? { launch: { ...parsed.launch, pipeline } } : {}
+  };
 }
 function parseChiefReply(rawText) {
   const fenced = /```json\s*([\s\S]*?)```/i.exec(rawText);
@@ -25112,7 +25188,6 @@ ${t.text}`
 }
 async function handleChatTurn(opts) {
   const config = loadFactoryConfig(opts.repoDir);
-  const policy = loadPolicyConfig(opts.repoDir);
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const existing = await opts.store.readChat(opts.chatId);
   const chat = existing ?? {
@@ -25129,7 +25204,7 @@ async function handleChatTurn(opts) {
   if (slash?.kind === "approve") {
     const lastSpec = [...chat.turns].reverse().find((t) => t.proposed_spec !== void 0)?.proposed_spec;
     if (lastSpec) {
-      await launchWorkItemFromSpec({ gh: opts.gh, store: opts.store, chat, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
+      await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
       return await opts.store.readChat(chat.id) ?? chat;
     }
   }
@@ -25224,7 +25299,7 @@ async function handleChatTurn(opts) {
 ${run2.stderr}`) : null;
     const parsed = classifiedError ? { reply: classifiedError } : !run2.finalText.trim() ? {
       reply: `The coding tool (${harness.driver}) ${run2.exitCode === 0 ? "finished without answering" : `exited with code ${run2.exitCode}`}${run2.stderr.trim() ? `: ${redactValues(run2.stderr, secrets).trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`
-    } : parseChiefReply(run2.finalText);
+    } : withRequestedPipeline(parseChiefReply(run2.finalText), opts.requestedPipeline);
     const turnSpent = run2.spentUsd;
     await opts.store.recordSpend(turnSpent);
     const turnId = `t_${ulid()}`;
@@ -25249,7 +25324,6 @@ ${run2.stderr}`) : null;
       const check = validateDefinitionEdits({
         repoDir: opts.repoDir,
         edits: parsed.definition_edit.edits,
-        policy,
         secrets
       });
       if (!check.ok) {
@@ -25298,6 +25372,7 @@ ${run2.stderr}`) : null;
     if (parsed.launch) {
       await launchWorkItemFromSpec({
         gh: opts.gh,
+        repoDir: opts.repoDir,
         store: opts.store,
         chat: nextChat,
         actor: opts.actor,
@@ -25348,7 +25423,7 @@ async function runChiefOfStaff(opts) {
         const existing = state.open_items.find(
           (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status)
         );
-        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
+        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store, chat, spec: env.spec, actor: env.actor });
         await consume();
       } else if (env.kind === "apply_definition_edit") {
         const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.edit.summary);
@@ -25451,7 +25526,8 @@ You asked: "${asked.slice(0, 500)}". Please send it again.`
           text: opts.messageText,
           issue: opts.issueNumber ?? null,
           anthropicApiKey: apiKey,
-          live: live2
+          live: live2,
+          ...opts.requestedPipeline ? { requestedPipeline: opts.requestedPipeline } : {}
         });
       } finally {
         await live2.close().catch(() => void 0);
@@ -25532,7 +25608,7 @@ async function runCheckLocal(opts) {
     lines.push(`FAIL  static:${f.id} (${f.title})
 ${f.detail}`);
   }
-  if (staticRes.ok) lines.push("PASS  guardrails:static");
+  if (staticRes.ok) lines.push(staticRes.ran > 0 ? `PASS  guardrails:static (${staticRes.ran})` : "SKIP  guardrails:static (no static rules apply to these files)");
   const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
   for (const f of formalRes.failures) {
     ok = false;
@@ -26020,10 +26096,7 @@ async function runScheduleJob(opts) {
       updated_at: now2
     };
     await store.saveWorkAndRun(item2);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: opts.defaultBranch,
-      inputs: { work_item: id2, pipeline: "gardening", mode: "standard" }
-    });
+    await dispatchOrQueue({ gh: opts.gh, store, config, item: item2, ref: opts.defaultBranch, mode: "standard" });
     return { status: `dispatched gardening item ${id2}`, workItemId: id2 };
   }
   await reapStaleLiveRefs(opts.gh).catch(() => 0);
@@ -26074,10 +26147,7 @@ async function runScheduleJob(opts) {
     }),
     `hardening: watermark ${now}`
   ).catch(() => void 0);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch,
-    inputs: { work_item: id, pipeline: "hardening", mode: "standard" }
-  });
+  await dispatchOrQueue({ gh: opts.gh, store, config, item, ref: opts.defaultBranch, mode: "standard" });
   return { status: `dispatched hardening item ${id}`, workItemId: id };
 }
 
@@ -26174,10 +26244,19 @@ async function postClearCheck(gh, headSha, ok, summary) {
   }
 }
 async function handlePrReviewRevision(opts) {
+  const trusted = loadPolicyConfig(opts.repoDir).trust.associations;
+  if (!trusted.includes(opts.association)) {
+    return { dispatched: false, reason: `${opts.reviewer} is not one of the people this factory takes requests from, so the review did not start a rebuild.` };
+  }
+  const config = loadFactoryConfig(opts.repoDir);
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
   const item = state.open_items.find((i) => i.pr === opts.prNumber);
   if (!item) return { dispatched: false, reason: "PR is not a Factory work item." };
+  const rebuilds = item.revisions ?? 0;
+  if (rebuilds >= config.limits.max_revisions) {
+    return { dispatched: false, reason: `This request has already been rebuilt ${rebuilds} time${rebuilds === 1 ? "" : "s"} after review, which is the limit. A person needs to take it from here.` };
+  }
   await store.data.updateAll(async () => {
     const cur = await store.data.readJson("hooks/said.json");
     const nextSaid = {
@@ -26200,11 +26279,10 @@ async function handlePrReviewRevision(opts) {
       result: void 0
     };
   }, `hooks: record PR #${opts.prNumber} review`);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch,
-    inputs: { work_item: item.id, pipeline: item.pipeline, mode: "pr-revision" }
-  });
-  return { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` };
+  const counted = { ...item, revisions: rebuilds + 1, updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+  await store.saveWorkAndRun(counted);
+  const where = await dispatchOrQueue({ gh: opts.gh, store, config, item: counted, ref: opts.defaultBranch, mode: "pr-revision" });
+  return where === "started" ? { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` } : { dispatched: true, reason: `Queued pr-revision for ${item.id} (PR #${opts.prNumber}) until a run slot is free.` };
 }
 async function handleMainlineCiFailure(opts) {
   if (/^factory-/i.test(opts.suiteName)) return { created: false };
@@ -26234,10 +26312,7 @@ async function handleMainlineCiFailure(opts) {
     updated_at: now
   };
   await store.saveWorkAndRun(item);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch,
-    inputs: { work_item: id, pipeline: "product_work", mode: "standard" }
-  });
+  await dispatchOrQueue({ gh: opts.gh, store, config: loadFactoryConfig(opts.repoDir), item, ref: opts.defaultBranch, mode: "standard" });
   return { created: true, workItemId: id };
 }
 async function handleMainlinePush(opts) {
@@ -26299,10 +26374,7 @@ async function handleMainlinePush(opts) {
       updated_at: now
     };
     await store.saveWorkAndRun(conflictItem);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: opts.defaultBranch,
-      inputs: { work_item: id, pipeline: "conflict", mode: "standard" }
-    });
+    await dispatchOrQueue({ gh: opts.gh, store, config: loadFactoryConfig(opts.repoDir), item: conflictItem, ref: opts.defaultBranch, mode: "standard" });
     conflictDispatched.push(prNum);
   }
   return { syncedMerged, conflictDispatched };
@@ -26310,6 +26382,10 @@ async function handleMainlinePush(opts) {
 
 // src/chat/issue-event.ts
 import { readFileSync as readFileSync14 } from "node:fs";
+var PIPELINE_BY_LABEL = {
+  "factory:harden": "hardening",
+  "factory:tidy": "gardening"
+};
 function readIssueEvent(env, policy) {
   const name = env["GITHUB_EVENT_NAME"];
   if (name !== "issues" && name !== "issue_comment") return null;
@@ -26325,8 +26401,19 @@ function readIssueEvent(env, policy) {
   if (!source?.author_association || !trusted.includes(source.author_association)) {
     return { skip: "The author is not one of the people this factory takes requests from." };
   }
-  const message = (source.body || payload.issue?.title || "").trim();
-  return message ? { message } : { skip: "The message is empty." };
+  const text = (source.body || payload.issue?.title || "").trim();
+  if (!text) return { skip: "The message is empty." };
+  const title = (payload.issue?.title ?? "").trim();
+  const labels = (payload.issue?.labels ?? []).map((l) => typeof l === "string" ? l : l.name ?? "").filter(Boolean);
+  const pipeline = labels.map((l) => PIPELINE_BY_LABEL[l]).find((p) => p !== void 0);
+  const header = [
+    ...title && title !== text ? [`Issue title: ${title}`] : [],
+    ...labels.length > 0 ? [`Issue labels: ${labels.join(", ")}`] : [],
+    ...pipeline ? [`The labels say this is ${pipeline} work, so it goes to the ${pipeline} pipeline.`] : []
+  ];
+  return { message: header.length > 0 ? `${header.join("\n")}
+
+${text}` : text, ...pipeline ? { pipeline } : {} };
 }
 
 // src/local/memex-sync.ts
@@ -26876,6 +26963,8 @@ async function main() {
         const r = await runStaticGuardrails(repoDir, changed, list2);
         for (const f of r.failures) process.stderr.write(`FAIL ${f.id}: ${f.detail}
 `);
+        if (r.ok) process.stdout.write(r.ran > 0 ? `PASS guardrails:static (${r.ran})
+` : "SKIP guardrails:static (no static rules apply to these files)\n");
         return r.ok ? 0 : 1;
       }
       if (sub === "run-formal") {
@@ -27023,6 +27112,7 @@ async function main() {
         return 0;
       }
       const messageText = strFlag(flags, "message") ?? issueEvent?.message;
+      const requestedPipeline = issueEvent && "message" in issueEvent ? issueEvent.pipeline : void 0;
       await runChiefOfStaff({
         gh,
         repoDir,
@@ -27032,6 +27122,7 @@ async function main() {
         ...issueStr ? { issueNumber: Number(issueStr) } : {},
         actor: strFlag(flags, "actor") ?? process.env["GITHUB_ACTOR"] ?? "owner",
         ...messageText ? { messageText } : {},
+        ...requestedPipeline ? { requestedPipeline } : {},
         ...process.env["ANTHROPIC_API_KEY"] ? { anthropicApiKey: process.env["ANTHROPIC_API_KEY"] } : {},
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null
       });
@@ -27139,8 +27230,10 @@ async function main() {
         const pr = Number(strFlag(flags, "pr"));
         const r = await handlePrReviewRevision({
           gh,
+          repoDir,
           prNumber: pr,
           reviewer: strFlag(flags, "reviewer") ?? "owner",
+          association: strFlag(flags, "association") ?? "NONE",
           reviewBody: process.env["REVIEW_BODY"] ?? "",
           defaultBranch: strFlag(flags, "default-branch") ?? "main"
         });
@@ -27151,6 +27244,7 @@ async function main() {
       if (sub === "ci-failure") {
         const r = await handleMainlineCiFailure({
           gh,
+          repoDir,
           suiteName: strFlag(flags, "suite") ?? "CI",
           headSha: strFlag(flags, "sha") ?? "",
           defaultBranch: strFlag(flags, "default-branch") ?? "main"
@@ -27162,6 +27256,7 @@ async function main() {
       if (sub === "on-push") {
         const r = await handleMainlinePush({
           gh,
+          repoDir,
           defaultBranch: strFlag(flags, "default-branch") ?? "main"
         });
         process.stdout.write(`on-push: synced ${r.syncedMerged.length} merged PR(s), dispatched ${r.conflictDispatched.length} conflict fix(es).

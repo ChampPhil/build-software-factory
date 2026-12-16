@@ -28,7 +28,7 @@ The factory reuses mature tools wherever one fits its constraints (free, nothing
 | Running agents inside Actions: read-only sandbox, network firewall, writes only through checked outputs, threat detection, secret redaction | **GitHub Agentic Workflows (gh-aw)**, MIT, maintained by GitHub, generally available on Free, Team and Enterprise | One gh-aw workflow per role; the deterministic orchestration around them |
 | Harness execution | gh-aw's built-in `claude` engine (Claude Code), the only harness whose spend gh-aw's credit cap is proven to stop | Nothing; the adapter registry records why the others are not supported |
 | Tokens, cost, past local sessions | **memex** (MIT) plus a **LiteLLM** price table | Nothing |
-| Trust rules for who may trigger an agent | gh-aw's role checks; rules modelled on **anthropics/claude-code-action**'s actor and permission checks | The `factory:accept` flow for outside and integration-bot issues |
+| Trust rules for who may trigger an agent | gh-aw's role checks; rules modelled on **anthropics/claude-code-action**'s actor and permission checks | Nothing: only trusted people start work |
 | Per-job GitHub App tokens | **actions/create-github-app-token** | Nothing |
 | Merge queue | **GitHub's native merge queue** wherever the repo qualifies (org-owned public repos; private repos on Enterprise Cloud) | A one-PR-at-a-time fallback queue for repos that don't qualify |
 | Violation baselines and ratchets | Each linter's **native baseline** (ESLint bulk suppressions in `eslint-suppressions.json`, Oxlint suppressions, Semgrep `--baseline-commit`, and the equivalents in other rule packs); **Betterer** for checks without one | The cross-tool weakening check and suppression caps |

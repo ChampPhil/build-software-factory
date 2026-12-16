@@ -32,7 +32,7 @@ export async function runCheckLocal(opts: { readonly repoDir: string; readonly i
   }
   const staticRes = await runStaticGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
   for (const f of staticRes.failures) { ok = false; lines.push(`FAIL  static:${f.id} (${f.title})\n${f.detail}`); }
-  if (staticRes.ok) lines.push("PASS  guardrails:static");
+  if (staticRes.ok) lines.push(staticRes.ran > 0 ? `PASS  guardrails:static (${staticRes.ran})` : "SKIP  guardrails:static (no static rules apply to these files)");
 
   const formalRes = await runFormalGuardrails(opts.repoDir, changed, guardrails, supervisor.sandboxEnv, supervisor.secrets);
   for (const f of formalRes.failures) { ok = false; lines.push(`FAIL  formal:${f.id} (${f.title})\n${f.detail}`); }
