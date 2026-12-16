@@ -588,8 +588,10 @@ export function ChatWorkspace() {
   const [optimisticChats, setOptimisticChats] = useState<readonly RecentChatSummary[]>([]);
   const [sending, setSending] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
   const prevLiveRef = useRef<boolean>(false);
+  const awaitingSinceRef = useRef<number>(0);
   const sendingRef = useRef<boolean>(false);
   const steeringRef = useRef<boolean>(false);
   const approvedSpecsRef = useRef<Set<string>>(new Set());
@@ -714,7 +716,11 @@ export function ChatWorkspace() {
       prev.filter((t) => !persistedIds.has(t.id) && !(t.role === "user" && persistedUserTexts.has(t.text.trim()))),
     );
     const lastTurn = chatDoc.turns[chatDoc.turns.length - 1];
-    if (lastTurn && lastTurn.role === "assistant") {
+    if (
+      lastTurn &&
+      lastTurn.role === "assistant" &&
+      Date.parse(lastTurn.at) >= awaitingSinceRef.current - 5_000
+    ) {
       setAwaitingReply(false);
     }
   }, [chatDoc]);
@@ -807,6 +813,7 @@ export function ChatWorkspace() {
     setUploadError(null);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setSending(true);
+    awaitingSinceRef.current = Date.now();
     setAwaitingReply(true);
 
     // 0ms optimistic render: show user bubble AND sidebar entry immediately before any network calls
@@ -1089,14 +1096,16 @@ export function ChatWorkspace() {
                 <div className="chat-welcome-icon"><Sparkles size={24} /></div>
                 <h1>What should the factory work on?</h1>
                 <p>Ask anything about your codebase, recent runs, or spend—drop files, request interactive visuals, tweak factory settings, or launch a pipeline.</p>
-                <div className="chat-starters">
-                  {STARTERS.map((s) => (
-                    <button key={s.label} type="button" className="chat-starter-chip" onClick={() => void sendMessage(s.prompt)}>
-                      <strong>{s.label}</strong>
-                      <span>{s.prompt}</span>
-                    </button>
-                  ))}
-                </div>
+                {!(isMobile && (composerFocused || input.trim().length > 0)) && (
+                  <div className="chat-starters">
+                    {STARTERS.map((s) => (
+                      <button key={s.label} type="button" className="chat-starter-chip" onClick={() => void sendMessage(s.prompt)}>
+                        <strong>{s.label}</strong>
+                        <span>{s.prompt}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               )
             ) : (
@@ -1283,16 +1292,6 @@ export function ChatWorkspace() {
                 e.target.value = "";
               }}
             />
-            <button
-              type="button"
-              className="chat-attach-btn"
-              disabled={app.demo || sending}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach files"
-              title="Attach files, images, PDFs, or data"
-            >
-              <Paperclip size={17} />
-            </button>
             <textarea
               ref={textareaRef}
               rows={1}
@@ -1300,6 +1299,8 @@ export function ChatWorkspace() {
               placeholder={app.demo ? "Demo mode — sign in to chat with Chief of Staff…" : "Message Chief of Staff…"}
               value={input}
               disabled={app.demo || sending}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
               onChange={(e) => handleInputChange(e.target.value)}
               onPaste={(e) => {
                 const files = Array.from(e.clipboardData?.files ?? []);
@@ -1312,15 +1313,27 @@ export function ChatWorkspace() {
                 }
               }}
             />
-            <button
-              type="button"
-              className="chat-send-btn"
-              disabled={app.demo || sending || (!input.trim() && pendingUploads.length === 0)}
-              onClick={() => void sendMessage()}
-              aria-label="Send message"
-            >
-              <ArrowUp size={17} />
-            </button>
+            <div className="chat-composer-bar">
+              <button
+                type="button"
+                className="chat-attach-btn"
+                disabled={app.demo || sending}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Attach files"
+                title="Attach files, images, PDFs, or data"
+              >
+                <Paperclip size={17} />
+              </button>
+              <button
+                type="button"
+                className="chat-send-btn"
+                disabled={app.demo || sending || (!input.trim() && pendingUploads.length === 0)}
+                onClick={() => void sendMessage()}
+                aria-label="Send message"
+              >
+                <ArrowUp size={17} />
+              </button>
+            </div>
           </div>
         </div>
       </main>

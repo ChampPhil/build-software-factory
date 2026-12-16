@@ -1505,14 +1505,15 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-jump-down { position: absolute; right: 2rem; bottom: 6.2rem; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--rule); background: var(--sheet); display: grid; place-items: center; box-shadow: var(--shadow); cursor: pointer; }
 .chat-composer-wrap { position: absolute; left: 0; right: 0; bottom: 0; padding: .75rem 1.25rem 1.25rem; background: linear-gradient(to top, var(--paper) 75%, transparent); }
 .chat-composer {
-  max-width: 920px; margin: 0 auto; display: flex; align-items: flex-end; gap: .5rem;
-  padding: .55rem .55rem .55rem 1rem; border-radius: 22px;
+  max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: .35rem;
+  padding: .7rem .85rem .55rem 1rem; border-radius: 20px;
   border: 1px solid var(--rule); background: var(--sheet);
   box-shadow: 0 10px 30px -15px rgb(0 0 0 / .22);
 }
 .chat-composer:focus-within { border-color: var(--you); box-shadow: 0 0 0 3px var(--you-wash); }
-.chat-textarea { flex: 1; border: 0; outline: none; background: transparent; resize: none; font-size: .98rem; line-height: 1.45; max-height: 200px; padding: .3rem 0; }
-.chat-send-btn { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 0; background: var(--you); color: var(--you-ink); display: grid; place-items: center; cursor: pointer; }
+.chat-textarea { width: 100%; border: 0; outline: none; background: transparent; resize: none; font-size: 1rem; line-height: 1.45; max-height: 200px; padding: .15rem 0; }
+.chat-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.chat-send-btn { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 0; background: var(--you); color: var(--you-ink); display: grid; place-items: center; cursor: pointer; }
 .chat-send-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---------- Run X-Ray Trajectory Drawer ---------- */
