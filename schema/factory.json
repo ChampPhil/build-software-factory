@@ -32,13 +32,13 @@
     },
     "budget": {
       "type": "object",
-      "required": ["monthly_usd", "per_item_usd", "product_work_hard_stop_pct", "monthly_actions_minutes"],
+      "required": ["monthly_usd", "per_item_usd", "product_work_hard_stop_pct"],
       "additionalProperties": false,
       "properties": {
         "monthly_usd": { "$ref": "_common.json#/$defs/usd" },
         "per_item_usd": { "$ref": "_common.json#/$defs/usd" },
         "product_work_hard_stop_pct": { "type": "number", "minimum": 100, "maximum": 200 },
-        "monthly_actions_minutes": { "type": "integer", "minimum": 0 }
+        "monthly_actions_minutes": { "type": "integer", "minimum": 0, "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     },
     "pipelines": {
@@ -67,7 +67,7 @@
           "additionalProperties": false,
           "properties": {
             "auto_merge": { "type": "boolean" },
-            "schedule": { "type": "string", "minLength": 1 }
+            "schedule": { "type": "string", "minLength": 1, "description": "No longer used. Accepted so existing settings files stay valid." }
           }
         },
         "definition": {
@@ -93,8 +93,7 @@
         "max_revisions",
         "step_time_budget_sec",
         "concurrency",
-        "files_per_tidy_pr",
-        "hardening_review_hours"
+        "files_per_tidy_pr"
       ],
       "additionalProperties": false,
       "properties": {
@@ -110,7 +109,7 @@
           "properties": { "max_runs": { "type": "integer", "minimum": 1, "maximum": 20 } }
         },
         "files_per_tidy_pr": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "hardening_review_hours": { "type": "integer", "minimum": 1, "maximum": 720 }
+        "hardening_review_hours": { "type": "integer", "minimum": 1, "maximum": 720, "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     },
     "sandbox": {
@@ -124,10 +123,10 @@
     },
     "data": {
       "type": "object",
-      "required": ["location", "sessions"],
+      "required": ["sessions"],
       "additionalProperties": false,
       "properties": {
-        "location": { "const": "same_repo" },
+        "location": { "const": "same_repo", "description": "No longer used. Accepted so existing settings files stay valid." },
         "sessions": { "type": "string", "enum": ["auto", "always", "never"] }
       }
     },
@@ -135,22 +134,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "issue_comments": { "type": "boolean" },
-        "pr_reviews": { "type": "boolean" },
-        "ci_failures": { "type": "boolean" }
+        "issue_comments": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "pr_reviews": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "ci_failures": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     },
     "enforcement": {
       "type": "object",
-      "required": ["mode"],
       "additionalProperties": false,
-      "properties": { "mode": { "type": "string", "enum": ["enforce", "advisory"] } }
+      "properties": { "mode": { "type": "string", "enum": ["enforce", "advisory"], "description": "No longer used. Accepted so existing settings files stay valid." } }
     },
     "human_prs": {
       "type": "object",
-      "required": ["run_gates"],
       "additionalProperties": false,
-      "properties": { "run_gates": { "type": "boolean" } }
+      "properties": { "run_gates": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." } }
     }
   }
 }

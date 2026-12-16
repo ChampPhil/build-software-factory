@@ -3,8 +3,6 @@ schema: policy/1
 
 trust:
   associations: [OWNER, MEMBER, COLLABORATOR]
-  accept_label: "factory:accepted"
-  require_write_access: true
 
 paths:
   definition:
@@ -24,7 +22,6 @@ pipelines:
     may_change: [code, tests, "guardrails:tighten"]
   definition:
     may_change: [definition, guardrails, code, tests]
-    requires: trusted_human_approval
   conflict:
     may_change: [code, tests]
 

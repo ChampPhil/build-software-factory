@@ -45,11 +45,11 @@ describe("what is waiting on a person", () => {
     expect(needs).toEqual([]);
   });
 
-  it("leaves out trusted people, accepted issues and pull requests listed among issues", () => {
+  it("leaves out trusted people and pull requests listed among issues", () => {
     const needs = needsFrom({
       ledger: null,
       pulls: [],
-      issues: [issue(1, "OWNER"), issue(2, "COLLABORATOR"), issue(3, "NONE", ["factory:accept"]), issue(4, "NONE", [], true)],
+      issues: [issue(1, "OWNER"), issue(2, "COLLABORATOR"), issue(4, "NONE", [], true)],
       proposed: [],
     });
     expect(needs).toEqual([]);

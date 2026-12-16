@@ -131,7 +131,10 @@ jobs:
             -f "output[summary]=This change comes from a copy of the repository, so the factory has not run it. A maintainer can read it, then push it to a branch in this repository to have it checked."
 
   review:
-    if: github.event_name == 'pull_request_review' && github.event.review.state == 'changes_requested'
+    if: >
+      github.event_name == 'pull_request_review' &&
+      github.event.review.state == 'changes_requested' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -148,6 +151,7 @@ jobs:
           ./.factory/bin/bsf check-pr review \
             --pr "${{ github.event.pull_request.number }}" \
             --reviewer "${{ github.event.review.user.login }}" \
+            --association "${{ github.event.review.author_association }}" \
             --default-branch "__DEFAULT_BRANCH__"
 
   ci-failure:

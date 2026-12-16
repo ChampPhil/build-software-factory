@@ -16,7 +16,6 @@ import {
   type GuardrailList,
   type InboxEnvelope,
   type Pipeline,
-  type PolicyConfig,
   type ProposedDefinitionEdit,
   type ProposedSpec,
   type WorkItemDoc,
@@ -28,7 +27,8 @@ import { assertValid } from "../lib/schema.js";
 import { classifyHarnessError, resolveHarness, runHarnessSession } from "../harness/index.js";
 import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, type InboxRefItem } from "../live/live-publisher.js";
-import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
+import { FactoryStore, loadFactoryConfig } from "../state/store.js";
+import { dispatchOrQueue } from "../work/dispatch.js";
 import { dropWorkItems } from "../work/drop.js";
 import { renderDefinitionEditPrBody } from "../work/pr-body.js";
 
@@ -41,6 +41,8 @@ export interface ChatRunOptions {
   readonly issueNumber?: number;
   readonly actor: string;
   readonly messageText?: string;
+  /** The pipeline the request's own label asks for. It wins over the chief's guess. */
+  readonly requestedPipeline?: Pipeline;
   readonly anthropicApiKey?: string;
   readonly actionsRunId?: number | null;
   readonly warmMsOverride?: number;
@@ -161,10 +163,22 @@ export function collectChatArtifacts(opts: {
   return { records, uploads, warnings };
 }
 
+/**
+ * What a chat edit may change. One rule: the owner approves the edit in the chat, and that approval is the review.
+ * So the settings file, the sandbox files, the prompts and the guardrails are all open to a chat edit.
+ * This is separate from `policy.paths.protected`, which only stops the factory's agents from editing those files
+ * on their own (the policy check on agent pipelines). Workflows and application code are never chat edits.
+ */
+export const CHAT_EDITABLE_PATHS: readonly string[] = [
+  ".factory/definition/factory.yaml",
+  ".factory/prompts/**",
+  ".factory/sandbox/**",
+  ".factory/guardrails/**",
+];
+
 export function validateDefinitionEdits(opts: {
   readonly repoDir: string;
   readonly edits: readonly DefinitionEditFile[];
-  readonly policy: PolicyConfig;
   readonly secrets: readonly string[];
 }): { readonly ok: boolean; readonly errors: readonly string[]; readonly resolvedEdits: readonly DefinitionEditFile[] } {
   const errors: string[] = [];
@@ -185,15 +199,8 @@ export function validateDefinitionEdits(opts: {
       errors.push(`${norm} is a GitHub Actions workflow and must go through the full definition pipeline.`);
       continue;
     }
-    const isProtected = opts.policy.paths.protected.some((p) => minimatch(norm, p, { dot: true }));
-    if (isProtected) {
-      errors.push(`${norm} is a protected path and cannot be edited directly by Chief of Staff.`);
-      continue;
-    }
-    const isDefinition = opts.policy.paths.definition.some((p) => minimatch(norm, p, { dot: true }));
-    const isGuardrail = opts.policy.paths.guardrails.some((p) => minimatch(norm, p, { dot: true }));
-    if (!isDefinition && !isGuardrail) {
-      errors.push(`${norm} is outside factory definition/guardrails paths; use a pipeline for repository code changes.`);
+    if (!CHAT_EDITABLE_PATHS.some((p) => minimatch(norm, p, { dot: true }))) {
+      errors.push(`${norm} is not something a chat edit can change. A chat edit can change the settings file, the sandbox files, the prompts and the guardrails. For anything else, ask for a full change.`);
       continue;
     }
 
@@ -206,8 +213,6 @@ export function validateDefinitionEdits(opts: {
     try {
       if (norm === ".factory/definition/factory.yaml") {
         assertValid("factory", YAML.parse(raw.content));
-      } else if (norm === ".factory/definition/policy.yaml") {
-        assertValid("policy", YAML.parse(raw.content));
       } else if (norm === ".factory/sandbox/sandbox.json") {
         assertValid("sandbox", JSON.parse(raw.content));
       } else if (norm === ".factory/guardrails/guardrails.yaml") {
@@ -251,8 +256,7 @@ export async function applyDefinitionEdit(opts: {
   readonly secrets: readonly string[];
 }): Promise<{ readonly pr: number; readonly sha: string; readonly merged: boolean }> {
   const config = loadFactoryConfig(opts.repoDir);
-  const policy = loadPolicyConfig(opts.repoDir);
-  const check = validateDefinitionEdits({ repoDir: opts.repoDir, edits: opts.edit.edits, policy, secrets: opts.secrets });
+  const check = validateDefinitionEdits({ repoDir: opts.repoDir, edits: opts.edit.edits, secrets: opts.secrets });
   if (!check.ok) {
     throw new Error(`Definition edit rejected: ${check.errors.join("; ")}`);
   }
@@ -356,6 +360,7 @@ class LaunchError extends Error {}
 
 export async function launchWorkItemFromSpec(opts: {
   readonly gh: GitHub;
+  readonly repoDir: string;
   readonly store: FactoryStore;
   readonly chat: ChatDoc;
   readonly spec: ProposedSpec;
@@ -379,11 +384,12 @@ export async function launchWorkItemFromSpec(opts: {
     spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
   };
   await opts.store.saveWorkAndRun(item);
+  let started: "started" | "queued";
   try {
     const repoInfo = await opts.gh.get<{ default_branch: string }>(`repos/${opts.gh.repo}`);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: repoInfo.default_branch,
-      inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" },
+    started = await dispatchOrQueue({
+      gh: opts.gh, store: opts.store, config: loadFactoryConfig(opts.repoDir), item, ref: repoInfo.default_branch,
+      mode: item.candidates === 2 ? "tournament" : "standard",
     });
   } catch (err) {
     // An item nothing will ever run must not sit at "queued".
@@ -393,7 +399,9 @@ export async function launchWorkItemFromSpec(opts: {
   }
   const launchTurn: ChatTurn = {
     id: `t_${ulid()}`, role: "assistant", actor: "chief-of-staff", at: now,
-    text: `Started **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline${item.candidates === 2 ? " (Best-of-2 Tournament)" : ""}.`,
+    text: started === "queued"
+      ? `Queued **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline. Too many runs are going at once, so it starts by itself as soon as one finishes.`
+      : `Started **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline${item.candidates === 2 ? " (Best-of-2 Tournament)" : ""}.`,
     launched_work_item: item.id,
   };
   await opts.store.saveChat({ ...opts.chat, issue: issueNum, updated_at: now, turns: [...opts.chat.turns, launchTurn] });
@@ -406,6 +414,16 @@ interface ParsedChiefAction {
   readonly launch?: { readonly pipeline: Pipeline; readonly title: string; readonly spec_markdown: string; readonly candidates?: 1 | 2 };
   readonly steer?: { readonly run_id: string; readonly note: string };
   readonly definition_edit?: { readonly summary: string; readonly edits: readonly DefinitionEditFile[]; readonly auto_apply?: boolean };
+}
+
+/** When the request itself says which pipeline it is for (a label), that decides it. The chief cannot move it. */
+export function withRequestedPipeline(parsed: ParsedChiefAction, pipeline: Pipeline | undefined): ParsedChiefAction {
+  if (!pipeline) return parsed;
+  return {
+    ...parsed,
+    ...(parsed.proposed_spec ? { proposed_spec: { ...parsed.proposed_spec, pipeline } } : {}),
+    ...(parsed.launch ? { launch: { ...parsed.launch, pipeline } } : {}),
+  };
 }
 
 export function parseChiefReply(rawText: string): ParsedChiefAction {
@@ -501,12 +519,12 @@ async function handleChatTurn(opts: {
   readonly gh: GitHub; readonly store: FactoryStore; readonly repoDir: string;
   readonly chatId: string; readonly actor: string; readonly text: string;
   readonly title?: string; readonly issue?: number | null;
+  readonly requestedPipeline?: Pipeline;
   readonly attachments?: readonly ChatAttachment[];
   readonly anthropicApiKey: string; readonly live: LivePublisher;
   readonly onUserSaved?: () => Promise<void>;
 }): Promise<ChatDoc> {
   const config = loadFactoryConfig(opts.repoDir);
-  const policy = loadPolicyConfig(opts.repoDir);
   const now = new Date().toISOString();
   const existing = await opts.store.readChat(opts.chatId);
   const chat: ChatDoc = existing ?? {
@@ -518,7 +536,7 @@ async function handleChatTurn(opts: {
   if (slash?.kind === "approve") {
     const lastSpec = [...chat.turns].reverse().find((t) => t.proposed_spec !== undefined)?.proposed_spec;
     if (lastSpec) {
-      await launchWorkItemFromSpec({ gh: opts.gh, store: opts.store, chat, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
+      await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
       return (await opts.store.readChat(chat.id)) ?? chat;
     }
   }
@@ -610,7 +628,7 @@ async function handleChatTurn(opts: {
         ? {
             reply: `The coding tool (${harness.driver}) ${run.exitCode === 0 ? "finished without answering" : `exited with code ${run.exitCode}`}${run.stderr.trim() ? `: ${redactValues(run.stderr, secrets).trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`,
           }
-        : parseChiefReply(run.finalText);
+        : withRequestedPipeline(parseChiefReply(run.finalText), opts.requestedPipeline);
     const turnSpent = run.spentUsd;
     await opts.store.recordSpend(turnSpent);
 
@@ -633,7 +651,6 @@ async function handleChatTurn(opts: {
       const check = validateDefinitionEdits({
         repoDir: opts.repoDir,
         edits: parsed.definition_edit.edits,
-        policy,
         secrets,
       });
       if (!check.ok) {
@@ -672,7 +689,7 @@ async function handleChatTurn(opts: {
     }
     if (parsed.launch) {
       await launchWorkItemFromSpec({
-        gh: opts.gh, store: opts.store, chat: nextChat, actor: opts.actor,
+        gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat: nextChat, actor: opts.actor,
         spec: { version: 1, pipeline: parsed.launch.pipeline, title: parsed.launch.title, spec_markdown: parsed.launch.spec_markdown, ...(parsed.launch.candidates ? { candidates: parsed.launch.candidates } : {}) },
       });
     }
@@ -727,7 +744,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
         const existing = state.open_items.find(
           (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status),
         );
-        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
+        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store, chat, spec: env.spec, actor: env.actor });
         await consume();
       } else if (env.kind === "apply_definition_edit") {
         const chat = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, env.edit.summary);
@@ -803,6 +820,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
         await handleChatTurn({
           gh: opts.gh, store, repoDir: opts.repoDir, chatId: opts.chatId, actor: opts.actor,
           text: opts.messageText, issue: opts.issueNumber ?? null, anthropicApiKey: apiKey, live,
+          ...(opts.requestedPipeline ? { requestedPipeline: opts.requestedPipeline } : {}),
         });
       } finally {
         await live.close().catch(() => undefined);

@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { StateDoc, WorkItemDoc } from "@bsf/shared";
 import { handleMainlinePush } from "../src/commands/check-pr.js";
@@ -84,7 +88,11 @@ describe("handleMainlinePush (merged PR sync + automatic conflict resolution)", 
       },
     } as unknown as GitHub;
 
-    const res = await handleMainlinePush({ gh: fakeGh, defaultBranch: "main" });
+    // The factory's own settings say how many runs may go at once.
+    const repoDir = mkdtempSync(join(tmpdir(), "bsf-push-"));
+    mkdirSync(join(repoDir, ".factory", "definition"), { recursive: true });
+    writeFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "definition", "factory.yaml"), "utf8"));
+    const res = await handleMainlinePush({ gh: fakeGh, repoDir, defaultBranch: "main" });
     expect(res.syncedMerged).toEqual([10]);
     expect(res.conflictDispatched).toEqual([11]);
     expect(dispatches.length).toBe(1);

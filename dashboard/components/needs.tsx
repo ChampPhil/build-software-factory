@@ -532,7 +532,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
 
 function TrustCard({ id, number, title, who, since }: { id: string | null; number: number | null; title: string; who: string; since: string | undefined }) {
   const { client, act, ask, held } = useApp();
-  if (number !== null && (held(`issue-gone:${number}`) || held(`issue-accepted:${number}`))) return null;
+  if (number !== null && (held(`issue-gone:${number}`))) return null;
   return (
     <article className="item">
       <div className="where">
@@ -542,12 +542,9 @@ function TrustCard({ id, number, title, who, since }: { id: string | null; numbe
         {since !== undefined && <span>{ago(since)}</span>}
       </div>
       <h3>{id === null ? title.replace(/^\[\w+\]\s*/, "") : <Link href={requestHref(id)}>{title}</Link>}</h3>
-      <p className="muted">{who} can&rsquo;t start work here, so nothing is spent until one of you says so. Letting it start adds the factory:accept label.</p>
+      <p className="muted">{who} can&rsquo;t start work here, so the factory will not start work on it. Only people with write access start work. You can close it, or read it on GitHub.</p>
       {number !== null && (
         <div className="acts">
-          <button className="btn" type="button" onClick={() => void act(() => client.addLabels(number, ["factory:accept"]), `#${number} can start. The factory reads it within a minute.`, `issue-accepted:${number}`)}>
-            Let the factory start it
-          </button>
           <button
             className="btn quiet"
             type="button"

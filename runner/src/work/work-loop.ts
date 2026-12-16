@@ -42,6 +42,7 @@ import {
 } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, reapStaleLiveRefs } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
+import { startQueuedRuns } from "./dispatch.js";
 import { renderPrBody, type DiffStatSummary } from "./pr-body.js";
 import { runPrPresenter, type PresenterArtifactInput } from "./pr-presenter.js";
 import { buildTournamentVerifierSection, selectTournamentOutcome, type TournamentCandidateOutcome } from "./tournament.js";
@@ -156,6 +157,15 @@ function builderFailure(
 }
 
 export async function runWorkSupervisor(opts: WorkRunOptions): Promise<WorkRunResult> {
+  try {
+    return await runOneWorkItem(opts);
+  } finally {
+    // This run has ended, so its slot is free: start a request that was held back for one.
+    await startQueuedRuns({ gh: opts.gh, store: new FactoryStore(opts.gh), config: loadFactoryConfig(opts.repoDir) }).catch(() => undefined);
+  }
+}
+
+async function runOneWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
   try {
     if (opts.mode === "sandbox-repair") {
       return await runSandboxRepairItem({
@@ -910,12 +920,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         prNumber = pr.number;
       }
 
-      // Auto-merge when enabled for this pipeline and not gated by trusted_human_approval.
-      const mayAutoMerge =
-        finalOutcome === "passed"
-        && prNumber !== null
-        && config.pipelines[item.pipeline].auto_merge
-        && policy.pipelines[item.pipeline].requires !== "trusted_human_approval";
+      // The pipeline's auto_merge setting is the only rule for merging by itself.
+      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge;
       if (mayAutoMerge && prNumber !== null) {
         try {
           await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {

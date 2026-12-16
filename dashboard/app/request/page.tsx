@@ -370,15 +370,11 @@ function Callout({ request: r }: { request: Request }) {
   if (r.status === "waiting_trust" && r.issue !== null) {
     const issue = r.issue;
     if (held(`issue-gone:${issue}`)) return <p className="muted">Closed #{issue}.</p>;
-    if (held(`issue-accepted:${issue}`)) return <p className="muted">#{issue} can start. The factory reads it within a minute.</p>;
     return (
       <div className="callout">
         <h2>Asked by someone who can&rsquo;t start work</h2>
-        <p>Nothing is spent until one of you says so. Letting it start adds the <code>factory:accept</code> label.</p>
+        <p>Only people with write access start work, so the factory will not start this one. You can close it.</p>
         <div className="acts">
-          <button className="btn go" type="button" onClick={() => void act(() => client.addLabels(issue, ["factory:accept"]), `#${issue} can start.`, `issue-accepted:${issue}`)}>
-            Let the factory start it
-          </button>
           <button className="btn quiet" type="button" onClick={() => void act(() => client.setIssueState(issue, "closed"), `Closed #${issue}.`, `issue-gone:${issue}`)}>
             Close it
           </button>
@@ -535,7 +531,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
                 className="chip add"
                 type="button"
                 onClick={() => void (async () => {
-                  const name = await ask({ title: `Add a label to #${issue.number}`, placeholder: "For example: factory:accept", confirm: "Add label" });
+                  const name = await ask({ title: `Add a label to #${issue.number}`, placeholder: "For example: priority:high", confirm: "Add label" });
                   if (name !== null) await act(() => client.addLabels(issue.number, [name.trim()]), `Added ${name.trim()}.`, labelKey("added", issue.number, name.trim()));
                 })()}
               >

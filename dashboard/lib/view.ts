@@ -272,7 +272,7 @@ export function pipelineOfLabels(labels: readonly { readonly name: string }[]): 
 const has = (labels: readonly { readonly name: string }[], name: string): boolean => labels.some((l) => l.name === name);
 export const isFactoryPull = (p: PullSummary): boolean => p.labels.some((l) => l.name.startsWith("factory:"));
 
-/** People whose issues start work by themselves. Everyone else waits for factory:accept. */
+/** People whose issues start work by themselves. Everyone else's issues are left alone. */
 export const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
 export const isTrusted = (association: string): boolean => (TRUSTED as readonly string[]).includes(association);
 
@@ -567,7 +567,7 @@ export function needsFrom(input: {
   const known = new Set(open.flatMap((o) => (issueOf(o.source_ref) === null ? [] : [issueOf(o.source_ref)!])));
   for (const issue of input.issues) {
     if (issue.pull_request !== undefined) continue;
-    if (isTrusted(issue.author_association) || has(issue.labels, "factory:accept")) continue;
+    if (isTrusted(issue.author_association)) continue;
     if (trustIssues.has(issue.number) || known.has(issue.number)) continue;
     out.push({ kind: "outside", issue });
   }

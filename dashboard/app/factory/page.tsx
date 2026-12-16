@@ -197,7 +197,7 @@ export default function Factory() {
 
           <section id="people">
             <h2 className="sect">People</h2>
-            <p className="muted">Anyone with write access can start work. Requests from anyone else wait for one of you to let them start.</p>
+            <p className="muted">Anyone with write access can start work. Requests from anyone else start nothing.</p>
             {writers.state === "ready" && writers.data === null && <p className="muted">This sign-in can&rsquo;t list who has access.</p>}
             {writers.state === "ready" && writers.data !== null && (
               <ul className="goals">

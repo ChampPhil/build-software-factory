@@ -40,11 +40,13 @@ export interface FactoryConfig {
     readonly monthly_usd: number;
     readonly per_item_usd: number;
     readonly product_work_hard_stop_pct: number;
-    readonly monthly_actions_minutes: number;
+    /** No longer used. Accepted so existing settings files stay valid. */
+    readonly monthly_actions_minutes?: number;
   };
   readonly pipelines: {
     readonly product_work: { readonly auto_merge: boolean };
     readonly gardening: { readonly auto_merge: boolean; readonly schedule: string };
+    /** `schedule` is no longer used. Accepted so existing settings files stay valid. */
     readonly hardening: { readonly auto_merge: boolean; readonly schedule?: string };
     readonly definition: { readonly auto_merge: boolean };
     readonly conflict: { readonly auto_merge: boolean };
@@ -57,24 +59,29 @@ export interface FactoryConfig {
     readonly step_time_budget_sec: number;
     readonly concurrency: { readonly max_runs: number };
     readonly files_per_tidy_pr: number;
-    readonly hardening_review_hours: number;
+    /** No longer used. Accepted so existing settings files stay valid. */
+    readonly hardening_review_hours?: number;
   };
   /** No longer used. Accepted so existing settings files stay valid. */
   readonly sandbox?: {
     readonly amendments_auto_merge?: boolean;
   };
   readonly data: {
-    readonly location: "same_repo";
+    /** No longer used. Accepted so existing settings files stay valid. */
+    readonly location?: "same_repo";
     readonly sessions: SessionPrivacy;
   };
+  /** No longer used. Accepted so existing settings files stay valid. */
   readonly triggers?: {
     readonly issue_comments?: boolean;
     readonly pr_reviews?: boolean;
     readonly ci_failures?: boolean;
   };
+  /** No longer used. Accepted so existing settings files stay valid. */
   readonly enforcement?: {
     readonly mode: "enforce" | "advisory";
   };
+  /** No longer used. Accepted so existing settings files stay valid. */
   readonly human_prs?: {
     readonly run_gates: boolean;
   };
@@ -86,7 +93,9 @@ export interface PolicyConfig {
   readonly schema: "policy/1";
   readonly trust: {
     readonly associations: readonly ("OWNER" | "MEMBER" | "COLLABORATOR")[];
-    readonly accept_label: string;
+    /** No longer used. Accepted so existing settings files stay valid. */
+    readonly accept_label?: string;
+    /** No longer used. Accepted so existing settings files stay valid. */
     readonly require_write_access?: boolean;
   };
   readonly paths: {
@@ -97,6 +106,7 @@ export interface PolicyConfig {
   };
   readonly pipelines: Readonly<Record<Pipeline, {
     readonly may_change: readonly ("code" | "tests" | "guardrails:tighten" | "guardrails" | "definition" | "prose")[];
+    /** No longer used. Accepted so existing settings files stay valid. */
     readonly requires?: "trusted_human_approval";
   }>>;
   /** No longer used. Accepted so existing settings files stay valid. */
@@ -315,6 +325,8 @@ export interface WorkItemDoc {
   readonly latest_session_run_id?: string | null;
   readonly builder_session_id?: string | null;
   readonly revisions?: number;
+  /** How a request held back for a free slot starts when its turn comes. */
+  readonly dispatch_mode?: "standard" | "tournament" | "pr-revision";
   readonly agreed_at: string | null;
   readonly attempts: number;
   readonly spent_usd: number;

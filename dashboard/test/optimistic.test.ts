@@ -56,10 +56,6 @@ describe("isConfirmed", () => {
     expect(isConfirmed("issue-gone:9", data({ issues: [{ number: 9, labels: [] }] }))).toBe(false);
     expect(isConfirmed("issue-gone:9", data())).toBe(true);
   });
-  it("an accepted issue shows the label", () => {
-    expect(isConfirmed("issue-accepted:9", data({ issues: [{ number: 9, labels: [] }] }))).toBe(false);
-    expect(isConfirmed("issue-accepted:9", data({ issues: [{ number: 9, labels: [{ name: "factory:accept" }] }] }))).toBe(true);
-  });
   it("an answer is confirmed when the request stops waiting on one", () => {
     expect(isConfirmed("answered:wi_1", data({ open: [{ work_item: "wi_1", status: "needs_info" }] }))).toBe(false);
     expect(isConfirmed("answered:wi_1", data({ open: [{ work_item: "wi_1", status: "queued" }] }))).toBe(true);
