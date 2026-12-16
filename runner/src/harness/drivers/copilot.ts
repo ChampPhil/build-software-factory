@@ -10,11 +10,15 @@ export const copilotDriver: HarnessDriver = {
   installCommand: "npm install -g @github/copilot",
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
-    const ghToken = resolved.authSecret || process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
+    // Personal repos use a fine-grained PAT in FACTORY_HARNESS_AUTH (mapped to COPILOT_GITHUB_TOKEN);
+    // org repos with org-billed Copilot CLI enabled use the built-in GITHUB_TOKEN.
+    const patToken = resolved.authSecret.trim();
+    const ghToken = process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
       allowEnv: {
+        ...(patToken ? { COPILOT_GITHUB_TOKEN: patToken } : {}),
         ...(ghToken ? { GITHUB_TOKEN: ghToken } : {}),
         ...(opts.extraEnv ?? {}),
       },
@@ -40,7 +44,7 @@ export const copilotDriver: HarnessDriver = {
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
-      secrets: [ghToken, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
+      secrets: [patToken, ghToken, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
     });
 
     return {

@@ -9,6 +9,7 @@ import {
   resolveHarness,
 } from "../src/harness/index.js";
 import { startAnthropicProxy } from "../src/proxy/anthropic-proxy.js";
+import { detectRotatedCodexAuth } from "../src/harness/drivers/codex.js";
 
 describe("harness provider catalog & detection", () => {
   it("ships at least 15 API-key providers including Claude Code (Anthropic)", () => {
@@ -186,9 +187,21 @@ describe("host-side OAuth proxy & error classification", () => {
     expect(textEv?.textDelta).toBe("All checks passed.");
   });
 
-  it("classifies expired tokens and rate limits into plain-English actions", () => {
+  it("classifies expired/revoked tokens and rate limits into plain-English actions", () => {
     expect(classifyHarnessError("codex", "Error: refresh_token expired")).toContain("bsf connect --refresh");
+    expect(classifyHarnessError("claude-code", "Failed to authenticate: OAuth token revoked")).toContain("claude setup-token");
     expect(classifyHarnessError("claude-code", "credit balance is too low")).toContain("bsf connect");
     expect(classifyHarnessError("copilot", "Error: 429 rate limit exceeded")).toContain("rate limit");
+  });
+
+  it("detects rotated Codex refresh_token for automatic secret write-back and no-ops when unchanged", () => {
+    const origJson = JSON.stringify({ tokens: { access_token: "a1", refresh_token: "rt_old_111" } });
+    const origB64 = Buffer.from(origJson, "utf8").toString("base64");
+    expect(detectRotatedCodexAuth(origB64, origJson)).toBeNull();
+
+    const rotatedJson = JSON.stringify({ tokens: { access_token: "a2", refresh_token: "rt_new_222" } });
+    const outB64 = detectRotatedCodexAuth(origB64, rotatedJson);
+    expect(outB64).not.toBeNull();
+    expect(Buffer.from(outB64 ?? "", "base64").toString("utf8")).toBe(rotatedJson);
   });
 });

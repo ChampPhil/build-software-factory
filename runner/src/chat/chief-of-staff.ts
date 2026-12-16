@@ -22,7 +22,7 @@ import {
 import { ulid } from "../lib/ids.js";
 import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
-import { resolveHarness, runHarnessSession } from "../harness/index.js";
+import { classifyHarnessError, resolveHarness, runHarnessSession } from "../harness/index.js";
 import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engine.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
@@ -554,7 +554,12 @@ async function handleChatTurn(opts: {
       onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s),
     });
 
-    const parsed = parseChiefReply(run.finalText);
+    const classifiedError = run.exitCode !== 0 || !run.finalText.trim()
+      ? classifyHarnessError(harness.driver, `${run.finalText}\n${run.stderr}`)
+      : null;
+    const parsed = classifiedError
+      ? { reply: classifiedError }
+      : parseChiefReply(run.finalText);
     const turnSpent = run.spentUsd;
     await opts.store.recordSpend(turnSpent);
 
@@ -731,7 +736,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
           });
         }
       }
-      await new Promise((r) => setTimeout(r, 1_500));
+      await new Promise((r) => setTimeout(r, 750));
     }
   } finally {
     await store.setWarmChat(null).catch(() => undefined);

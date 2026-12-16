@@ -3,7 +3,7 @@
 schema: factory/3
 
 models:
-  chief_of_staff: opus
+  chief_of_staff: sonnet
   builder: opus
   verifier: sonnet
   prose: sonnet

@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  loadOptimisticChats,
+  mergeOptimisticChats,
+  saveOptimisticChats,
+  type RecentChatSummary,
+} from "@/lib/optimistic-chats";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -579,6 +585,7 @@ export function ChatWorkspace() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [optimisticTurns, setOptimisticTurns] = useState<readonly ChatTurn[]>([]);
+  const [optimisticChats, setOptimisticChats] = useState<readonly RecentChatSummary[]>([]);
   const [sending, setSending] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [prewarmed, setPrewarmed] = useState(false);
@@ -659,10 +666,32 @@ export function ChatWorkspace() {
       ? chatRes.data
       : null;
 
+  // Hydrate 0ms optimistic chats for this repo on mount/switch
+  useEffect(() => {
+    setOptimisticChats(loadOptimisticChats(app.repo));
+  }, [app.repo]);
+
   const isWarm = useMemo(() => {
     if (!state?.warm_chat?.heartbeat_at) return false;
     return Date.now() - Date.parse(state.warm_chat.heartbeat_at) < 60_000;
   }, [state]);
+
+  // Pre-warm the Chief of Staff cloud runner on Chat page open (60s cooldown)
+  // so VM boot + checkout happen while the user types their first message.
+  useEffect(() => {
+    if (app.demo || !client || isWarm || prewarmed || stateRes.state !== "ready") return;
+    if (typeof window === "undefined") return;
+    const key = `bsf:prewarm:${app.repo ?? "default"}`;
+    try {
+      const last = Number(sessionStorage.getItem(key) ?? "0");
+      if (Date.now() - last < 60_000) return;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      // ignore
+    }
+    setPrewarmed(true);
+    void client.dispatchFactoryChat("warm", { chatId: activeChatId ?? "warm_prewarm" }).catch(() => undefined);
+  }, [app.demo, app.repo, client, isWarm, prewarmed, stateRes.state, activeChatId]);
 
   const liveChatRes = useLiveStream(client, activeChatId, true);
   const liveChat = liveChatRes.state === "ready" ? liveChatRes.data : null;
@@ -780,7 +809,20 @@ export function ChatWorkspace() {
     setSending(true);
     setAwaitingReply(true);
 
-    // 0ms optimistic render: show user bubble immediately before any network calls
+    // 0ms optimistic render: show user bubble AND sidebar entry immediately before any network calls
+    setOptimisticChats((prev) => {
+      const existing = prev.find((c) => c.id === chatId);
+      const nextEntry: RecentChatSummary = {
+        id: chatId,
+        title: existing?.title ?? messageBody.slice(0, 72),
+        updated_at: now,
+        spent_usd: existing?.spent_usd ?? 0,
+        last_preview: messageBody.slice(0, 90),
+      };
+      const next = [nextEntry, ...prev.filter((c) => c.id !== chatId)];
+      saveOptimisticChats(app.repo, next);
+      return next;
+    });
     setOptimisticTurns((prev) => [
       ...prev,
       {
@@ -848,6 +890,17 @@ export function ChatWorkspace() {
     approvedSpecsRef.current.add(key);
 
     const now = new Date().toISOString();
+    // 0ms optimistic render across Requests & Runs tabs immediately on Approve & Start
+    app.recordSentRequest({
+      issue: 0,
+      url: `https://github.com/${app.repo ?? ""}/actions`,
+      kind: spec.pipeline === "gardening" ? "tidy" : spec.pipeline === "hardening" ? "harden" : "feature",
+      pipeline: spec.pipeline,
+      title: spec.title,
+      details: spec.spec_markdown.slice(0, 300),
+      goal: spec.title,
+      created_at: now,
+    });
     setOptimisticTurns((prev) => [
       ...prev,
       {
@@ -919,8 +972,12 @@ export function ChatWorkspace() {
     }
   };
 
-  const groups = useMemo(() => groupByRecency(state?.recent_chats ?? []), [state]);
-  const activeTitle = chatDoc?.title ?? state?.recent_chats.find((c) => c.id === activeChatId)?.title ?? "Chief of Staff";
+  const mergedChats = useMemo(
+    () => mergeOptimisticChats(state?.recent_chats ?? [], optimisticChats),
+    [state, optimisticChats],
+  );
+  const groups = useMemo(() => groupByRecency(mergedChats), [mergedChats]);
+  const activeTitle = chatDoc?.title ?? mergedChats.find((c) => c.id === activeChatId)?.title ?? "Chief of Staff";
   const buildSha = process.env["NEXT_PUBLIC_BUILD_SHA"] ?? "dev";
 
   const startNewChat = () => {

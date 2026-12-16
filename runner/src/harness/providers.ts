@@ -15,7 +15,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     envVar: "ANTHROPIC_API_KEY",
     opencodePrefix: "anthropic",
     defaultModels: {
-      chief_of_staff: "opus",
+      chief_of_staff: "sonnet",
       builder: "opus",
       verifier: "sonnet",
       prose: "sonnet",

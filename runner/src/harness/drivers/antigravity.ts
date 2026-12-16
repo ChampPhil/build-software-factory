@@ -31,10 +31,12 @@ export const antigravityDriver: HarnessDriver = {
       ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}`
       : opts.prompt;
 
+    const timeoutSec = Math.max(30, Math.round((opts.timeoutMs ?? 60 * 60 * 1000) / 1000));
     const args = [
       "-p", combinedPrompt,
       "--output-format", "stream-json",
-      ...(opts.readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]),
+      ...(opts.readOnly ? ["--mode", "plan"] : ["--mode", "accept-edits", "--dangerously-skip-permissions"]),
+      "--print-timeout", `${timeoutSec}s`,
       ...(opts.model ? ["--model", opts.model] : []),
     ];
 

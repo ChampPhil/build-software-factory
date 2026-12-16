@@ -1,8 +1,59 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
+
+function extractCodexRefreshToken(jsonText: string): string | null {
+  try {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    if (typeof parsed["refresh_token"] === "string" && parsed["refresh_token"]) return parsed["refresh_token"];
+    const tokens = parsed["tokens"] as Record<string, unknown> | undefined;
+    if (tokens && typeof tokens["refresh_token"] === "string" && tokens["refresh_token"]) return tokens["refresh_token"];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pure helper (borrowed from alexhawat/mergeCraft scripts/codex_auth_writeback.py):
+ * returns the updated base64 auth.json ONLY when Codex rotated refresh_token in place.
+ */
+export function detectRotatedCodexAuth(originalSecret: string, updatedJsonText: string): string | null {
+  const raw = originalSecret.trim();
+  const originalJson = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+  const prev = extractCodexRefreshToken(originalJson);
+  const next = extractCodexRefreshToken(updatedJsonText);
+  if (!next || next === prev) return null;
+  return Buffer.from(updatedJsonText, "utf8").toString("base64");
+}
+
+function maybeWriteBackRotatedCodexAuth(originalSecret: string, codexHome: string): void {
+  const repo = process.env["GITHUB_REPOSITORY"];
+  if (!repo) return;
+  const authPath = join(codexHome, "auth.json");
+  if (!existsSync(authPath)) return;
+  try {
+    const updatedJson = readFileSync(authPath, "utf8");
+    const rotatedB64 = detectRotatedCodexAuth(originalSecret, updatedJson);
+    if (!rotatedB64) return;
+    // Never echo gh output or file content; secrets stay strictly on stdin.
+    const res = spawnSync("gh", ["secret", "set", "FACTORY_HARNESS_AUTH", "--repo", repo], {
+      input: rotatedB64,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 20_000,
+    });
+    if (res.status === 0) {
+      process.stdout.write("Persisted rotated Codex refresh token back to FACTORY_HARNESS_AUTH.\n");
+    } else {
+      process.stderr.write("Note: Codex rotated its refresh token, but FACTORY_HARNESS_AUTH could not be updated automatically (ensure the Factory App has secrets: write permission).\n");
+    }
+  } catch {
+    // Non-fatal; never leak token details.
+  }
+}
 
 function prepareCodexAuth(resolved: ResolvedHarness, codexHome: string): Record<string, string> {
   mkdirSync(codexHome, { recursive: true });
@@ -61,6 +112,9 @@ export const codexDriver: HarnessDriver = {
         spentUsd: resolved.billingMode === "subscription" ? 0 : out.spentUsd,
       };
     } finally {
+      if (resolved.auth === "subscription" && resolved.authSecret) {
+        maybeWriteBackRotatedCodexAuth(resolved.authSecret, codexHome);
+      }
       rmSync(codexHome, { recursive: true, force: true });
     }
   },

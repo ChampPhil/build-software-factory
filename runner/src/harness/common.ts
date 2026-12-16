@@ -265,11 +265,11 @@ export function classifyHarnessError(driver: HarnessDriverId, text: string): str
       ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`."
       : "Provider API credit balance is too low. Top up billing or run `./.factory/bin/bsf connect` to switch providers.";
   }
-  if (/token.*expired|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
-    if (driver === "codex") return "Your Codex login expired. Run `./.factory/bin/bsf connect --refresh` locally to refresh it.";
-    if (driver === "claude-code") return "Your Claude Code token was rejected or expired. Run `./.factory/bin/bsf connect --refresh` locally to update it.";
+  if (/token.*expired|token.*revoked|oauth.*revoked|failed to authenticate|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
+    if (driver === "codex") return "Your Codex login expired or was rotated. Run `codex login` (ideally with an isolated CODEX_HOME) and `./.factory/bin/bsf connect --refresh`, or switch to an OPENAI_API_KEY.";
+    if (driver === "claude-code") return "Your Claude Code token was revoked or expired. Run `claude setup-token` in your terminal to mint a 1-year cloud token and save it with `gh secret set FACTORY_HARNESS_AUTH`, then retry.";
     if (driver === "antigravity") return "Antigravity is not authenticated on this runner. Log in locally on a self-hosted runner or configure GEMINI_API_KEY via `./.factory/bin/bsf connect`.";
-    if (driver === "copilot") return "GitHub Copilot authentication failed. Ensure `copilot-requests: write` is enabled and your Copilot subscription allows CLI usage.";
+    if (driver === "copilot") return "GitHub Copilot authentication failed. For org repos enable `copilot-requests: write`; for personal repos save a fine-grained PAT (Copilot Requests permission) in `FACTORY_HARNESS_AUTH`.";
     return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
   }
   if (/rate limit|usage limit|quota exceeded|too many requests|429/i.test(text)) {
