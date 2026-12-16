@@ -4,11 +4,11 @@ A pull request from the factory reaches the default branch in one of two ways, c
 
 ## A person merges (the default)
 
-The factory opens the pull request and shows it in the dashboard with its proof. You read it and merge it, on GitHub or from the dashboard. Definition changes and anything that edits protected files always need a trusted person's approval (`policy.yaml`, `requires: trusted_human_approval`).
+The factory opens the pull request and shows it in the dashboard with its proof. You read it and merge it, on GitHub or from the dashboard. A pipeline merges by itself only when you turn on its `auto_merge`. The definition pipeline ships with it off.
 
 ## The factory merges
 
-With `auto_merge: true` for a pipeline, the runner merges the pull request itself (squash) as soon as its run passed and the pull request needs no human approval (`runner/src/work/work-loop.ts`). If GitHub refuses, for example because a required check is still running, the pull request stays open for GitHub or you.
+With `auto_merge: true` for a pipeline, the runner merges the pull request itself (squash) as soon as its run passed (`runner/src/work/work-loop.ts`). If GitHub refuses, for example because a required check is still running, the pull request stays open for GitHub or you.
 
 ## What checks a pull request
 

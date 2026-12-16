@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
-import type { PolicyConfig } from "@bsf/shared";
+import type { Pipeline, PolicyConfig } from "@bsf/shared";
 
-export type IssueEvent = { readonly message: string } | { readonly skip: string };
+export type IssueEvent = { readonly message: string; readonly pipeline?: Pipeline } | { readonly skip: string };
+
+/** The request labels that choose a pipeline. The dashboard's request form adds them. */
+export const PIPELINE_BY_LABEL: Readonly<Record<string, Pipeline>> = {
+  "factory:harden": "hardening",
+  "factory:tidy": "gardening",
+};
 
 interface Author {
   readonly body?: string | null;
@@ -21,7 +27,7 @@ export function readIssueEvent(env: NodeJS.ProcessEnv, policy: PolicyConfig): Is
   if (!file) return { skip: "The event details are missing." };
   const payload = JSON.parse(readFileSync(file, "utf8")) as {
     action?: string;
-    issue?: Author & { title?: string; pull_request?: unknown };
+    issue?: Author & { title?: string; pull_request?: unknown; labels?: readonly ({ readonly name?: string } | string)[] };
     comment?: Author;
   };
   if (payload.issue?.pull_request) return { skip: "Pull request comments are handled by the review flow." };
@@ -33,6 +39,16 @@ export function readIssueEvent(env: NodeJS.ProcessEnv, policy: PolicyConfig): Is
   if (!source?.author_association || !trusted.includes(source.author_association)) {
     return { skip: "The author is not one of the people this factory takes requests from." };
   }
-  const message = (source.body || payload.issue?.title || "").trim();
-  return message ? { message } : { skip: "The message is empty." };
+  const text = (source.body || payload.issue?.title || "").trim();
+  if (!text) return { skip: "The message is empty." };
+  // The title and labels are part of the request: a label can say which kind of work it is.
+  const title = (payload.issue?.title ?? "").trim();
+  const labels = (payload.issue?.labels ?? []).map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean);
+  const pipeline = labels.map((l) => PIPELINE_BY_LABEL[l]).find((p) => p !== undefined);
+  const header = [
+    ...(title && title !== text ? [`Issue title: ${title}`] : []),
+    ...(labels.length > 0 ? [`Issue labels: ${labels.join(", ")}`] : []),
+    ...(pipeline ? [`The labels say this is ${pipeline} work, so it goes to the ${pipeline} pipeline.`] : []),
+  ];
+  return { message: header.length > 0 ? `${header.join("\n")}\n\n${text}` : text, ...(pipeline ? { pipeline } : {}) };
 }

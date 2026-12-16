@@ -104,7 +104,7 @@ Home is the review queue: everything that needs this user, oldest first, grouped
 | **Practices to approve** | Definition PRs from `/practice` comments: the practice a person declared, and the comment it came from | Approve · Reject |
 | **Escalations** | Work the factory couldn't finish, with its best guess at the blocker | Give guidance · Take over · Close |
 | **Questions** | The one question triage asked before starting, quoted from the issue, with how long it has waited. Questions never time out | Answer box (posts the comment as the signed-in person, which restarts the item) |
-| **Outside requests** | Issues from untrusted authors, and issues created by an integration's bot (Linear, Sentry), waiting for `factory:accept` | Accept · Ignore |
+| **Outside requests** | Issues from people who cannot start work here, and issues created by an integration's bot (Linear, Sentry). The factory starts nothing for them | Close it · Read it on GitHub |
 
 **PR review view** (opened from Home or a run): the PR body's evidence first (screenshots, clips, before/after), then gate results, the spec, and only then a collapsed diff. Approve and Request changes sit at the top and bottom.
 
@@ -190,7 +190,6 @@ Every change the dashboard makes is a normal GitHub action taken as the signed-i
 | New request | Creates an issue |
 | Approve / request changes | Submits a PR review as the user |
 | Answer a triage question, give guidance | Posts a comment on the issue or PR |
-| Accept an outside request | Adds the `factory:accept` label |
 | Turn on / turn down a proposed guardrail | Dispatches the intake workflow with `kind` `guardrail_accept` or `guardrail_reject` and the guardrail's id as the title |
 | Change a setting (budget, shares, merge by itself, cleanup PRs and time) | Opens a pull request labelled `factory:settings` with the change (and, for the cleanup time, the one cron line of the cleanup workflow), waits for the `factory/policy` check, merges it as the user, and deletes the branch |
 | Ask the factory | Creates an issue labelled `factory:ask` |

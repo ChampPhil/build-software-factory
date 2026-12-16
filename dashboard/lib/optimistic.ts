@@ -13,7 +13,6 @@
  * Keys name what changed, and `isConfirmed` says how each is seen in the data:
  *   pr-gone:<n>            a pull request merged or closed: it is no longer open
  *   issue-gone:<n>         an issue closed: it is no longer open
- *   issue-accepted:<n>     the factory:accept label landed
  *   answered:<work item>   the request is no longer waiting on an answer
  *   guardrail-decided:<id> the proposed guardrail is no longer waiting
  *   retry:<work item>      the request is moving again, or finished
@@ -115,11 +114,6 @@ export function isConfirmed(key: string, d: HeldData, at?: number): boolean {
       return d.pulls !== null && !d.pulls.some((p) => String(p.number) === id);
     case "issue-gone":
       return d.issues !== null && !d.issues.some((i) => String(i.number) === id);
-    case "issue-accepted": {
-      if (d.issues === null) return false;
-      const issue = d.issues.find((i) => String(i.number) === id);
-      return issue === undefined || issue.labels.some((l) => l.name === "factory:accept");
-    }
     case "answered":
       return d.open !== null && !d.open.some((o) => o.work_item === id && o.status === "needs_info");
     case "retry":

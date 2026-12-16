@@ -38,10 +38,10 @@ limits:
   retry_cap: 3                    # attempts per gate per work item
   request_attempts: 3             # failed attempts at one request, any pipeline, before a person decides
   step_time_budget_sec: 2700
-  concurrency: { max_runs: 5 }
+  max_revisions: 3                # rebuilds one review can start on a single request
+  concurrency: { max_runs: 5 }   # runs at once; the rest wait and start when a run ends
 budget:
   monthly_usd: 35
-  monthly_actions_minutes: 2000   # default: the plan's included minutes; null on public repos
   product_work_hard_stop_pct: 110 # product work (and conflict fixes) may spend past the plain budget, up to this % of it; everything else stops at 100%
 triggers:
   issues: true
@@ -73,7 +73,6 @@ The policy says who can start work and which paths each pipeline may change; `fa
 schema: policy/1
 trust:
   associations: [OWNER, MEMBER, COLLABORATOR]   # write access required
-  accept_label: "factory:accept"                 # lets a trusted person admit outside work
 paths:
   definition: [".factory/definition/**"]
   guardrails:
@@ -85,7 +84,7 @@ pipelines:                        # every pipeline may also lower counts in base
   product_work: { may_change: [code, tests] }
   gardening:    { may_change: [code, tests] }
   hardening:    { may_change: [code, tests, guardrails:tighten] }
-  definition:   { may_change: [definition], requires: trusted_human_approval }
+  definition:   { may_change: [definition] }
 tests:
   declared_edits: off             # kept so the file stays valid; nothing reads it
 weakening:

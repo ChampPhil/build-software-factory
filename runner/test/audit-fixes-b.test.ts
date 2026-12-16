@@ -17,6 +17,7 @@ import { GitHub, GitHubError } from "../src/lib/github.js";
 import { FactoryStore } from "../src/state/store.js";
 import { runCheckPrClear } from "../src/commands/check-pr.js";
 import { runScheduleJob } from "../src/commands/schedule.js";
+import { SLOT_WAIT_NOTE } from "../src/work/dispatch.js";
 import { uploadCorrection } from "../src/local/memex-sync.js";
 import { claudeCodeDriver } from "../src/harness/drivers/claude-code.js";
 import { copilotDriver } from "../src/harness/drivers/copilot.js";
@@ -370,6 +371,29 @@ describe("fix 16: run-prose works with whichever harness is connected", () => {
     expect(res.err).toContain("FAIL plain-code");
     expect(res.code).toBe(1);
   }, 30_000);
+});
+
+describe("a scheduled tick starts held requests when a crashed run no longer holds its slot", () => {
+  it("frees the slot of a long-dead run and starts the held request", async () => {
+    const gh = new FakeGitHub();
+    const store = new FactoryStore(gh);
+    const repoDir = fixtureRepo();
+    const long = new Date(Date.now() - 5 * 3_600_000).toISOString();
+    const base = { schema: "work-item/2" as const, pipeline: "product_work" as const, issue: null, pr: null, branch: null, spec_markdown: "x", spec_version: 1, agreed_at: null, attempts: 0, spent_usd: 0, blocked_reason: null };
+    // A run that crashed: still "running" hours later. Every slot in the fixture is taken by one like it.
+    const max = (await import("../src/state/store.js")).loadFactoryConfig(repoDir).limits.concurrency.max_runs;
+    for (let i = 0; i < max; i++) {
+      await store.saveWorkAndRun({ ...base, id: `wi_${ulid()}`, status: "running", title: "Crashed", waiting: null, created_at: long, updated_at: long });
+    }
+    const now = new Date().toISOString();
+    const heldId = `wi_${ulid()}`;
+    await store.saveWorkAndRun({ ...base, id: heldId, status: "queued", title: "Held", waiting: SLOT_WAIT_NOTE, dispatch_mode: "standard", created_at: now, updated_at: now });
+    const r = await runScheduleJob({ gh, repoDir, job: "upgrade", defaultBranch: "main" });
+    expect(r.status).toBeTruthy();
+    expect(gh.dispatches).toHaveLength(1);
+    expect((gh.dispatches[0] as { inputs: { work_item: string } }).inputs.work_item).toBe(heldId);
+    expect((await store.readWorkItem(heldId))?.waiting).toBeNull();
+  });
 });
 
 describe("fix 17: hardening is not queued twice for the same signals", () => {

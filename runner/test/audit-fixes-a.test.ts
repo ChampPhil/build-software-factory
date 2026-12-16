@@ -13,7 +13,7 @@ import YAML from "yaml";
 import type { ChatDoc, InboxEnvelope, WorkItemDoc } from "@bsf/shared";
 import { GitHub, GitHubError } from "../src/lib/github.js";
 import { DataRefStore } from "../src/lib/dataref.js";
-import { FactoryStore, loadPolicyConfig } from "../src/state/store.js";
+import { FactoryStore } from "../src/state/store.js";
 import { runChiefOfStaff, validateDefinitionEdits } from "../src/chat/chief-of-staff.js";
 import { runWorkSupervisor } from "../src/work/work-loop.js";
 import { reapStaleLiveRefs } from "../src/live/live-publisher.js";
@@ -381,7 +381,8 @@ describe("fix 5: an issue message reaches the Chief of Staff", () => {
     vi.doUnmock("../src/chat/chief-of-staff.js");
     expect(code).toBe(0);
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ mode: "turn", issueNumber: 7, messageText: text });
+    // The comment goes through untouched, after the issue title that gives it context.
+    expect(seen[0]).toMatchObject({ mode: "turn", issueNumber: 7, messageText: `Issue title: t\n\n${text}` });
   }, 30_000);
 });
 
@@ -583,10 +584,8 @@ describe("fix 11: a coding tool failure is shown, never hidden", () => {
 describe("fix 12: the sandbox file is checked at its real path", () => {
   const check = (content: string): boolean => {
     const repo = factoryRepo();
-    const policy = loadPolicyConfig(repo);
     return validateDefinitionEdits({
       repoDir: repo,
-      policy: { ...policy, paths: { ...policy.paths, definition: [".factory/definition/**", ".factory/sandbox/sandbox.json"], protected: [] } },
       secrets: [],
       edits: [{ path: ".factory/sandbox/sandbox.json", content }],
     }).ok;

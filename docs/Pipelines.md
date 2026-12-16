@@ -7,7 +7,7 @@ A pipeline is one way work flows from a goal to a pull request. There are five. 
 | **Product work** | You, in chat or an issue; a failing check on the default branch | Builds a feature, fixes a bug, or repairs a broken check. |
 | **Gardening** | The daily clock | Tidies recently changed code: dead code and drift from the guardrails. |
 | **Hardening** | Every second day, when there is something new to learn from | Turns corrections and failed runs into guardrails so the same mistake is caught next time. |
-| **Definition** | A change to the factory's own settings or guardrails | The only pipeline that may change the definition. Always needs a trusted person's approval. |
+| **Definition** | A change to the factory's own settings or guardrails | The only pipeline that may change the definition. A person merges its pull request. |
 | **Conflict** | A push that makes an open factory pull request conflict | Merges the default branch into that same pull request and clears it again. |
 
 ## Product work
@@ -24,7 +24,7 @@ Every second day `bsf schedule` collects the new signals since the last pass: co
 
 ## Definition changes
 
-A change to `.factory/definition/**` or the guardrails by any pipeline other than definition is refused by the protected-files check. Definition pull requests wait for a trusted person.
+A change to `.factory/definition/**` or the guardrails by any pipeline other than definition is refused by the protected-files check. Definition pull requests wait for a person to merge them.
 
 ## Pipelines know about each other
 

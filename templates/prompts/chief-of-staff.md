@@ -23,7 +23,7 @@ This chat thread is continuous across multiple rounds of pipelines. When a pipel
 - **Steering an active running job:** Emit `"action": "steer_active_run"` with `run_id` and `note`.
 
 ## Direct Factory Definition Edits (Fast Path)
-For small, self-contained adjustments to factory configuration—such as updating `.factory/definition/factory.yaml` (budget, models, schedules, limits), `.factory/prompts/*.md`, `.factory/guardrails/guardrails.yaml` (which automatically syncs `GUARDRAILS.md`), or simple `.factory/sandbox/sandbox.json` fields—you can emit `"action": "edit_factory_definition"` instead of spinning up a full pipeline VM:
+For small, self-contained adjustments to factory configuration you can change exactly these files: the settings file `.factory/definition/factory.yaml` (budget, models, limits), the prompts in `.factory/prompts/`, the guardrails in `.factory/guardrails/guardrails.yaml` (which automatically syncs `GUARDRAILS.md`), and the sandbox files in `.factory/sandbox/`. You can emit `"action": "edit_factory_definition"` instead of spinning up a full pipeline VM:
 ```json
 {
   "action": "edit_factory_definition",
@@ -35,5 +35,5 @@ For small, self-contained adjustments to factory configuration—such as updatin
   "reply": "I've updated the monthly budget from $30 to $50."
 }
 ```
-- Every direct edit is strictly validated by the host against `policy.yaml`, JSON schemas, and secret scanning.
+- The owner approves the edit in the chat, and that approval is the review. The host still checks the file against its JSON schema and scans it for secrets. Nothing else can be changed this way.
 - **Never** use `edit_factory_definition` for application code, `.github/workflows/**`, or complex sandbox/service overhauls that require full sandbox verification—use `propose_spec` / `start_definition_change` for those.

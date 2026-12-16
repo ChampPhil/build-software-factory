@@ -186,6 +186,7 @@ async function main(): Promise<number> {
       if (sub === "run-static") {
         const r = await runStaticGuardrails(repoDir, changed, list);
         for (const f of r.failures) process.stderr.write(`FAIL ${f.id}: ${f.detail}\n`);
+        if (r.ok) process.stdout.write(r.ran > 0 ? `PASS guardrails:static (${r.ran})\n` : "SKIP guardrails:static (no static rules apply to these files)\n");
         return r.ok ? 0 : 1;
       }
       if (sub === "run-formal") {
@@ -326,6 +327,7 @@ async function main(): Promise<number> {
         return 0;
       }
       const messageText = strFlag(flags, "message") ?? issueEvent?.message;
+      const requestedPipeline = issueEvent && "message" in issueEvent ? issueEvent.pipeline : undefined;
       await runChiefOfStaff({
         gh,
         repoDir,
@@ -335,6 +337,7 @@ async function main(): Promise<number> {
         ...(issueStr ? { issueNumber: Number(issueStr) } : {}),
         actor: strFlag(flags, "actor") ?? process.env["GITHUB_ACTOR"] ?? "owner",
         ...(messageText ? { messageText } : {}),
+        ...(requestedPipeline ? { requestedPipeline } : {}),
         ...(process.env["ANTHROPIC_API_KEY"] ? { anthropicApiKey: process.env["ANTHROPIC_API_KEY"] } : {}),
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null,
       });
@@ -437,8 +440,10 @@ async function main(): Promise<number> {
         const pr = Number(strFlag(flags, "pr"));
         const r = await handlePrReviewRevision({
           gh,
+          repoDir,
           prNumber: pr,
           reviewer: strFlag(flags, "reviewer") ?? "owner",
+          association: strFlag(flags, "association") ?? "NONE",
           reviewBody: process.env["REVIEW_BODY"] ?? "",
           defaultBranch: strFlag(flags, "default-branch") ?? "main",
         });
@@ -448,6 +453,7 @@ async function main(): Promise<number> {
       if (sub === "ci-failure") {
         const r = await handleMainlineCiFailure({
           gh,
+          repoDir,
           suiteName: strFlag(flags, "suite") ?? "CI",
           ...(strFlag(flags, "suite-id") !== undefined ? { suiteId: Number(strFlag(flags, "suite-id")) } : {}),
           headSha: strFlag(flags, "sha") ?? "",
@@ -459,6 +465,7 @@ async function main(): Promise<number> {
       if (sub === "on-push") {
         const r = await handleMainlinePush({
           gh,
+          repoDir,
           defaultBranch: strFlag(flags, "default-branch") ?? "main",
         });
         process.stdout.write(`on-push: synced ${r.syncedMerged.length} merged PR(s), dispatched ${r.conflictDispatched.length} conflict fix(es).\n`);

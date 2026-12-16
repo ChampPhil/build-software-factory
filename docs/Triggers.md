@@ -10,7 +10,7 @@ The four workflows in `.github/workflows/` listen for these events. Each one onl
 |---|---|---|
 | You write to the Chief of Staff on the dashboard | `factory-chat.yml` | A chat turn. When you press Approve & Start, the chat saves a work item and starts `factory-work.yml`. |
 | A new issue or comment from a trusted person | `factory-chat.yml` | The Chief of Staff answers it the same way. Bots and people who are not trusted get no answer. |
-| A person asks for a change on a factory pull request | `factory-check.yml` | The builder's session resumes with the review text (`bsf check-pr review`). |
+| A trusted person asks for a change on a factory pull request | `factory-check.yml` | The builder's session resumes with the review text (`bsf check-pr review`). One request is rebuilt this way at most `limits.max_revisions` times. |
 | A check fails on the default branch | `factory-check.yml` | `bsf check-pr ci-failure` names the workflow that failed and starts a repair work item. The factory's own workflows are skipped. |
 | A push to the default branch | `factory-work.yml` | `bsf check-pr on-push` marks merged pull requests done and starts a conflict fix for any open factory pull request that now conflicts. |
 | A time on the clock | `factory-schedule.yml` | See below. |
