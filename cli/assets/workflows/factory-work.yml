@@ -23,10 +23,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  work:
+  # Reads the test machine's recipe from the default branch, so the machine it asks for, its caches and the time
+  # it may take are the owner's, and a work branch cannot change them.
+  plan:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs_on: ${{ steps.plan.outputs.runs_on }}
+      cache_paths: ${{ steps.plan.outputs.cache_paths }}
+      cache_key: ${{ steps.plan.outputs.cache_key }}
+      timeout_minutes: ${{ steps.plan.outputs.timeout_minutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: plan
+        run: ./.factory/bin/bsf sandbox plan >> "$GITHUB_OUTPUT"
+
+  work:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || needs.plan.outputs.runs_on) }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout_minutes) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -43,6 +60,12 @@ jobs:
           key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
           restore-keys: |
             bsf-harness-cli-${{ runner.os }}-
+      - name: Restore the test machine's caches
+        if: needs.plan.outputs.cache_paths != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ needs.plan.outputs.cache_paths }}
+          key: bsf-sandbox-${{ runner.os }}-${{ needs.plan.outputs.cache_key }}
       - name: Ensure configured harness CLI is installed
         run: |
           mkdir -p "$HOME/.npm-global/bin" "$HOME/.local/bin"

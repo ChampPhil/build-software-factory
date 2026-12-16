@@ -1,6 +1,17 @@
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderShippedFile } from "@bsf/shared";
 import { gunzipSync } from "node:zlib";
 import type { GitHub } from "../lib/github.js";
+
+/** The factory's own repository, which upgrades come from, as the schedule workflow names it. That file is the one place a person changes it. */
+export function readTrustedFactoryRepo(repoDir: string): string | null {
+  const wf = join(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync(wf, "utf8"));
+  return m?.[1] ?? null;
+}
 
 /** The branch the installer writes an upgrade to. */
 const UPGRADE_BRANCH = "factory/update";
@@ -109,9 +120,10 @@ export async function officialUpgradeFiles(opts: {
         continue;
       }
       const shipped = await read(sourceOf(file.filename)!);
-      // The same two blanks the installer fills in.
-      const expected = shipped?.replaceAll("__RUNNER_REPO__", upstream).replaceAll("__DEFAULT_BRANCH__", defaultBranch);
-      if (expected !== undefined && lf(bytes.toString("utf8")) === expected) official.add(file.filename);
+      // The same blanks the installer fills in, and the owner's own cron times kept as they are in this very file.
+      const text = lf(bytes.toString("utf8"));
+      const expected = shipped === null ? undefined : renderShippedFile(shipped, { upstream, defaultBranch, current: text });
+      if (expected !== undefined && text === expected) official.add(file.filename);
     }
     return official;
   }

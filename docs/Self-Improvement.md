@@ -6,7 +6,7 @@ Self-improvement has two parts: instrumentation that records everything continuo
 
 **Part 1 — Instrumentation (always on).** Every run file, step report, gate attempt, artifact, human correction, escalation and local session transcript is stored on `factory-data` (Trace capture, below).
 
-**Part 2 — The scheduled review** (`factory-review`): every 3 days, early once 50 runs pile up, skipped when fewer than 5 runs happened since the last one. The first review is never skipped for too few runs: it is due 3 days after the first graded run.
+**Part 2 — Hardening** (every second day, `bsf schedule --job harden`): reads the corrections and failed runs since the last pass and starts a hardening work item that turns the lessons that generalize into guardrails. It does nothing when there is nothing new. The older scheduled review (`factory-review`) is retired.
 
 1. **Grade:** scorers, run on promptfoo's LLM-rubric graders, evaluate every run since the last review against its pipeline's rubric plus the shared rubric (1–5 per criterion, with failure tags).
 2. **Collect failures:** scores of 1–2, escalations, reverts of factory PRs, and human corrections.
@@ -26,7 +26,7 @@ Every agent and human action that reaches the repo is recorded, from three sourc
 | Source | Captured how | Lands as |
 | --- | --- | --- |
 | **Factory runs** | The runner writes step reports, gate attempts and artifacts during the run | `runs/…json`, `media/`, workflow artifacts |
-| **Human PRs** | `factory-gates` runs the deterministic gates on every human PR, and `factory-rollup` records it with `actor.kind: human` (commits, diff size, review comments, gate results) | `runs/…json` |
+| **Human PRs** | `factory-check` runs the deterministic gates on a human PR when `human_prs.run_gates` is on, and the run is recorded with `actor.kind: human` | `runs/…json` |
 | **Local agent sessions** | Each harness's end-of-session hook (installed at setup, committed to the repo) redacts the transcript and pushes it with the branch name, only for developers who opted in and only to a private data store | `sessions/…jsonl`, linked to the PR built on that branch |
 
 - **Human corrections** are extracted from all three: review comments on factory PRs, pushes by humans onto factory branches, and pushback in local sessions.

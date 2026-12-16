@@ -1,22 +1,35 @@
 # The Sandbox
 
-A sandbox is an isolated place where the app runs the same way every time. Agents build, test, and verify inside it. A compromised agent cannot reach a laptop or a secret from there. Agents hold no write token. The test machine the app runs on can reach the internet, so installs and calls to outside services work; no host list is kept or enforced.
+The sandbox is the **test machine**: the place where your app is started the same way every time, so the factory can build, run and check changes against it. It is described in one file, `.factory/sandbox/sandbox.json`, plus a plain note on how to verify the app, `.factory/sandbox/how-to-verify.md`. The setup agent writes both by reading your repository.
 
-Two properties follow:
+## What the recipe says
 
-- **The same app every time.** Setup reuses the repository's devcontainer, Dockerfile, or setup script, and describes the result as a `devcontainer.json`. When the repository has none, setup generates one from the language, the install, and the services the app needs.
-- **Proof it actually started.** The setup job brings that sandbox up on a GitHub runner, runs the commands, starts the app, and screenshots it. Secrets the app needs in order to run are stored as repository secrets and read as environment variables.
+| Part | What it is |
+|---|---|
+| `runs_on` | The machine it runs on, such as `ubuntu-latest`. The factory's workflows use it. |
+| `setup` | Commands that install what the app needs. |
+| `services` | Things the app talks to, such as a database, each started in Docker and checked for readiness. |
+| `daemons` | The app's own long-running processes. |
+| `checks` | Commands that prove the app works. |
+| `env` | The settings the app needs. A value is either written in the file, or named as a secret that comes from `FACTORY_SANDBOX_ENV`. |
+| `cache_inputs`, `caches` | Folders to keep between runs (`caches`), and the files they are built from (`cache_inputs`). |
 
-The posture is chosen per repository. Agents run in gh-aw's sandbox on the default Docker profile. A repository whose app needs an Actions service container, such as a database, needs `sandbox.agent.runtime: docker-sudo-iptables`, which runs with host privileges. Setup detects that, says so, and prefers starting the dependency inside the agent's network where that works. The posture is a literal written at compile time. Changing it later is a recompile.
+## How a run uses it
 
-How setup builds the sandbox, phase by phase, is [Setup](Setup.md).
+Before a job starts, a small first job reads the recipe from the default branch (`bsf sandbox plan`, `runner/src/sandbox/plan.ts`) and tells the workflow three things: which machine to use, which folders to restore from the cache (keyed on the recipe and the files in `cache_inputs`), and how long the job may take. It reads the default branch, not the change being tested, so a change cannot pick the machine it runs on. Setting the `FACTORY_RUNS_ON` variable on the repository overrides the machine (the connect step does this for a self-hosted coding tool).
 
-## What the agent is given
+The job then starts the machine in order: setup, services, daemons, and the checks (`runner/src/sandbox/supervisor.ts`).
 
-The app runs on the runner. The agent runs in its own container, which is a different machine for files: it sees only the repo checkout, `/tmp/gh-aw`, and the read-only `gh-aw` folder in the runner's temp folder. The rest of the runner is hidden on purpose, because it holds the factory's tools and the app's secret values.
+## When the machine will not start
 
-So the agent's settings file is an allow-list. It holds only the settings the repo's own sandbox manifest declares (never a secret or a test credential), with service addresses pointed to where the container reaches them, plus the factory's own addresses. Anything the runner adds for itself, such as certificate settings for the app's fake third parties, is left out. The app on the runner still gets everything it needs.
+The factory starts the machine every day, and when a push changes the recipe or a file its caches are built from (`factory-schedule.yml`). If it will not start, the factory starts a repair run by itself. That run reads the failure, fixes the recipe or setup, and shows its work live on the dashboard. A person does not have to approve the fix to the recipe, because a broken test machine blocks everything else.
 
-The info file follows the same rule. It names no file on the runner. The app's log is read with `bsf sandbox app-log`, which asks the runner for it, and the request log is a copy kept where the agent can read it.
+## Network
 
-One check backs this up. When `bsf sandbox start` writes anything for the agent, it stops with a plain error if any value names a file outside the folders the container can see. That list lives in one place, `runner/src/lib/agent-visible.ts`, and reads its folders from the environment when it runs.
+The test machine can reach the internet. The factory keeps no list of allowed sites and enforces none. The `egress` field in the recipe is only a note. What protects your secrets is that agents never hold them, not a wall around the machine (see [Security](Security.md)).
+
+## What the agent sees
+
+The agent sees only its own scratch copy of the repository and a short sheet of facts about the machine: the ports and variables it may use. Secret values are never in that sheet, and any output returned to the agent has them replaced with `[redacted]`.
+
+How setup writes the recipe is in [Setup](Setup.md).

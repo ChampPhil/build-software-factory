@@ -2,8 +2,12 @@ name: factory-schedule
 
 on:
   schedule:
+    # Order matters: the runner reads the position, so moving a time never changes the job.
+    # 1 cleanup (daily), 2 hardening (every 2 days), 3 upgrade check (daily), 4 test machine check (daily).
     - cron: "0 6 * * *"
     - cron: "0 8 */2 * *"
+    - cron: "17 9 * * *"
+    - cron: "30 5 * * *"
   push:
     branches: [__DEFAULT_BRANCH__]
   workflow_dispatch:
@@ -23,7 +27,7 @@ env:
 
 jobs:
   schedule:
-    if: github.event_name != 'push' && inputs.job != 'sandbox'
+    if: github.event_name != 'push' && inputs.job != 'sandbox' && github.event.schedule != '30 5 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,16 +39,32 @@ jobs:
         env:
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
           FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          JOB: ${{ inputs.job }}
+          CRON: ${{ github.event.schedule }}
         run: |
+          # Each time runs its own job: the runner reads which one from the time's position in this file.
           ./.factory/bin/bsf schedule \
-            --job "${{ inputs.job || 'all' }}" \
+            --job "$JOB" --cron "$CRON" \
             --default-branch "__DEFAULT_BRANCH__"
 
   # Starts the test machine from its recipe every day, and on a push that changes the recipe or a
   # file its caches are built from. When it will not start, the same repair run that work uses fixes it.
+  sandbox-plan:
+    if: github.event.schedule == '30 5 * * *' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'sandbox' || inputs.job == 'all'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs_on: ${{ steps.plan.outputs.runs_on }}
+      cache_paths: ${{ steps.plan.outputs.cache_paths }}
+      cache_key: ${{ steps.plan.outputs.cache_key }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: plan
+        run: ./.factory/bin/bsf sandbox plan >> "$GITHUB_OUTPUT"
+
   sandbox:
-    if: github.event.schedule != '0 8 */2 * *' && (github.event_name != 'workflow_dispatch' || inputs.job == 'sandbox' || inputs.job == 'all')
-    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
+    needs: sandbox-plan
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || needs.sandbox-plan.outputs.runs_on) }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -53,6 +73,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Restore the test machine's caches
+        if: needs.sandbox-plan.outputs.cache_paths != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ needs.sandbox-plan.outputs.cache_paths }}
+          key: bsf-sandbox-${{ runner.os }}-${{ needs.sandbox-plan.outputs.cache_key }}
       - name: Did this push change the test machine?
         id: touched
         if: github.event_name == 'push'
