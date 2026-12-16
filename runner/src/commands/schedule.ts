@@ -45,14 +45,12 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
     return { status: "skipped: hardening run already active" };
   }
-  // Taken before the read, so anything recorded while this pass is being set up is picked up by the next one.
   const now = new Date().toISOString();
-  const said = await store.data.readJson<{ records?: Array<{ text?: string; kind?: string; at?: string; received_at?: string }>; last_hardened_at?: string }>("hooks/said.json");
+  const said = await store.data.readJson<{ records?: Array<{ key?: string; text?: string; kind?: string; at?: string; received_at?: string; hardened_at?: string }>; last_hardened_at?: string }>("hooks/said.json");
   const watermark = said?.last_hardened_at ?? "";
-  const signals = (said?.records ?? []).filter((s) => {
-    const arrived = s.received_at ?? s.at;
-    return !watermark || !arrived || arrived > watermark;
-  });
+  // Each correction is marked once a pass has used it, so nothing depends on comparing clock times.
+  // Records written before `received_at` existed carry no mark, and fall back to the last pass's time.
+  const signals = (said?.records ?? []).filter((s) => !s.hardened_at && (Boolean(s.received_at) || !watermark || !s.at || s.at > watermark));
   const failedRuns = state.recent_runs
     .filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark))
     .slice(0, 5);
@@ -72,7 +70,13 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   await store.saveWorkAndRun(item);
   await store.data.updateJson<{ records?: Array<Record<string, unknown>>; last_hardened_at?: string }, void>(
     "hooks/said.json",
-    (cur) => ({ next: { records: cur?.records ?? [], last_hardened_at: now }, result: undefined }),
+    (cur) => ({
+      next: {
+        records: (cur?.records ?? []).map((r) => (signals.some((s) => s.key === r["key"]) ? { ...r, hardened_at: now } : r)),
+        last_hardened_at: now,
+      },
+      result: undefined,
+    }),
     `hardening: watermark ${now}`,
   ).catch(() => undefined);
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {

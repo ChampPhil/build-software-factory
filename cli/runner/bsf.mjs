@@ -25287,10 +25287,7 @@ async function runScheduleJob(opts) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const said = await store.data.readJson("hooks/said.json");
   const watermark = said?.last_hardened_at ?? "";
-  const signals = (said?.records ?? []).filter((s) => {
-    const arrived = s.received_at ?? s.at;
-    return !watermark || !arrived || arrived > watermark;
-  });
+  const signals = (said?.records ?? []).filter((s) => !s.hardened_at && (Boolean(s.received_at) || !watermark || !s.at || s.at > watermark));
   const failedRuns = state.recent_runs.filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark)).slice(0, 5);
   if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
   const id = `wi_${ulid()}`;
@@ -25322,7 +25319,13 @@ async function runScheduleJob(opts) {
   await store.saveWorkAndRun(item);
   await store.data.updateJson(
     "hooks/said.json",
-    (cur) => ({ next: { records: cur?.records ?? [], last_hardened_at: now }, result: void 0 }),
+    (cur) => ({
+      next: {
+        records: (cur?.records ?? []).map((r) => signals.some((s) => s.key === r["key"]) ? { ...r, hardened_at: now } : r),
+        last_hardened_at: now
+      },
+      result: void 0
+    }),
     `hardening: watermark ${now}`
   ).catch(() => void 0);
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
