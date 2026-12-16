@@ -1,6 +1,6 @@
 # The Sandbox
 
-A sandbox is an isolated place where the app runs the same way every time. Agents build, test, and verify inside it. A compromised agent cannot reach a laptop or a secret from there. Agents hold no write token. They can reach the model API, package registries, and the app's own stand-in services. Their changes leave only as checked safe outputs.
+A sandbox is an isolated place where the app runs the same way every time. Agents build, test, and verify inside it. A compromised agent cannot reach a laptop or a secret from there. Agents hold no write token. The test machine the app runs on can reach the internet, so installs and calls to outside services work; no host list is kept or enforced. The agent's own commands run behind gh-aw's firewall. Their changes leave only as checked safe outputs.
 
 Two properties follow:
 

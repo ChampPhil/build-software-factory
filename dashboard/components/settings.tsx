@@ -21,7 +21,7 @@ const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   merging: "Merging…",
 };
 
-const ORDER = ["monthly_budget", "per_item_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_open_network", "sandbox_amendments_auto_merge", "gardening_hour", "model_chief_of_staff", "model_builder", "model_verifier", "model_prose"];
+const ORDER = ["monthly_budget", "per_item_budget", "product_work_hard_stop_pct", "auto_merge_product_work", "auto_merge_gardening", "auto_merge_hardening", "auto_merge_definition_change", "auto_merge_conflict_fix", "sandbox_amendments_auto_merge", "gardening_hour", "model_chief_of_staff", "model_builder", "model_verifier", "model_prose"];
 
 export function HarnessSummaryCard({ yaml }: { yaml: string }) {
   const parsed = useMemo(() => {
