@@ -134,6 +134,22 @@ export function parseGenericJsonEvent(
   return null;
 }
 
+export function boundPromptForArgv(prompt: string, outDir: string, maxBytes = 32_768): string {
+  const needsFile =
+    Buffer.byteLength(prompt, "utf8") > maxBytes ||
+    (process.platform === "win32" && /[\r\n"&|<>^%]/.test(prompt));
+  if (!needsFile) return prompt;
+  mkdirSync(outDir, { recursive: true });
+  const promptPath = join(outDir, "prompt.md");
+  writeFileSync(promptPath, prompt, "utf8");
+  return `Read and follow the complete instructions in ${promptPath} (all sections, constraints, and required output format).`;
+}
+
+/** cmd.exe splits unquoted arguments at spaces and treats `&|<>^()` as commands. */
+export function quoteForCmd(arg: string): string {
+  return /^[A-Za-z0-9_\-.:=/\\]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`;
+}
+
 export async function spawnJsonlHarness(opts: {
   readonly bin: string;
   readonly args: readonly string[];
@@ -179,14 +195,17 @@ export async function spawnJsonlHarness(opts: {
   }
 
   return new Promise<HarnessRunOutput>((resolveOut) => {
-    const child = spawn(opts.bin, [...opts.args], {
+    const useShell = process.platform === "win32" && !/[\\/]/.test(opts.bin) && !opts.bin.toLowerCase().endsWith(".exe");
+    const child = spawn(opts.bin, useShell ? opts.args.map(quoteForCmd) : [...opts.args], {
       cwd: opts.cwd,
       env: opts.env,
       stdio: [opts.stdinText ? "pipe" : "ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
+      shell: useShell,
+      detached: process.platform !== "win32",
     });
 
     if (opts.stdinText && child.stdin) {
+      child.stdin.on("error", () => {});
       child.stdin.write(opts.stdinText);
       child.stdin.end();
     }
@@ -194,11 +213,33 @@ export async function spawnJsonlHarness(opts: {
     let stdoutBuf = "";
     let stderr = "";
     let timedOut = false;
+    let finished = false;
+
+    const killChild = (): void => {
+      try {
+        if (process.platform !== "win32" && child.pid) {
+          process.kill(-child.pid, "SIGTERM");
+          setTimeout(() => {
+            try { if (child.pid) process.kill(-child.pid, "SIGKILL"); } catch { /* exited */ }
+          }, 5_000).unref();
+        } else {
+          child.kill("SIGTERM");
+          setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
+        }
+      } catch {
+        child.kill("SIGTERM");
+      }
+    };
+
+    if (opts.runOpts.signal?.aborted) {
+      killChild();
+    } else {
+      opts.runOpts.signal?.addEventListener("abort", killChild, { once: true });
+    }
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
+      killChild();
     }, opts.runOpts.timeoutMs ?? 60 * 60 * 1000);
 
     const handleLine = (line: string): void => {
@@ -234,7 +275,10 @@ export async function spawnJsonlHarness(opts: {
     });
 
     const finish = (exitCode: number): void => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
+      opts.runOpts.signal?.removeEventListener("abort", killChild);
       if (steerTimer) clearInterval(steerTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();

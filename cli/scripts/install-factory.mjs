@@ -56,6 +56,7 @@ agent, by reading the repo.`);
 }
 const into = arg("into");
 const force = process.argv.includes("--force");
+const resetConfig = process.argv.includes("--reset-config");
 const dryRun = process.argv.includes("--dry-run");
 const noBranch = process.argv.includes("--no-branch");
 if (into === undefined) {
@@ -366,9 +367,10 @@ for (const [src, dest] of PLAN) {
   }
   for (const file of files(src)) {
     const target = join(into, dest, relative(src, file));
-    // Owned files always take the new version; the user's are kept unless --force.
+    // Owned files always take the new version; on upgrade, user-owned files are protected even with --force unless --reset-config is passed.
     const owned = isOwnedTarget(into, target);
-    if (existsSync(target) && !force && !owned) {
+    const allowOverwriteUserFile = resetConfig || (force && !isUpdate);
+    if (existsSync(target) && !allowOverwriteUserFile && !owned) {
       kept.push(relative(into, target));
       continue;
     }

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
 import { findProviderPreset } from "../providers.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
@@ -23,25 +23,6 @@ export const opencodeDriver: HarnessDriver = {
     const allowEnv: Record<string, string> = { ...(opts.extraEnv ?? {}) };
     if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
 
-    if (resolved.config.base_url) {
-      const cfgDir = join(opts.homeDir, ".config", "opencode");
-      mkdirSync(cfgDir, { recursive: true });
-      const providerKey = preset?.opencodePrefix ?? resolved.provider;
-      writeFileSync(
-        join(cfgDir, "opencode.json"),
-        `${JSON.stringify({
-          $schema: "https://opencode.ai/config.json",
-          provider: {
-            [providerKey]: {
-              npm: "@ai-sdk/openai-compatible",
-              options: { baseURL: resolved.config.base_url, apiKey: `{env:${envVar}}` },
-            },
-          },
-        }, null, 2)}\n`,
-        "utf8",
-      );
-    }
-
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
@@ -51,13 +32,35 @@ export const opencodeDriver: HarnessDriver = {
     const combinedPrompt = opts.systemPrompt
       ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}`
       : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+
+    const providerKey = preset?.opencodePrefix ?? resolved.provider;
+    const fileConfig = {
+      ...(resolved.config.base_url
+        ? {
+            provider: {
+              [providerKey]: {
+                npm: "@ai-sdk/openai-compatible",
+                options: { baseURL: resolved.config.base_url, apiKey: `{env:${envVar}}` },
+              },
+            },
+          }
+        : {}),
+      // The long-prompt file lives outside the workspace, so allow exactly that folder.
+      ...(argPrompt === combinedPrompt ? {} : { permission: { external_directory: { [`${opts.outDir}/**`]: "allow" } } }),
+    };
+    if (Object.keys(fileConfig).length > 0) {
+      const cfgDir = join(opts.homeDir, ".config", "opencode");
+      mkdirSync(cfgDir, { recursive: true });
+      writeFileSync(join(cfgDir, "opencode.json"), `${JSON.stringify({ $schema: "https://opencode.ai/config.json", ...fileConfig }, null, 2)}\n`, "utf8");
+    }
 
     const modelArg = formatOpenCodeModel(resolved.provider, opts.model);
     const args = [
       "run",
       "--format", "json",
       "--model", modelArg,
-      combinedPrompt,
+      argPrompt,
     ];
 
     return spawnJsonlHarness({

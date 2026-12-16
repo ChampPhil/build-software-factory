@@ -8,7 +8,7 @@ import { GitHub } from "./lib/github.js";
 import { mintInstallationToken, tokenSource } from "./lib/app-token.js";
 import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
 import { compareSurface, readFrozen, surfaceForDirectory, uncoveredBreaking, writeFrozen } from "./commands/schema-freeze.js";
-import { runWorkSupervisor } from "./work/work-loop.js";
+import { markWorkItemAborted, runWorkSupervisor } from "./work/work-loop.js";
 import { renderPrBody } from "./work/pr-body.js";
 import { runPrPresenter } from "./work/pr-presenter.js";
 import { runChiefOfStaff } from "./chat/chief-of-staff.js";
@@ -19,7 +19,8 @@ import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, ru
 import { runScheduleJob } from "./commands/schedule.js";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "./sandbox/supervisor.js";
-import { loadFactoryConfig } from "./state/store.js";
+import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "./state/store.js";
+import { readIssueEvent } from "./chat/issue-event.js";
 import {
   forgetSaid,
   installLocalHook,
@@ -27,6 +28,7 @@ import {
   renderSent,
   saidPath,
   syncMemexCorrections,
+  uploadCorrection,
   uninstallLocalHook,
 } from "./local/memex-sync.js";
 
@@ -190,10 +192,12 @@ async function main(): Promise<number> {
         return r.ok ? 0 : 1;
       }
       if (sub === "run-prose") {
-        const apiKey = process.env["ANTHROPIC_API_KEY"] ?? "";
-        if (!apiKey) throw new Error("ANTHROPIC_API_KEY is required for run-prose.");
         const cfg = loadFactoryConfig(repoDir);
-        const r = await runProseGuardrails({ repoDir, changedFiles: changed, list, apiKey, model: cfg.models.prose });
+        const harness = resolveHarness(cfg);
+        if (!hasHarnessAuth(harness)) {
+          throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
+        }
+        const r = await runProseGuardrails({ repoDir, changedFiles: changed, list, harness, model: cfg.models.prose });
         for (const f of r.failures) process.stderr.write(`FAIL ${f.id}: ${f.detail}\n`);
         return r.ok ? 0 : 1;
       }
@@ -254,9 +258,17 @@ async function main(): Promise<number> {
       }
       if (flags["install"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+        let isPublic = false;
+        try {
+          const isPrivate = execFileSync("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+            cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
+          }).trim();
+          if (isPrivate === "false") isPublic = true;
+        } catch { /* gh unavailable or offline */ }
         const msg = installLocalHook({
           repo,
           repoPath: repoDir,
+          isPublic,
           allowPublic: flags["allow-public"] === true,
           withChecks: flags["with-checks"] === true,
         });
@@ -265,7 +277,23 @@ async function main(): Promise<number> {
       }
       if (flags["sync"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        const res = await syncMemexCorrections({ repo, repoPath: repoDir, force: flags["force"] === true });
+        const targetPath = strFlag(flags, "repo-path") ?? repoDir;
+        let store: FactoryStore | null = null;
+        try {
+          const gh = await makeGitHubClient(repo);
+          store = new FactoryStore(gh);
+        } catch {
+          // Local gh token may be unavailable; onCapture will throw so records aren't silently marked sent.
+        }
+        const res = await syncMemexCorrections({
+          repo,
+          repoPath: targetPath,
+          force: flags["force"] === true,
+          onCapture: async (rec) => {
+            if (!store) throw new Error("GitHub authentication unavailable for local-hook upload.");
+            await uploadCorrection(store, rec);
+          },
+        });
         process.stdout.write(`memex-sync: scanned ${res.scannedSessions} session(s), captured ${res.captured}${res.skippedReason ? ` (${res.skippedReason})` : ""}\n`);
         return 0;
       }
@@ -279,7 +307,12 @@ async function main(): Promise<number> {
       const issueStr = strFlag(flags, "issue");
       const chatId = strFlag(flags, "chat-id");
       const inboxId = strFlag(flags, "inbox-id");
-      const messageText = strFlag(flags, "message");
+      const issueEvent = strFlag(flags, "message") ? null : readIssueEvent(process.env, loadPolicyConfig(repoDir));
+      if (issueEvent && "skip" in issueEvent) {
+        process.stdout.write(`${issueEvent.skip}\n`);
+        return 0;
+      }
+      const messageText = strFlag(flags, "message") ?? issueEvent?.message;
       await runChiefOfStaff({
         gh,
         repoDir,
@@ -299,12 +332,15 @@ async function main(): Promise<number> {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const workItemId = strFlag(flags, "work-item");
       if (!workItemId) throw new Error("--work-item is required.");
+      const gh = await makeGitHubClient(repo);
+      if (flags["mark-aborted"] === true) {
+        const reason = strFlag(flags, "reason") ?? "The workflow job stopped or timed out before finishing.";
+        const updated = await markWorkItemAborted({ gh, workItemId, reason });
+        process.stdout.write(updated ? `Marked ${workItemId} as aborted.\n` : `${workItemId} already finished.\n`);
+        return 0;
+      }
       const cfg = loadFactoryConfig(repoDir);
       const harness = resolveHarness(cfg);
-      if (!hasHarnessAuth(harness)) {
-        throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
-      }
-      const gh = await makeGitHubClient(repo);
       const appPrivateKey = process.env["FACTORY_APP_PRIVATE_KEY"];
       const githubToken = process.env["GITHUB_TOKEN"];
       const run = await runWorkSupervisor({
@@ -317,7 +353,9 @@ async function main(): Promise<number> {
         ...(githubToken ? { githubToken } : {}),
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null,
       });
-      const costText = run.billing_mode === "subscription" ? "subscription" : run.billing_mode === "credits" ? "credits" : `$${run.cost_usd.toFixed(2)}`;
+      const costText = run.billing_mode === "subscription"
+        ? `Included (~$${run.cost_usd.toFixed(2)} est.)`
+        : run.billing_mode === "credits" ? "credits" : `$${run.cost_usd.toFixed(2)}`;
       process.stdout.write(`Run ${run.id}: ${run.outcome} (${costText}, ${run.duration_sec}s)\n`);
       return run.outcome === "passed" ? 0 : 1;
     }
@@ -460,7 +498,7 @@ async function main(): Promise<number> {
       }];
       let repo = "owner/repo";
       try { repo = detectRepoSlug(repoDir); } catch { /* local-only fallback */ }
-      let model = "claude-sonnet-4-5";
+      let model = "sonnet";
       let harness = resolveHarness(null);
       try {
         const cfg = loadFactoryConfig(repoDir);
@@ -489,7 +527,7 @@ async function main(): Promise<number> {
       const harness = resolveHarness(cfg);
       const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
       if (staleModels.length > 0) {
-        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.\n`);
+        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. opus / sonnet) or run \`./.factory/bin/bsf connect\`.\n`);
       }
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);

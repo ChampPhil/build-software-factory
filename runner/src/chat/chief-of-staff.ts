@@ -24,7 +24,7 @@ import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
 import { classifyHarnessError, resolveHarness, runHarnessSession } from "../harness/index.js";
 import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engine.js";
-import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
+import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, type InboxRefItem } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { renderDefinitionEditPrBody } from "../work/pr-body.js";
 
@@ -39,6 +39,9 @@ export interface ChatRunOptions {
   readonly messageText?: string;
   readonly anthropicApiKey?: string;
   readonly actionsRunId?: number | null;
+  readonly warmMsOverride?: number;
+  readonly heartbeatMsOverride?: number;
+  readonly pollMsOverride?: number;
 }
 
 const MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
@@ -201,7 +204,7 @@ export function validateDefinitionEdits(opts: {
         assertValid("factory", YAML.parse(raw.content));
       } else if (norm === ".factory/definition/policy.yaml") {
         assertValid("policy", YAML.parse(raw.content));
-      } else if (norm === ".factory/sandbox.json") {
+      } else if (norm === ".factory/sandbox/sandbox.json") {
         assertValid("sandbox", JSON.parse(raw.content));
       } else if (norm === ".factory/guardrails/guardrails.yaml") {
         const parsed = assertValid<GuardrailList>("guardrails", YAML.parse(raw.content));
@@ -362,11 +365,18 @@ export async function launchWorkItemFromSpec(opts: {
     spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
   };
   await opts.store.saveWorkAndRun(item);
-  const repoInfo = await opts.gh.get<{ default_branch: string }>(`repos/${opts.gh.repo}`);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: repoInfo.default_branch,
-    inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" },
-  });
+  try {
+    const repoInfo = await opts.gh.get<{ default_branch: string }>(`repos/${opts.gh.repo}`);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: repoInfo.default_branch,
+      inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" },
+    });
+  } catch (err) {
+    // An item nothing will ever run must not sit at "queued".
+    const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
+    await opts.store.saveWorkAndRun({ ...item, status: "escalated", blocked_reason: reason });
+    throw new Error(reason);
+  }
   const launchTurn: ChatTurn = {
     id: `t_${ulid()}`, role: "assistant", actor: "chief-of-staff", at: now,
     text: `Started **${item.title}** on the **${item.pipeline.replace("_", " ")}** pipeline${item.candidates === 2 ? " (Best-of-2 Tournament)" : ""}.`,
@@ -478,6 +488,7 @@ async function handleChatTurn(opts: {
   readonly title?: string; readonly issue?: number | null;
   readonly attachments?: readonly ChatAttachment[];
   readonly anthropicApiKey: string; readonly live: LivePublisher;
+  readonly onUserSaved?: () => Promise<void>;
 }): Promise<ChatDoc> {
   const config = loadFactoryConfig(opts.repoDir);
   const policy = loadPolicyConfig(opts.repoDir);
@@ -503,6 +514,7 @@ async function handleChatTurn(opts: {
   };
   const withUser: ChatDoc = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
+  if (opts.onUserSaved) await opts.onUserSaved();
 
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
   const scratchDir = join(tmpdir(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
@@ -536,7 +548,27 @@ async function handleChatTurn(opts: {
   const secrets = [harness.authSecret].filter(Boolean);
 
   try {
-    const history = withUser.turns.map(formatTurnForHistory).join("\n\n---\n\n");
+    const MAX_HISTORY_TURNS = 24;
+    const MAX_HISTORY_BYTES = 64_000;
+    const recentTurns = withUser.turns.slice(-MAX_HISTORY_TURNS);
+    let trimmedCount = withUser.turns.length - recentTurns.length;
+    const formattedReversed: string[] = [];
+    let histBytes = 0;
+    for (let i = recentTurns.length - 1; i >= 0; i--) {
+      const entry = formatTurnForHistory(recentTurns[i]!);
+      const entryBytes = Buffer.byteLength(entry, "utf8");
+      if (histBytes + entryBytes > MAX_HISTORY_BYTES && formattedReversed.length > 0) {
+        trimmedCount += i + 1;
+        break;
+      }
+      formattedReversed.push(entry);
+      histBytes += entryBytes;
+    }
+    const historyParts = formattedReversed.reverse();
+    if (trimmedCount > 0) {
+      historyParts.unshift(`_(${trimmedCount} earlier turn(s) omitted to stay within prompt budget.)_`);
+    }
+    const history = historyParts.join("\n\n---\n\n");
     const state = await opts.store.readState();
     const prompt = [
       "## Current Factory State Summary",
@@ -559,7 +591,11 @@ async function handleChatTurn(opts: {
       : null;
     const parsed = classifiedError
       ? { reply: classifiedError }
-      : parseChiefReply(run.finalText);
+      : run.exitCode !== 0 && !run.finalText.trim()
+        ? {
+            reply: `The coding tool (${harness.driver}) exited with code ${run.exitCode}${run.stderr.trim() ? `: ${run.stderr.trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`,
+          }
+        : parseChiefReply(run.finalText);
     const turnSpent = run.spentUsd;
     await opts.store.recordSpend(turnSpent);
 
@@ -639,46 +675,120 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
   const config = loadFactoryConfig(opts.repoDir);
   const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
 
-  if (opts.mode === "approve") {
-    const envelopes = await pollInboxEnvelopes(opts.gh);
-    const match = envelopes.find((e) => e.envelope.kind === "approve" && (!opts.inboxId || e.envelope.id === opts.inboxId));
-    if (!match || match.envelope.kind !== "approve") return;
-    const approveEnv = match.envelope;
-    const chat = (await store.readChat(approveEnv.chat_id)) ?? {
-      schema: "chat/1", id: approveEnv.chat_id, title: approveEnv.spec.title,
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
-    };
-    // Idempotency guard: if an open work item already exists for this chat + spec title/version, skip duplicate launch.
-    const state = await store.readState();
-    const existing = state?.open_items.find(
-      (i) => i.chat_id === chat.id && i.title === approveEnv.spec.title && i.spec_version === approveEnv.spec.version,
-    );
-    if (!existing) {
-      await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: approveEnv.spec, actor: approveEnv.actor });
-    }
-    await deleteInboxRef(opts.gh, match.ref);
-    return;
-  }
+  const warmMs = opts.warmMsOverride ?? config.limits.chat_warm_minutes * 60_000;
+  const heartbeatMs = opts.heartbeatMsOverride ?? 30_000;
+  const pollMs = opts.pollMsOverride ?? 750;
+  const MAX_TRIES = 3;
+  const failures = new Map<string, number>();
+  let warm: { live_ref: string; active_chat_id: string | null } | null = null;
+  let beating: Promise<unknown> = Promise.resolve();
+  const beat = (): Promise<unknown> => {
+    if (!warm) return beating;
+    const doc = { ...warm, heartbeat_at: new Date().toISOString(), actions_run_id: opts.actionsRunId ?? null };
+    beating = beating.then(() => store.setWarmChat(doc)).catch(() => undefined);
+    return beating;
+  };
+  const emptyChat = (id: string, title: string): ChatDoc => {
+    const at = new Date().toISOString();
+    return { schema: "chat/1", id, title, created_at: at, updated_at: at, spent_usd: 0, turns: [] };
+  };
 
-  if (opts.mode === "apply-edit") {
-    const envelopes = await pollInboxEnvelopes(opts.gh);
-    const match = envelopes.find((e) => e.envelope.kind === "apply_definition_edit" && (!opts.inboxId || e.envelope.id === opts.inboxId));
-    if (!match || match.envelope.kind !== "apply_definition_edit") return;
-    const editEnv = match.envelope;
-    const chat = (await store.readChat(editEnv.chat_id)) ?? {
-      schema: "chat/1", id: editEnv.chat_id, title: editEnv.edit.summary,
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
+  /** Act on one inbox message. It is deleted only once its effect (or the failure notice) is saved. */
+  const handleInboxItem = async (item: InboxRefItem, maxTries: number): Promise<void> => {
+    const env: InboxEnvelope = item.envelope;
+    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit") return;
+    let consumed = false;
+    const consume = async (): Promise<void> => {
+      await deleteInboxRef(opts.gh, item.ref);
+      consumed = true;
     };
-    const alreadyApplied = chat.turns.some(
-      (t) => t.proposed_definition_edit?.id === editEnv.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha),
-    );
-    if (!alreadyApplied) {
-      await applyDefinitionEdit({
-        gh: opts.gh, repoDir: opts.repoDir, store, chat,
-        edit: editEnv.edit, actor: editEnv.actor, secrets: apiKey ? [apiKey] : [],
+    try {
+      if (env.kind === "approve") {
+        const chat = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, env.spec.title);
+        const state = await store.readState();
+        const existing = state.open_items.find(
+          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version,
+        );
+        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
+        await consume();
+      } else if (env.kind === "apply_definition_edit") {
+        const chat = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, env.edit.summary);
+        const alreadyApplied = chat.turns.some(
+          (t) => t.proposed_definition_edit?.id === env.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha),
+        );
+        if (!alreadyApplied) {
+          await applyDefinitionEdit({
+            gh: opts.gh, repoDir: opts.repoDir, store, chat,
+            edit: env.edit, actor: env.actor, secrets: apiKey ? [apiKey] : [],
+          });
+        }
+        await consume();
+      } else {
+        const turnLive = new LivePublisher({
+          gh: opts.gh, id: env.chat_id, kind: "chat", chatId: env.chat_id,
+          budgetUsd: config.limits.chat_thread_usd, debounceMs: 1_000, actionsRunId: opts.actionsRunId ?? null,
+        });
+        if (warm) {
+          warm = { live_ref: turnLive.refName, active_chat_id: env.chat_id };
+          await beat();
+        }
+        try {
+          await handleChatTurn({
+            gh: opts.gh, store, repoDir: opts.repoDir, chatId: env.chat_id, actor: env.actor,
+            text: env.text, ...(env.title ? { title: env.title } : {}), issue: env.issue ?? null,
+            ...(env.attachments ? { attachments: env.attachments } : {}), anthropicApiKey: apiKey, live: turnLive,
+            onUserSaved: consume,
+          });
+        } finally {
+          await turnLive.close().catch(() => undefined);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`Chat error on ${item.ref}: ${msg}\n`);
+      const tries = (failures.get(item.ref) ?? 0) + 1;
+      failures.set(item.ref, tries);
+      if (!consumed && tries < maxTries) return;
+      const nowIso = new Date().toISOString();
+      const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
+      const cur = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, asked.slice(0, 80));
+      await store.saveChat({
+        ...cur,
+        updated_at: nowIso,
+        turns: [
+          ...cur.turns,
+          {
+            id: `t_${ulid()}`, role: "assistant", actor: "chief-of-staff", at: nowIso,
+            text: `Something went wrong: ${msg.slice(0, 300)}\n\nYou asked: "${asked.slice(0, 500)}". Please send it again.`,
+          },
+        ],
       });
+      if (!consumed) await consume();
     }
-    await deleteInboxRef(opts.gh, match.ref);
+  };
+
+  // One-shot events: handle exactly what was sent, then exit. Only `warm` mode waits around.
+  if (opts.mode !== "warm") {
+    if (opts.mode === "turn" && opts.messageText && opts.chatId) {
+      const live = new LivePublisher({
+        gh: opts.gh, id: opts.chatId, kind: "chat", chatId: opts.chatId,
+        budgetUsd: config.limits.chat_thread_usd, debounceMs: 1_500, actionsRunId: opts.actionsRunId ?? null,
+      });
+      try {
+        await handleChatTurn({
+          gh: opts.gh, store, repoDir: opts.repoDir, chatId: opts.chatId, actor: opts.actor,
+          text: opts.messageText, issue: opts.issueNumber ?? null, anthropicApiKey: apiKey, live,
+        });
+      } finally {
+        await live.close().catch(() => undefined);
+      }
+      return;
+    }
+    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : "apply_definition_edit";
+    if (opts.mode === "turn" && !opts.inboxId) return;
+    const envelopes = await pollInboxEnvelopes(opts.gh);
+    const match = envelopes.find((e) => e.envelope.kind === kind && (!opts.inboxId || e.envelope.id === opts.inboxId));
+    if (match) await handleInboxItem(match, 1);
     return;
   }
 
@@ -687,78 +797,27 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
     gh: opts.gh, id: streamId, kind: "chat", chatId: opts.chatId ?? null,
     budgetUsd: config.limits.chat_thread_usd, debounceMs: 1_500, actionsRunId: opts.actionsRunId ?? null,
   });
-
+  // A timer, so the heartbeat keeps going during a long reply.
+  let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    if (opts.mode === "turn" && opts.messageText && opts.chatId) {
-      await handleChatTurn({
-        gh: opts.gh, store, repoDir: opts.repoDir, chatId: opts.chatId, actor: opts.actor,
-        text: opts.messageText, issue: opts.issueNumber ?? null, anthropicApiKey: apiKey, live,
-      });
-      return;
-    }
-
-    const warmMs = config.limits.chat_warm_minutes * 60_000;
+    warm = { live_ref: live.refName, active_chat_id: opts.chatId ?? null };
+    await beat();
+    timer = setInterval(() => void beat(), heartbeatMs);
     let lastActivity = Date.now();
-    await store.setWarmChat({
-      live_ref: live.refName, heartbeat_at: new Date().toISOString(),
-      actions_run_id: opts.actionsRunId ?? null, active_chat_id: opts.chatId ?? null,
-    });
-
     while (Date.now() - lastActivity < warmMs) {
       const items = await pollInboxEnvelopes(opts.gh);
-      const chatItems = items.filter((x) =>
-        x.envelope.kind === "chat_turn" || x.envelope.kind === "approve" || x.envelope.kind === "apply_definition_edit",
-      );
-      for (const item of chatItems) {
+      for (const item of items) {
+        if (!["chat_turn", "approve", "apply_definition_edit"].includes(item.envelope.kind)) continue;
+        await handleInboxItem(item, MAX_TRIES);
         lastActivity = Date.now();
-        const env: InboxEnvelope = item.envelope;
-        await deleteInboxRef(opts.gh, item.ref);
-        if (env.kind === "approve") {
-          const chat = (await store.readChat(env.chat_id)) ?? {
-            schema: "chat/1", id: env.chat_id, title: env.spec.title,
-            created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
-          };
-          await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
-        } else if (env.kind === "apply_definition_edit") {
-          const chat = (await store.readChat(env.chat_id)) ?? {
-            schema: "chat/1", id: env.chat_id, title: env.edit.summary,
-            created_at: new Date().toISOString(), updated_at: new Date().toISOString(), spent_usd: 0, turns: [],
-          };
-          await applyDefinitionEdit({
-            gh: opts.gh, repoDir: opts.repoDir, store, chat,
-            edit: env.edit, actor: env.actor, secrets: apiKey ? [apiKey] : [],
-          });
-        } else if (env.kind === "chat_turn") {
-          const turnLive = new LivePublisher({
-            gh: opts.gh,
-            id: env.chat_id,
-            kind: "chat",
-            chatId: env.chat_id,
-            budgetUsd: config.limits.chat_thread_usd,
-            debounceMs: 1_000,
-            actionsRunId: opts.actionsRunId ?? null,
-          });
-          await store.setWarmChat({
-            live_ref: turnLive.refName,
-            heartbeat_at: new Date().toISOString(),
-            actions_run_id: opts.actionsRunId ?? null,
-            active_chat_id: env.chat_id,
-          }).catch(() => undefined);
-          try {
-            await handleChatTurn({
-              gh: opts.gh, store, repoDir: opts.repoDir, chatId: env.chat_id, actor: env.actor,
-              text: env.text, ...(env.title ? { title: env.title } : {}), issue: env.issue ?? null,
-              ...(env.attachments ? { attachments: env.attachments } : {}), anthropicApiKey: apiKey, live: turnLive,
-            });
-          } finally {
-            await turnLive.close().catch(() => undefined);
-          }
-        }
       }
-      await new Promise((r) => setTimeout(r, 750));
+      await new Promise((r) => setTimeout(r, pollMs));
     }
   } finally {
+    if (timer) clearInterval(timer);
+    warm = null;
+    await beating;
     await store.setWarmChat(null).catch(() => undefined);
-    await live.close();
+    await live.close().catch(() => undefined);
   }
 }

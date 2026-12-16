@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   fast-event:
-    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'warm'
+    if: (github.event_name == 'workflow_dispatch' && inputs.mode != 'warm') || (github.event_name != 'workflow_dispatch' && github.event.sender.type != 'Bot')
     runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     concurrency:

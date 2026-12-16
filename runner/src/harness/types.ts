@@ -25,6 +25,7 @@ export interface HarnessRunOptions {
   readonly pollSteer?: () => Promise<readonly HarnessSteerNote[]>;
   readonly onSteerDelivered?: (note: HarnessSteerNote) => void | Promise<void>;
   readonly onLiveEvent?: (event: LiveLine, spentUsd: number) => void;
+  readonly signal?: AbortSignal;
 }
 
 export interface HarnessRunOutput {

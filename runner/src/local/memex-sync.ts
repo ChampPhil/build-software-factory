@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { alreadySent, captureLocal, markSent, readSent, renderSent, forgetSaid, saidPath } from "../commands/local-hook.js";
 import { ensureMemex } from "./memex-bin.js";
+import type { FactoryStore } from "../state/store.js";
 
 const HOOK_START = "# software factory: local-hook start";
 const HOOK_END = "# software factory: local-hook end";
@@ -97,6 +98,27 @@ export interface MemexSyncResult {
   readonly skippedReason?: string;
 }
 
+/** Add one captured correction to the factory's shared record, keeping the newest 200. */
+export async function uploadCorrection(
+  store: FactoryStore,
+  rec: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string },
+): Promise<void> {
+  await store.data.updateJson<{ records?: Array<Record<string, unknown>>; last_hardened_at?: string }, void>(
+    "hooks/said.json",
+    (cur) => ({
+      next: {
+        ...(cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {}),
+        records: [
+          ...(cur?.records ?? []),
+          { key: rec.key, at: rec.at, by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2000) },
+        ].slice(-200),
+      },
+      result: undefined,
+    }),
+    `hooks: sync local correction (${rec.key.slice(0, 8)})`,
+  );
+}
+
 export async function syncMemexCorrections(opts: {
   readonly repo: string; readonly repoPath: string; readonly force?: boolean; readonly home?: string;
   readonly onCapture?: (record: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string }) => Promise<void>;
@@ -137,7 +159,14 @@ export async function syncMemexCorrections(opts: {
       const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
       if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
       const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      if (opts.onCapture) await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+      if (opts.onCapture) {
+        try {
+          await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+        } catch {
+          // Do not markSent if upload failed; retry on next sync.
+          continue;
+        }
+      }
       markSent(res.key, undefined, { at: nowIso, title: firstLine, repo: opts.repo });
       captured++;
     }

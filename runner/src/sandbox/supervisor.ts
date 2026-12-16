@@ -59,10 +59,14 @@ export function parseSandboxSecretsEnv(raw: string | undefined): Record<string, 
   if (!raw || raw.trim() === "") return {};
   const trimmed = raw.trim();
   if (trimmed.startsWith("{")) {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) if (typeof v === "string") out[k] = v;
-    return out;
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === "string") out[k] = v;
+      return out;
+    } catch {
+      throw new Error("The sandbox secrets look like JSON but cannot be read. Save them again as valid JSON, or as NAME=value lines.");
+    }
   }
   const out: Record<string, string> = {};
   for (const line of trimmed.split(/\r?\n/)) {
@@ -98,21 +102,41 @@ export async function runShellCommand(
       cwd: opts.cwd,
       env: { ...process.env, ...(opts.env ?? {}) },
       shell: true,
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
-    const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs) : undefined;
+    let finished = false;
+    const finish = (code: number, extraErr = ""): void => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      const errText = extraErr ? `${stderr}\n${extraErr}` : stderr;
+      resolveCmd({ code, stdout: redactValues(stdout, secrets), stderr: redactValues(errText, secrets), durationMs: Date.now() - started });
+    };
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          try {
+            if (process.platform === "win32" && child.pid) {
+              execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+            } else if (child.pid) {
+              process.kill(-child.pid, "SIGTERM");
+              setTimeout(() => {
+                try { if (child.pid) process.kill(-child.pid, "SIGKILL"); } catch { /* exited */ }
+              }, 3_000).unref();
+            } else {
+              child.kill("SIGTERM");
+            }
+          } catch {
+            try { child.kill("SIGKILL"); } catch { /* ignore */ }
+          }
+        }, opts.timeoutMs)
+      : undefined;
     child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
     child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
-    child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
-      resolveCmd({ code: code ?? 1, stdout: redactValues(stdout, secrets), stderr: redactValues(stderr, secrets), durationMs: Date.now() - started });
-    });
-    child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolveCmd({ code: 1, stdout: redactValues(stdout, secrets), stderr: redactValues(`${stderr}\n${err.message}`, secrets), durationMs: Date.now() - started });
-    });
+    child.on("close", (code) => finish(code ?? 1));
+    child.on("error", (err) => finish(1, err.message));
   });
 }
 
@@ -206,7 +230,10 @@ export class SandboxSupervisor {
       const args = ["run", "-d", "--rm", "--name", cname];
       if (this.dockerNetwork) args.push("--network", this.dockerNetwork, "--network-alias", svc.name);
       else if (svc.port) args.push("-p", `127.0.0.1:${svc.port}:${svc.port}`);
-      for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
+      // Only what the recipe lists for this service; ${NAME} pulls in one named sandbox value.
+      for (const [k, v] of Object.entries(svc.env ?? {})) {
+        args.push("-e", `${k}=${v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => this.env[name] ?? whole)}`);
+      }
       args.push(svc.image);
       execFileSync("docker", args, { stdio: "ignore" });
       this.dockerContainers.push(cname);

@@ -23,7 +23,7 @@ This chat thread is continuous across multiple rounds of pipelines. When a pipel
 - **Steering an active running job:** Emit `"action": "steer_active_run"` with `run_id` and `note`.
 
 ## Direct Factory Definition Edits (Fast Path)
-For small, self-contained adjustments to factory configuration—such as updating `.factory/definition/factory.yaml` (budget, models, schedules, limits), `.factory/prompts/*.md`, `.factory/guardrails/guardrails.yaml` (which automatically syncs `GUARDRAILS.md`), or simple `.factory/sandbox.json` fields—you can emit `"action": "edit_factory_definition"` instead of spinning up a full pipeline VM:
+For small, self-contained adjustments to factory configuration—such as updating `.factory/definition/factory.yaml` (budget, models, schedules, limits), `.factory/prompts/*.md`, `.factory/guardrails/guardrails.yaml` (which automatically syncs `GUARDRAILS.md`), or simple `.factory/sandbox/sandbox.json` fields—you can emit `"action": "edit_factory_definition"` instead of spinning up a full pipeline VM:
 ```json
 {
   "action": "edit_factory_definition",

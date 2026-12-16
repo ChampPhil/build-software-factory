@@ -90,6 +90,7 @@ export interface AgentRunOptions {
   readonly extraEnv?: Readonly<Record<string, string>>;
   readonly forbiddenSecrets?: readonly string[];
   readonly useDockerImage?: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface AgentRunOutput {
@@ -115,19 +116,33 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
   assertCleanAgentEnv(env, opts.forbiddenSecrets);
 
   const claudeArgs = [
-    "-p", opts.prompt,
+    "-p",
     "--model", opts.model,
     "--output-format", "stream-json",
     "--verbose",
     "--settings", "{}",
     "--dangerously-skip-permissions",
   ];
-  if (opts.systemPrompt) claudeArgs.push("--append-system-prompt", opts.systemPrompt);
+  if (opts.systemPrompt) {
+    if (Buffer.byteLength(opts.systemPrompt, "utf8") > 32_768) {
+      const sysPath = join(opts.outDir, "system-prompt.md");
+      writeFileSync(sysPath, opts.systemPrompt, "utf8");
+      const effectiveSysPath = opts.useDockerImage && process.platform === "linux" ? "/out/system-prompt.md" : sysPath;
+      claudeArgs.push("--append-system-prompt-file", effectiveSysPath);
+    } else {
+      claudeArgs.push("--append-system-prompt", opts.systemPrompt);
+    }
+  }
   if (opts.resumeSessionId) claudeArgs.push("--resume", opts.resumeSessionId);
 
   let bin = opts.claudeBin ?? "claude";
   let args = claudeArgs;
   const cwd = opts.workspaceDir;
+
+  if (!opts.useDockerImage && /\.(m?js)$/i.test(bin) && existsSync(bin)) {
+    args = [bin, ...claudeArgs];
+    bin = process.execPath;
+  }
 
   if (opts.useDockerImage && process.platform === "linux") {
     bin = "docker";
@@ -138,7 +153,7 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
       dockerEnvArgs.push("-e", `${k}=${v}`);
     }
     args = [
-      "run", "--rm", "--add-host=host.docker.internal:host-gateway",
+      "run", "-i", "--rm", "--add-host=host.docker.internal:host-gateway",
       "-e", "HOME=/home/bsf",
       "-v", `${resolve(opts.workspaceDir)}:/workspace:${mountMode}`,
       "-v", `${resolve(opts.homeDir)}:/home/bsf:rw`,
@@ -155,18 +170,56 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
     const child = spawn(bin, args, {
       cwd,
       env: bin === "docker" ? process.env : env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
     let stdoutBuf = "";
     let stderr = "";
     let sessionId: string | null = opts.resumeSessionId ?? null;
     let finalText = "";
     let timedOut = false;
+    let finished = false;
+
+    const killChild = (): void => {
+      try {
+        if (process.platform !== "win32" && child.pid) {
+          process.kill(-child.pid, "SIGTERM");
+          setTimeout(() => {
+            try { if (child.pid) process.kill(-child.pid, "SIGKILL"); } catch { /* exited */ }
+          }, 3_000).unref();
+        } else {
+          child.kill("SIGTERM");
+          setTimeout(() => {
+            try { child.kill("SIGKILL"); } catch { /* exited */ }
+          }, 3_000).unref();
+        }
+      } catch {
+        try { child.kill("SIGKILL"); } catch { /* ignore */ }
+      }
+    };
+
+    const resolveOnce = (result: AgentRunOutput): void => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", killChild);
+      resolveRun(result);
+    };
+
+    if (opts.signal?.aborted) {
+      killChild();
+    } else {
+      opts.signal?.addEventListener("abort", killChild, { once: true });
+    }
+
+    child.stdin.on("error", () => {});
+    child.stdin.write(opts.prompt, "utf8");
+    child.stdin.end();
 
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGTERM");
+          killChild();
         }, opts.timeoutMs)
       : undefined;
 
@@ -193,7 +246,6 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
       stderr += chunk.toString("utf8");
     });
     child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
       if (stdoutBuf.trim()) {
         try {
           const ev = JSON.parse(stdoutBuf) as { session_id?: string; result?: string };
@@ -203,11 +255,10 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
           finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
         }
       }
-      resolveRun({ exitCode: code ?? 1, sessionId, finalText, stderr, timedOut });
+      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut });
     });
     child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolveRun({ exitCode: 1, sessionId, finalText, stderr: `${stderr}\n${err.message}`, timedOut });
+      resolveOnce({ exitCode: 1, sessionId, finalText, stderr: `${stderr}\n${err.message}`, timedOut });
     });
   });
 }

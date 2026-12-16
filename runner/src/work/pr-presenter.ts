@@ -22,7 +22,7 @@ export interface PrPresenterInput {
   readonly title: string;
   readonly pipeline: Pipeline;
   readonly mode: RunMode;
-  readonly outcome: "passed" | "failed" | "blocked";
+  readonly outcome: "passed" | "failed" | "blocked" | "cancelled";
   readonly updatingExistingPr: boolean;
   readonly specMarkdown: string;
   readonly diffStatText: string;

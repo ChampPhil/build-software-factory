@@ -1,4 +1,4 @@
-import type { InboxEnvelope, LiveDoc, LiveLine, ToolSummaryPill } from "@bsf/shared";
+import type { BillingMode, InboxEnvelope, LiveDoc, LiveLine, ToolSummaryPill } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { DataRefStore } from "../lib/dataref.js";
 
@@ -23,6 +23,7 @@ export interface LivePublisherOptions {
   readonly debounceMs?: number;
   readonly checkRunId?: number | null;
   readonly actionsRunId?: number | null;
+  readonly billingMode?: BillingMode;
 }
 
 export class LivePublisher {
@@ -100,9 +101,13 @@ export class LivePublisher {
       try { await this.writeParentlessStatus(doc); } catch { /* non-fatal */ }
       if (this.opts.checkRunId) {
         try {
-          const summary = capCheckSummary(renderCheckSummary(doc));
+          const isSub = this.opts.billingMode === "subscription";
+          const costTitle = isSub
+            ? `Included (~$${doc.spent_usd.toFixed(2)} est.)`
+            : `$${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`;
+          const summary = capCheckSummary(renderCheckSummary(doc, this.opts.billingMode));
           await this.opts.gh.send("PATCH", `repos/${this.opts.gh.repo}/check-runs/${this.opts.checkRunId}`, {
-            output: { title: `${doc.stage} ($${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)})`, summary },
+            output: { title: `${doc.stage} (${costTitle})`, summary },
           });
         } catch { /* non-fatal */ }
       }
@@ -133,10 +138,13 @@ export class LivePublisher {
   }
 }
 
-function renderCheckSummary(doc: LiveDoc): string {
+function renderCheckSummary(doc: LiveDoc, billingMode?: BillingMode): string {
   const attemptSuffix = doc.attempt && !doc.stage.includes("Attempt") ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : "";
+  const costText = billingMode === "subscription"
+    ? `Included (~$${doc.spent_usd.toFixed(2)} est.)`
+    : `$${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`;
   const parts: string[] = [
-    `**Stage:** ${doc.stage}${attemptSuffix} · **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
+    `**Stage:** ${doc.stage}${attemptSuffix} · **Spent:** ${costText}`,
     "",
   ];
   if (doc.streaming_markdown) parts.push(doc.streaming_markdown, "");
@@ -166,4 +174,36 @@ export async function pollInboxEnvelopes(gh: GitHub): Promise<readonly InboxRefI
 
 export async function deleteInboxRef(gh: GitHub, ref: string): Promise<void> {
   try { await gh.send("DELETE", `repos/${gh.repo}/git/refs/${ref.replace(/^refs\//, "")}`); } catch { /* ignore */ }
+}
+
+/**
+ * Delete leftover live refs. With `workItem`, only that item's refs are removed, whatever their age.
+ * Without it, only refs whose own status proves they are older than `maxAgeMs` are removed.
+ * A ref whose status cannot be read is left alone: it may belong to a run that is still working.
+ */
+export async function reapStaleLiveRefs(
+  gh: GitHub,
+  opts: { readonly maxAgeMs?: number; readonly workItem?: string } = {},
+): Promise<number> {
+  const maxAgeMs = opts.maxAgeMs ?? 3 * 60 * 60 * 1000;
+  let refs: readonly { ref: string; object: { sha: string } }[] = [];
+  try { refs = await gh.get<{ ref: string; object: { sha: string } }[]>(`repos/${gh.repo}/git/matching-refs/factory/live`); } catch { return 0; }
+  let reaped = 0;
+  const now = Date.now();
+  for (const r of refs) {
+    try {
+      const raw = await new DataRefStore(gh, r.ref).read("status.json");
+      if (!raw) continue;
+      const doc = JSON.parse(raw) as { updated_at?: string; work_item?: string };
+      const ts = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
+      const remove = opts.workItem !== undefined
+        ? doc.work_item === opts.workItem
+        : Number.isFinite(ts) && now - ts >= maxAgeMs;
+      if (remove) {
+        await gh.send("DELETE", `repos/${gh.repo}/git/refs/${r.ref.replace(/^refs\//, "")}`);
+        reaped++;
+      }
+    } catch { /* ignore */ }
+  }
+  return reaped;
 }

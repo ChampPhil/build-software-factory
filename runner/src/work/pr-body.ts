@@ -20,7 +20,7 @@ export interface PrBodyInput {
   readonly repo: string;
   readonly runId: string;
   readonly pipeline: Pipeline;
-  readonly outcome: "passed" | "failed" | "blocked";
+  readonly outcome: "passed" | "failed" | "blocked" | "cancelled";
   readonly gates: GateSummary;
   readonly attempts: readonly RunAttempt[];
   readonly durationSec: number;

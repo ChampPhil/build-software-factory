@@ -3915,50 +3915,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative2, options, skipNormalization) {
+    function resolveComponent(base, relative, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse(serialize(base, options), options);
-        relative2 = parse(serialize(relative2, options), options);
+        relative = parse(serialize(relative, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative2.scheme) {
-        target.scheme = relative2.scheme;
-        target.userinfo = relative2.userinfo;
-        target.host = relative2.host;
-        target.port = relative2.port;
-        target.path = removeDotSegments(relative2.path || "");
-        target.query = relative2.query;
+      if (!options.tolerant && relative.scheme) {
+        target.scheme = relative.scheme;
+        target.userinfo = relative.userinfo;
+        target.host = relative.host;
+        target.port = relative.port;
+        target.path = removeDotSegments(relative.path || "");
+        target.query = relative.query;
       } else {
-        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
-          target.userinfo = relative2.userinfo;
-          target.host = relative2.host;
-          target.port = relative2.port;
-          target.path = removeDotSegments(relative2.path || "");
-          target.query = relative2.query;
+        if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
+          target.userinfo = relative.userinfo;
+          target.host = relative.host;
+          target.port = relative.port;
+          target.path = removeDotSegments(relative.path || "");
+          target.query = relative.query;
         } else {
-          if (!relative2.path) {
+          if (!relative.path) {
             target.path = base.path;
-            if (relative2.query !== void 0) {
-              target.query = relative2.query;
+            if (relative.query !== void 0) {
+              target.query = relative.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative2.path[0] === "/") {
-              target.path = removeDotSegments(relative2.path);
+            if (relative.path[0] === "/") {
+              target.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative2.path;
+                target.path = "/" + relative.path;
               } else if (!base.path) {
-                target.path = relative2.path;
+                target.path = relative.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative2.query;
+            target.query = relative.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3966,7 +3966,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative2.fragment;
+      target.fragment = relative.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -15414,10 +15414,10 @@ var require_dist2 = __commonJS({
 });
 
 // src/cli.ts
-import { existsSync as existsSync18, readFileSync as readFileSync16 } from "node:fs";
-import { dirname as dirname5, join as join25 } from "node:path";
+import { existsSync as existsSync17, readFileSync as readFileSync16 } from "node:fs";
+import { dirname as dirname5, join as join24 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { execFileSync as execFileSync9 } from "node:child_process";
+import { execFileSync as execFileSync8 } from "node:child_process";
 
 // src/lib/github.ts
 import { spawn } from "node:child_process";
@@ -16258,9 +16258,9 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 }
 
 // src/work/work-loop.ts
-import { execFileSync as execFileSync5 } from "node:child_process";
-import { existsSync as existsSync11, mkdirSync as mkdirSync8, readdirSync as readdirSync4, readFileSync as readFileSync10, rmSync as rmSync8, statSync as statSync2, writeFileSync as writeFileSync10 } from "node:fs";
-import { extname, join as join18 } from "node:path";
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { existsSync as existsSync10, mkdirSync as mkdirSync8, readdirSync as readdirSync3, readFileSync as readFileSync9, rmSync as rmSync8, statSync, writeFileSync as writeFileSync10 } from "node:fs";
+import { extname, join as join17 } from "node:path";
 import { tmpdir as tmpdir7 } from "node:os";
 
 // ../node_modules/@bsf/shared/dist/spend.js
@@ -16473,6 +16473,17 @@ function parseGenericJsonEvent(rawLine, role, turn, secrets) {
   }
   return null;
 }
+function boundPromptForArgv(prompt, outDir, maxBytes = 32768) {
+  const needsFile = Buffer.byteLength(prompt, "utf8") > maxBytes || process.platform === "win32" && /[\r\n"&|<>^%]/.test(prompt);
+  if (!needsFile) return prompt;
+  mkdirSync(outDir, { recursive: true });
+  const promptPath = join4(outDir, "prompt.md");
+  writeFileSync2(promptPath, prompt, "utf8");
+  return `Read and follow the complete instructions in ${promptPath} (all sections, constraints, and required output format).`;
+}
+function quoteForCmd(arg) {
+  return /^[A-Za-z0-9_\-.:=/\\]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`;
+}
 async function spawnJsonlHarness(opts) {
   mkdirSync(opts.runOpts.homeDir, { recursive: true });
   mkdirSync(opts.runOpts.outDir, { recursive: true });
@@ -16508,23 +16519,50 @@ async function spawnJsonlHarness(opts) {
     steerTimer.unref();
   }
   return new Promise((resolveOut) => {
-    const child = spawn2(opts.bin, [...opts.args], {
+    const useShell = process.platform === "win32" && !/[\\/]/.test(opts.bin) && !opts.bin.toLowerCase().endsWith(".exe");
+    const child = spawn2(opts.bin, useShell ? opts.args.map(quoteForCmd) : [...opts.args], {
       cwd: opts.cwd,
       env: opts.env,
       stdio: [opts.stdinText ? "pipe" : "ignore", "pipe", "pipe"],
-      shell: process.platform === "win32"
+      shell: useShell,
+      detached: process.platform !== "win32"
     });
     if (opts.stdinText && child.stdin) {
+      child.stdin.on("error", () => {
+      });
       child.stdin.write(opts.stdinText);
       child.stdin.end();
     }
     let stdoutBuf = "";
     let stderr = "";
     let timedOut = false;
+    let finished = false;
+    const killChild = () => {
+      try {
+        if (process.platform !== "win32" && child.pid) {
+          process.kill(-child.pid, "SIGTERM");
+          setTimeout(() => {
+            try {
+              if (child.pid) process.kill(-child.pid, "SIGKILL");
+            } catch {
+            }
+          }, 5e3).unref();
+        } else {
+          child.kill("SIGTERM");
+          setTimeout(() => child.kill("SIGKILL"), 5e3).unref();
+        }
+      } catch {
+        child.kill("SIGTERM");
+      }
+    };
+    if (opts.runOpts.signal?.aborted) {
+      killChild();
+    } else {
+      opts.runOpts.signal?.addEventListener("abort", killChild, { once: true });
+    }
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 5e3).unref();
+      killChild();
     }, opts.runOpts.timeoutMs ?? 60 * 60 * 1e3);
     const handleLine = (line) => {
       const trimmed = line.trim();
@@ -16556,7 +16594,10 @@ async function spawnJsonlHarness(opts) {
       stderr += redactValues(d.toString("utf8"), opts.secrets);
     });
     const finish = (exitCode) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
+      opts.runOpts.signal?.removeEventListener("abort", killChild);
       if (steerTimer) clearInterval(steerTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();
@@ -16622,10 +16663,12 @@ var antigravityDriver = {
 ---
 
 ${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
     const timeoutSec = Math.max(30, Math.round((opts.timeoutMs ?? 60 * 60 * 1e3) / 1e3));
     const args = [
       "-p",
-      combinedPrompt,
+      argPrompt,
+      ...argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir],
       "--output-format",
       "stream-json",
       ...opts.readOnly ? ["--mode", "plan"] : ["--mode", "accept-edits", "--dangerously-skip-permissions"],
@@ -16769,7 +16812,6 @@ async function runAgentSession(opts) {
   assertCleanAgentEnv(env, opts.forbiddenSecrets);
   const claudeArgs = [
     "-p",
-    opts.prompt,
     "--model",
     opts.model,
     "--output-format",
@@ -16779,11 +16821,24 @@ async function runAgentSession(opts) {
     "{}",
     "--dangerously-skip-permissions"
   ];
-  if (opts.systemPrompt) claudeArgs.push("--append-system-prompt", opts.systemPrompt);
+  if (opts.systemPrompt) {
+    if (Buffer.byteLength(opts.systemPrompt, "utf8") > 32768) {
+      const sysPath = join6(opts.outDir, "system-prompt.md");
+      writeFileSync4(sysPath, opts.systemPrompt, "utf8");
+      const effectiveSysPath = opts.useDockerImage && process.platform === "linux" ? "/out/system-prompt.md" : sysPath;
+      claudeArgs.push("--append-system-prompt-file", effectiveSysPath);
+    } else {
+      claudeArgs.push("--append-system-prompt", opts.systemPrompt);
+    }
+  }
   if (opts.resumeSessionId) claudeArgs.push("--resume", opts.resumeSessionId);
   let bin = opts.claudeBin ?? "claude";
   let args = claudeArgs;
   const cwd = opts.workspaceDir;
+  if (!opts.useDockerImage && /\.(m?js)$/i.test(bin) && existsSync2(bin)) {
+    args = [bin, ...claudeArgs];
+    bin = process.execPath;
+  }
   if (opts.useDockerImage && process.platform === "linux") {
     bin = "docker";
     const mountMode = opts.readOnly ? "ro" : "rw";
@@ -16794,6 +16849,7 @@ async function runAgentSession(opts) {
     }
     args = [
       "run",
+      "-i",
       "--rm",
       "--add-host=host.docker.internal:host-gateway",
       "-e",
@@ -16816,16 +16872,60 @@ async function runAgentSession(opts) {
     const child = spawn3(bin, args, {
       cwd,
       env: bin === "docker" ? process.env : env,
-      stdio: ["ignore", "pipe", "pipe"]
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32"
     });
     let stdoutBuf = "";
     let stderr = "";
     let sessionId = opts.resumeSessionId ?? null;
     let finalText = "";
     let timedOut = false;
+    let finished = false;
+    const killChild = () => {
+      try {
+        if (process.platform !== "win32" && child.pid) {
+          process.kill(-child.pid, "SIGTERM");
+          setTimeout(() => {
+            try {
+              if (child.pid) process.kill(-child.pid, "SIGKILL");
+            } catch {
+            }
+          }, 3e3).unref();
+        } else {
+          child.kill("SIGTERM");
+          setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+            }
+          }, 3e3).unref();
+        }
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+        }
+      }
+    };
+    const resolveOnce = (result) => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", killChild);
+      resolveRun(result);
+    };
+    if (opts.signal?.aborted) {
+      killChild();
+    } else {
+      opts.signal?.addEventListener("abort", killChild, { once: true });
+    }
+    child.stdin.on("error", () => {
+    });
+    child.stdin.write(opts.prompt, "utf8");
+    child.stdin.end();
     const timer = opts.timeoutMs ? setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
+      killChild();
     }, opts.timeoutMs) : void 0;
     child.stdout.on("data", (chunk) => {
       stdoutBuf += chunk.toString("utf8");
@@ -16850,7 +16950,6 @@ async function runAgentSession(opts) {
       stderr += chunk.toString("utf8");
     });
     child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
       if (stdoutBuf.trim()) {
         try {
           const ev = JSON.parse(stdoutBuf);
@@ -16860,11 +16959,10 @@ async function runAgentSession(opts) {
           finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
         }
       }
-      resolveRun({ exitCode: code ?? 1, sessionId, finalText, stderr, timedOut });
+      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut });
     });
     child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolveRun({ exitCode: 1, sessionId, finalText, stderr: `${stderr}
+      resolveOnce({ exitCode: 1, sessionId, finalText, stderr: `${stderr}
 ${err.message}`, timedOut });
     });
   });
@@ -17477,6 +17575,8 @@ var claudeCodeDriver = {
         ...opts.readOnly !== void 0 ? { readOnly: opts.readOnly } : {},
         ...opts.timeoutMs !== void 0 ? { timeoutMs: opts.timeoutMs } : {},
         ...opts.extraEnv ? { extraEnv: opts.extraEnv } : {},
+        ...opts.signal ? { signal: opts.signal } : {},
+        ...process.env["FACTORY_CLAUDE_BIN"] ? { claudeBin: process.env["FACTORY_CLAUDE_BIN"] } : {},
         forbiddenSecrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
       });
       return {
@@ -17485,7 +17585,7 @@ var claudeCodeDriver = {
         finalText: out.finalText,
         stderr: out.stderr,
         timedOut: out.timedOut,
-        spentUsd: isOAuth ? 0 : proxy.spentUsd(),
+        spentUsd: proxy.spentUsd(),
         deliveredSteers: proxy.deliveredSteers(),
         trajectory: proxy.trajectory(),
         trajectoryGz: proxy.exportTrajectoryGz()
@@ -17528,7 +17628,8 @@ var claudeCodeDriver = {
         outDir: join7(scratch, "out"),
         budgetUsd: 1,
         readOnly: true,
-        timeoutMs: opts.timeoutMs ?? 9e4
+        timeoutMs: opts.timeoutMs ?? 9e4,
+        forbiddenSecrets: [resolved.authSecret].filter(Boolean)
       });
       if (res.exitCode !== 0 && !res.finalText) {
         throw new Error(`Claude Code one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
@@ -17701,10 +17802,12 @@ var copilotDriver = {
 ---
 
 ${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
     const maxCredits = resolved.config.max_ai_credits ?? 50;
     const args = [
       "-p",
-      combinedPrompt,
+      argPrompt,
+      ...argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir],
       "--model",
       opts.model,
       "--output-format",
@@ -18022,25 +18125,6 @@ var opencodeDriver = {
     const envVar = preset?.envVar ?? "OPENAI_API_KEY";
     const allowEnv = { ...opts.extraEnv ?? {} };
     if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
-    if (resolved.config.base_url) {
-      const cfgDir = join10(opts.homeDir, ".config", "opencode");
-      mkdirSync5(cfgDir, { recursive: true });
-      const providerKey = preset?.opencodePrefix ?? resolved.provider;
-      writeFileSync7(
-        join10(cfgDir, "opencode.json"),
-        `${JSON.stringify({
-          $schema: "https://opencode.ai/config.json",
-          provider: {
-            [providerKey]: {
-              npm: "@ai-sdk/openai-compatible",
-              options: { baseURL: resolved.config.base_url, apiKey: `{env:${envVar}}` }
-            }
-          }
-        }, null, 2)}
-`,
-        "utf8"
-      );
-    }
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
@@ -18051,6 +18135,26 @@ var opencodeDriver = {
 ---
 
 ${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const providerKey = preset?.opencodePrefix ?? resolved.provider;
+    const fileConfig = {
+      ...resolved.config.base_url ? {
+        provider: {
+          [providerKey]: {
+            npm: "@ai-sdk/openai-compatible",
+            options: { baseURL: resolved.config.base_url, apiKey: `{env:${envVar}}` }
+          }
+        }
+      } : {},
+      // The long-prompt file lives outside the workspace, so allow exactly that folder.
+      ...argPrompt === combinedPrompt ? {} : { permission: { external_directory: { [`${opts.outDir}/**`]: "allow" } } }
+    };
+    if (Object.keys(fileConfig).length > 0) {
+      const cfgDir = join10(opts.homeDir, ".config", "opencode");
+      mkdirSync5(cfgDir, { recursive: true });
+      writeFileSync7(join10(cfgDir, "opencode.json"), `${JSON.stringify({ $schema: "https://opencode.ai/config.json", ...fileConfig }, null, 2)}
+`, "utf8");
+    }
     const modelArg = formatOpenCodeModel(resolved.provider, opts.model);
     const args = [
       "run",
@@ -18058,7 +18162,7 @@ ${opts.prompt}` : opts.prompt;
       "json",
       "--model",
       modelArg,
-      combinedPrompt
+      argPrompt
     ];
     return spawnJsonlHarness({
       bin: "opencode",
@@ -18401,10 +18505,14 @@ function parseSandboxSecretsEnv(raw) {
   if (!raw || raw.trim() === "") return {};
   const trimmed = raw.trim();
   if (trimmed.startsWith("{")) {
-    const parsed = JSON.parse(trimmed);
-    const out2 = {};
-    for (const [k, v] of Object.entries(parsed)) if (typeof v === "string") out2[k] = v;
-    return out2;
+    try {
+      const parsed = JSON.parse(trimmed);
+      const out2 = {};
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === "string") out2[k] = v;
+      return out2;
+    } catch {
+      throw new Error("The sandbox secrets look like JSON but cannot be read. Save them again as valid JSON, or as NAME=value lines.");
+    }
   }
   const out = {};
   for (const line of trimmed.split(/\r?\n/)) {
@@ -18424,26 +18532,50 @@ async function runShellCommand(command, opts) {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env ?? {} },
       shell: true,
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout2 = "";
     let stderr = "";
-    const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs) : void 0;
+    let finished = false;
+    const finish = (code, extraErr = "") => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      const errText2 = extraErr ? `${stderr}
+${extraErr}` : stderr;
+      resolveCmd({ code, stdout: redactValues(stdout2, secrets), stderr: redactValues(errText2, secrets), durationMs: Date.now() - started });
+    };
+    const timer = opts.timeoutMs ? setTimeout(() => {
+      try {
+        if (process.platform === "win32" && child.pid) {
+          execFileSync3("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        } else if (child.pid) {
+          process.kill(-child.pid, "SIGTERM");
+          setTimeout(() => {
+            try {
+              if (child.pid) process.kill(-child.pid, "SIGKILL");
+            } catch {
+            }
+          }, 3e3).unref();
+        } else {
+          child.kill("SIGTERM");
+        }
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+        }
+      }
+    }, opts.timeoutMs) : void 0;
     child.stdout.on("data", (d) => {
       stdout2 += d.toString("utf8");
     });
     child.stderr.on("data", (d) => {
       stderr += d.toString("utf8");
     });
-    child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
-      resolveCmd({ code: code ?? 1, stdout: redactValues(stdout2, secrets), stderr: redactValues(stderr, secrets), durationMs: Date.now() - started });
-    });
-    child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolveCmd({ code: 1, stdout: redactValues(stdout2, secrets), stderr: redactValues(`${stderr}
-${err.message}`, secrets), durationMs: Date.now() - started });
-    });
+    child.on("close", (code) => finish(code ?? 1));
+    child.on("error", (err) => finish(1, err.message));
   });
 }
 async function waitForReady(readyCommand, opts) {
@@ -18528,7 +18660,9 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       const args = ["run", "-d", "--rm", "--name", cname];
       if (this.dockerNetwork) args.push("--network", this.dockerNetwork, "--network-alias", svc.name);
       else if (svc.port) args.push("-p", `127.0.0.1:${svc.port}:${svc.port}`);
-      for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
+      for (const [k, v] of Object.entries(svc.env ?? {})) {
+        args.push("-e", `${k}=${v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) => this.env[name] ?? whole)}`);
+      }
       args.push(svc.image);
       execFileSync3("docker", args, { stdio: "ignore" });
       this.dockerContainers.push(cname);
@@ -18698,11 +18832,9 @@ ${last?.stderr || last?.stdout || "unknown"}`);
   }
 };
 
-// src/sandbox/image-cache.ts
-import { createHash } from "node:crypto";
-import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync7, readdirSync as readdirSync3, readFileSync as readFileSync6, statSync } from "node:fs";
-import { join as join14, relative } from "node:path";
+// src/guardrails/engine.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync7, readFileSync as readFileSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname2, join as join14 } from "node:path";
 
 // ../node_modules/balanced-match/dist/esm/index.js
 var range = (a, b, str) => {
@@ -21340,69 +21472,12 @@ minimatch.Minimatch = Minimatch;
 minimatch.escape = escape2;
 minimatch.unescape = unescape;
 
-// src/sandbox/image-cache.ts
-function walkFiles(dir, root, out = []) {
-  for (const entry of readdirSync3(dir, { withFileTypes: true })) {
-    if (entry.name === ".git" || entry.name === "node_modules") continue;
-    const full = join14(dir, entry.name);
-    if (entry.isDirectory()) walkFiles(full, root, out);
-    else if (entry.isFile()) out.push(relative(root, full).replace(/\\/g, "/"));
-  }
-  return out;
-}
-function computeSandboxCacheKey(repoDir, recipe) {
-  const hash = createHash("sha256");
-  hash.update("sandbox-cache/1\n");
-  for (const cmd of recipe.setup) hash.update(`setup:${cmd}
-`);
-  const patterns = recipe.cache_inputs ?? [];
-  if (patterns.length > 0 && existsSync7(repoDir)) {
-    const allFiles = walkFiles(repoDir, repoDir).sort();
-    for (const rel of allFiles) {
-      if (patterns.some((p) => minimatch(rel, p, { dot: true }))) {
-        const full = join14(repoDir, rel);
-        if (statSync(full).size <= 10 * 1024 * 1024) {
-          hash.update(`file:${rel}
-`);
-          hash.update(readFileSync6(full));
-          hash.update("\n");
-        }
-      }
-    }
-  }
-  return hash.digest("hex").slice(0, 16);
-}
-function sandboxImageTag(repo, key) {
-  return `ghcr.io/${repo.toLowerCase()}/bsf-sandbox:${key}`;
-}
-function tryPullSandboxImage(opts) {
-  if (process.platform !== "linux") return { hit: false, imageTag: null, reason: "native OS cache used outside Linux" };
-  const key = computeSandboxCacheKey(opts.repoDir, opts.recipe);
-  const tag = sandboxImageTag(opts.repo, key);
-  if (opts.githubToken) {
-    try {
-      const owner = opts.repo.split("/")[0] ?? "github";
-      execFileSync4("docker", ["login", "ghcr.io", "-u", owner, "--password-stdin"], { input: opts.githubToken, stdio: ["pipe", "ignore", "ignore"] });
-    } catch {
-      return { hit: false, imageTag: null, reason: "ghcr login unavailable" };
-    }
-  }
-  try {
-    execFileSync4("docker", ["pull", tag], { stdio: "ignore" });
-    return { hit: true, imageTag: tag, reason: "pulled cached GHCR image" };
-  } catch {
-    return { hit: false, imageTag: tag, reason: "cache miss" };
-  }
-}
-
 // src/guardrails/engine.ts
-import { existsSync as existsSync8, mkdirSync as mkdirSync7, readFileSync as readFileSync7, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname2, join as join15 } from "node:path";
 var import_yaml = __toESM(require_dist2(), 1);
 function loadGuardrails(repoDir) {
-  const file = join15(repoDir, ".factory", "guardrails", "guardrails.yaml");
-  if (!existsSync8(file)) return { schema: "guardrails/2", guardrails: [] };
-  return assertValid("guardrails", import_yaml.default.parse(readFileSync7(file, "utf8")));
+  const file = join14(repoDir, ".factory", "guardrails", "guardrails.yaml");
+  if (!existsSync7(file)) return { schema: "guardrails/2", guardrails: [] };
+  return assertValid("guardrails", import_yaml.default.parse(readFileSync6(file, "utf8")));
 }
 function matchingGuardrails(list, kind, changedFiles) {
   const norm = changedFiles.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, ""));
@@ -21446,18 +21521,34 @@ async function runProseGuardrails(opts) {
   const matched = matchingGuardrails(opts.list.guardrails, "prose", opts.changedFiles);
   if (matched.length === 0 || opts.changedFiles.length === 0) return { ok: true, ran: 0, failures: [] };
   const fileSnippets = [];
+  const MAX_TOTAL_BYTES = 64e3;
+  const MAX_FILE_CHARS = 4e3;
+  let totalBytes = 0;
+  let truncatedCount = 0;
   for (const rel of opts.changedFiles.slice(0, 30)) {
-    const full = join15(opts.repoDir, rel);
-    if (!existsSync8(full)) continue;
+    const full = join14(opts.repoDir, rel);
+    if (!existsSync7(full)) continue;
     try {
-      fileSnippets.push(`### ${rel}
+      const content = readFileSync6(full, "utf8").slice(0, MAX_FILE_CHARS);
+      const snippet = `### ${rel}
 \`\`\`
-${readFileSync7(full, "utf8").slice(0, 8e3)}
-\`\`\``);
+${content}
+\`\`\``;
+      const snippetBytes = Buffer.byteLength(snippet, "utf8");
+      if (totalBytes + snippetBytes > MAX_TOTAL_BYTES && fileSnippets.length > 0) {
+        truncatedCount++;
+        continue;
+      }
+      fileSnippets.push(snippet);
+      totalBytes += snippetBytes;
     } catch {
     }
   }
   if (fileSnippets.length === 0) return { ok: true, ran: 0, failures: [] };
+  if (truncatedCount > 0) {
+    fileSnippets.push(`
+_(${truncatedCount} additional changed file(s) omitted to stay within prompt budget.)_`);
+  }
   const rulesText = matched.map((g) => `- **${g.id}** (${g.title}, paths: ${g.paths.join(", ")}): ${g.rule}`).join("\n");
   const prompt = [
     "Check changed files against repository prose rules.",
@@ -21469,17 +21560,17 @@ ${readFileSync7(full, "utf8").slice(0, 8e3)}
     "## Changed Files",
     ...fileSnippets
   ].join("\n");
-  let text = "";
-  if (opts.harness && hasHarnessAuth(opts.harness)) {
-    text = await runOneShotText(opts.harness, {
-      systemPrompt: "You check changed files against repository prose rules and output JSON only.",
-      userPrompt: prompt,
-      model: opts.model,
-      maxTokens: 2048,
-      cwd: opts.repoDir,
-      ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
-    });
-  } else {
+  const ask = async () => {
+    if (opts.harness && hasHarnessAuth(opts.harness)) {
+      return runOneShotText(opts.harness, {
+        systemPrompt: "You check changed files against repository prose rules and output JSON only.",
+        userPrompt: prompt,
+        model: opts.model,
+        maxTokens: 2048,
+        cwd: opts.repoDir,
+        ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
+      });
+    }
     const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": opts.apiKey ?? "", "anthropic-version": "2023-06-01" },
@@ -21487,16 +21578,83 @@ ${readFileSync7(full, "utf8").slice(0, 8e3)}
     });
     if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
     const body = await res.json();
-    text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+    return (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  };
+  let parsed = null;
+  let problem = "The reviewer did not give a readable answer.";
+  for (let tries = 0; tries < 2 && !parsed; tries++) {
+    try {
+      parsed = extractProseViolationsJson(await ask());
+    } catch (err) {
+      problem = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+    }
   }
-  const jsonMatch = /\{[\s\S]*\}/.exec(text);
-  if (!jsonMatch) return { ok: true, ran: matched.length, failures: [] };
-  const parsed = JSON.parse(jsonMatch[0]);
+  if (!parsed) {
+    return {
+      ok: false,
+      ran: matched.length,
+      failures: [{ id: "prose-error", title: "Prose guardrail check error", detail: `Prose review could not complete: ${problem}` }]
+    };
+  }
   const failures = (parsed.violations ?? []).map((v) => {
     const rule = matched.find((m) => m.id === v.id);
     return { id: v.id ?? "prose", title: rule?.title ?? v.id ?? "Prose rule", detail: `${v.file ? `${v.file}: ` : ""}${v.detail ?? "Violation detected."}` };
   });
   return { ok: failures.length === 0, ran: matched.length, failures };
+}
+function extractProseViolationsJson(text) {
+  const tryParse = (raw) => {
+    try {
+      const obj = JSON.parse(raw);
+      if (obj !== null && typeof obj === "object" && !Array.isArray(obj) && Array.isArray(obj["violations"])) {
+        return obj;
+      }
+    } catch {
+    }
+    return null;
+  };
+  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
+  if (fenced?.[1]) {
+    const p = tryParse(fenced[1].trim());
+    if (p) return p;
+  }
+  const direct = tryParse(text.trim());
+  if (direct) return direct;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{") continue;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j];
+      if (inStr) {
+        if (esc) {
+          esc = false;
+          continue;
+        }
+        if (ch === "\\") {
+          esc = true;
+          continue;
+        }
+        if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        continue;
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const p = tryParse(text.slice(i, j + 1));
+          if (p) return p;
+          break;
+        }
+      }
+    }
+  }
+  return null;
 }
 function renderGuardrailsMarkdown(list) {
   const active = list.guardrails.filter((g) => g.status === "active");
@@ -21536,10 +21694,10 @@ function renderGuardrailsMarkdown(list) {
 }
 function writeGuardrailsWithCopy(repoDir, list) {
   assertValid("guardrails", list);
-  const dir = join15(repoDir, ".factory", "guardrails");
+  const dir = join14(repoDir, ".factory", "guardrails");
   mkdirSync7(dir, { recursive: true });
-  writeFileSync9(join15(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
-  writeFileSync9(join15(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
+  writeFileSync9(join14(dir, "guardrails.yaml"), import_yaml.default.stringify(list), "utf8");
+  writeFileSync9(join14(dir, "GUARDRAILS.md"), renderGuardrailsMarkdown(list), "utf8");
 }
 function checkDiffPolicy(changedFiles, pipeline, policy) {
   const allowed = new Set(policy.pipelines[pipeline].may_change);
@@ -21577,6 +21735,10 @@ function scanDiffForSecrets(diffText, secrets) {
   const patterns = [
     [/-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, "Private key block found in diff."],
     [/\bsk-ant-[A-Za-z0-9_-]{20,}\b/, "Anthropic API key found in diff."],
+    [/\bsk-proj-[A-Za-z0-9_-]{20,}\b/, "OpenAI API key found in diff."],
+    [/\bAIza[0-9A-Za-z_-]{35}\b/, "Google API key found in diff."],
+    [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token found in diff."],
+    [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key ID found in diff."],
     [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/, "GitHub token found in diff."]
   ];
   for (const [pat, msg] of patterns) if (pat.test(diffText)) hits.push(msg);
@@ -22060,9 +22222,11 @@ var LivePublisher = class {
       }
       if (this.opts.checkRunId) {
         try {
-          const summary = capCheckSummary(renderCheckSummary(doc));
+          const isSub = this.opts.billingMode === "subscription";
+          const costTitle = isSub ? `Included (~$${doc.spent_usd.toFixed(2)} est.)` : `$${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`;
+          const summary = capCheckSummary(renderCheckSummary(doc, this.opts.billingMode));
           await this.opts.gh.send("PATCH", `repos/${this.opts.gh.repo}/check-runs/${this.opts.checkRunId}`, {
-            output: { title: `${doc.stage} ($${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)})`, summary }
+            output: { title: `${doc.stage} (${costTitle})`, summary }
           });
         } catch {
         }
@@ -22096,10 +22260,11 @@ var LivePublisher = class {
     }
   }
 };
-function renderCheckSummary(doc) {
+function renderCheckSummary(doc, billingMode) {
   const attemptSuffix = doc.attempt && !doc.stage.includes("Attempt") ? ` (Attempt ${doc.attempt}/${doc.max_attempts ?? 3})` : "";
+  const costText = billingMode === "subscription" ? `Included (~$${doc.spent_usd.toFixed(2)} est.)` : `$${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`;
   const parts = [
-    `**Stage:** ${doc.stage}${attemptSuffix} \xB7 **Spent:** $${doc.spent_usd.toFixed(2)} / $${doc.budget_usd.toFixed(2)}`,
+    `**Stage:** ${doc.stage}${attemptSuffix} \xB7 **Spent:** ${costText}`,
     ""
   ];
   if (doc.streaming_markdown) parts.push(doc.streaming_markdown, "");
@@ -22131,11 +22296,37 @@ async function deleteInboxRef(gh, ref) {
   } catch {
   }
 }
+async function reapStaleLiveRefs(gh, opts = {}) {
+  const maxAgeMs = opts.maxAgeMs ?? 3 * 60 * 60 * 1e3;
+  let refs = [];
+  try {
+    refs = await gh.get(`repos/${gh.repo}/git/matching-refs/factory/live`);
+  } catch {
+    return 0;
+  }
+  let reaped = 0;
+  const now = Date.now();
+  for (const r of refs) {
+    try {
+      const raw = await new DataRefStore(gh, r.ref).read("status.json");
+      if (!raw) continue;
+      const doc = JSON.parse(raw);
+      const ts = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
+      const remove = opts.workItem !== void 0 ? doc.work_item === opts.workItem : Number.isFinite(ts) && now - ts >= maxAgeMs;
+      if (remove) {
+        await gh.send("DELETE", `repos/${gh.repo}/git/refs/${r.ref.replace(/^refs\//, "")}`);
+        reaped++;
+      }
+    } catch {
+    }
+  }
+  return reaped;
+}
 
 // src/state/store.ts
 var import_yaml2 = __toESM(require_dist2(), 1);
-import { existsSync as existsSync9, readFileSync as readFileSync8 } from "node:fs";
-import { join as join16 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync7 } from "node:fs";
+import { join as join15 } from "node:path";
 function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   return {
     schema: "state/1",
@@ -22149,14 +22340,14 @@ function emptyState(now = (/* @__PURE__ */ new Date()).toISOString()) {
   };
 }
 function loadFactoryConfig(repoDir) {
-  const file = join16(repoDir, ".factory", "definition", "factory.yaml");
-  if (!existsSync9(file)) throw new Error(`Missing ${file}.`);
-  return assertValid("factory", import_yaml2.default.parse(readFileSync8(file, "utf8")));
+  const file = join15(repoDir, ".factory", "definition", "factory.yaml");
+  if (!existsSync8(file)) throw new Error(`Missing ${file}.`);
+  return assertValid("factory", import_yaml2.default.parse(readFileSync7(file, "utf8")));
 }
 function loadPolicyConfig(repoDir) {
-  const file = join16(repoDir, ".factory", "definition", "policy.yaml");
-  if (!existsSync9(file)) throw new Error(`Missing ${file}.`);
-  return assertValid("policy", import_yaml2.default.parse(readFileSync8(file, "utf8")));
+  const file = join15(repoDir, ".factory", "definition", "policy.yaml");
+  if (!existsSync8(file)) throw new Error(`Missing ${file}.`);
+  return assertValid("policy", import_yaml2.default.parse(readFileSync7(file, "utf8")));
 }
 var FactoryStore = class {
   constructor(gh) {
@@ -22512,18 +22703,18 @@ function renderDefinitionEditPrBody(input) {
 }
 
 // src/work/pr-presenter.ts
-import { existsSync as existsSync10, readFileSync as readFileSync9 } from "node:fs";
-import { join as join17 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync8 } from "node:fs";
+import { join as join16 } from "node:path";
 var GENERIC_SCHEDULED_TITLE_RE = /^scheduled\s+(hardening|gardening|codebase|maintenance|guardrail)/i;
 function isGenericScheduledTitle(title) {
   return GENERIC_SCHEDULED_TITLE_RE.test(title.trim());
 }
 function loadPrPresenterPrompt(repoDir) {
   for (const p of [
-    join17(repoDir, ".factory", "prompts", "pr-presenter.md"),
-    join17(repoDir, "templates", "prompts", "pr-presenter.md")
+    join16(repoDir, ".factory", "prompts", "pr-presenter.md"),
+    join16(repoDir, "templates", "prompts", "pr-presenter.md")
   ]) {
-    if (existsSync10(p)) return readFileSync9(p, "utf8").trim();
+    if (existsSync9(p)) return readFileSync8(p, "utf8").trim();
   }
   return [
     "You are the Software Factory PR Presenter.",
@@ -22788,7 +22979,7 @@ function buildTournamentVerifierSection(candA, candB) {
 
 // src/work/work-loop.ts
 function gitOut(cwd, args) {
-  return execFileSync5("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
+  return execFileSync4("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 function classifyMediaKind(filename) {
   const ext2 = extname(filename).toLowerCase();
@@ -22804,15 +22995,15 @@ function isTextMediaKind(kind) {
   return kind === "text" || kind === "json" || kind === "svg" || kind === "cast" || kind === "jsx";
 }
 function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
-  const mediaDir = join18(outDir, "media");
-  if (!existsSync11(mediaDir)) return { records: [], uploads: [] };
+  const mediaDir = join17(outDir, "media");
+  if (!existsSync10(mediaDir)) return { records: [], uploads: [] };
   const records = [];
   const uploads = [];
-  for (const name of readdirSync4(mediaDir).sort()) {
-    const full = join18(mediaDir, name);
-    if (!statSync2(full).isFile()) continue;
+  for (const name of readdirSync3(mediaDir).sort()) {
+    const full = join17(mediaDir, name);
+    if (!statSync(full).isFile()) continue;
     const kind = classifyMediaKind(name);
-    const bytes = readFileSync10(full);
+    const bytes = readFileSync9(full);
     if (isTextMediaKind(kind)) {
       const hits = scanDiffForSecrets(bytes.toString("utf8"), Object.values(sandboxSecrets ?? {}));
       if (hits.length > 0) continue;
@@ -22836,17 +23027,17 @@ function parseShortStat(shortstat) {
   };
 }
 function loadPromptTemplate(repoDir, name) {
-  for (const p of [join18(repoDir, ".factory", "prompts", name), join18(repoDir, "templates", "prompts", name)]) {
-    if (existsSync11(p)) return readFileSync10(p, "utf8").trim();
+  for (const p of [join17(repoDir, ".factory", "prompts", name), join17(repoDir, "templates", "prompts", name)]) {
+    if (existsSync10(p)) return readFileSync9(p, "utf8").trim();
   }
   return name === "builder.md" ? 'Complete the task cleanly, verify it yourself, and write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"..."}.' : 'Independently verify the built artifact from the spec and write $BSF_OUT_DIR/result.json as {"verdict":"pass"|"fail"|"blocked","breakdown":"..."}.';
 }
 function findClaudeSessionFile(homeDir, sessionId) {
-  const projectsDir = join18(homeDir, ".claude", "projects");
-  if (!existsSync11(projectsDir)) return null;
-  for (const sub of readdirSync4(projectsDir)) {
-    const candidate = join18(projectsDir, sub, `${sessionId}.jsonl`);
-    if (existsSync11(candidate)) return candidate;
+  const projectsDir = join17(homeDir, ".claude", "projects");
+  if (!existsSync10(projectsDir)) return null;
+  for (const sub of readdirSync3(projectsDir)) {
+    const candidate = join17(projectsDir, sub, `${sessionId}.jsonl`);
+    if (existsSync10(candidate)) return candidate;
   }
   return null;
 }
@@ -22889,6 +23080,7 @@ async function runWorkSupervisor(opts) {
     checkRunId = cr.id;
   } catch {
   }
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const live = new LivePublisher({
     gh: opts.gh,
     id: runId,
@@ -22896,16 +23088,16 @@ async function runWorkSupervisor(opts) {
     workItem: item.id,
     budgetUsd: allowanceUsd,
     checkRunId,
-    actionsRunId: opts.actionsRunId ?? null
+    actionsRunId: opts.actionsRunId ?? null,
+    billingMode: harness.billingMode
   });
-  const scratchRoot = join18(tmpdir7(), `bsf-run-${runId}`);
-  const builderHome = join18(scratchRoot, "builder-home");
-  const verifierHome = join18(scratchRoot, "verifier-home");
-  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join18(scratchRoot, "bsf-workspace"));
+  const scratchRoot = join17(tmpdir7(), `bsf-run-${runId}`);
+  const builderHome = join17(scratchRoot, "builder-home");
+  const verifierHome = join17(scratchRoot, "verifier-home");
+  const canonicalWorkspace = process.platform === "linux" ? opts.repoDir : ensureCanonicalWorkspaceLink(opts.repoDir, join17(scratchRoot, "bsf-workspace"));
   mkdirSync8(builderHome, { recursive: true });
   mkdirSync8(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
-  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads = [];
@@ -22915,25 +23107,79 @@ async function runWorkSupervisor(opts) {
   let finalOutcome = "failed";
   let lastGates = { static: "skip", formal: "skip", prose: "skip", verifier: "skip" };
   let blockedReason = null;
-  try {
-    live.setStage("Booting sandbox\u2026");
-    await live.flush();
+  let cancelled = false;
+  const abortController = new AbortController();
+  const onSignal = () => {
+    if (cancelled) return;
+    cancelled = true;
+    abortController.abort();
+    void supervisor.stopAll();
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+  const postChatSummary = async (endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, proofMedia) => {
+    if (!item.chat_id) return;
     try {
-      gitOut(opts.repoDir, ["checkout", "-B", workBranch]);
+      const chat = await store.readChat(item.chat_id);
+      if (!chat) return;
+      const resultTurn = {
+        id: `t_${ulid()}`,
+        role: "assistant",
+        actor: "factory-pipeline",
+        at: endedAt.toISOString(),
+        text: replyText,
+        pipeline_result: {
+          work_item_id: item.id,
+          run_id: runId,
+          pipeline: item.pipeline,
+          title: item.title,
+          outcome: cardOutcome,
+          pr: prNumber,
+          gates: lastGates,
+          cost_usd: runDoc.cost_usd,
+          duration_sec: runDoc.duration_sec,
+          summary: summaryText.slice(0, 1200),
+          ...proofMedia.length > 0 ? { media: proofMedia } : {}
+        }
+      };
+      await store.saveChat({
+        ...chat,
+        updated_at: endedAt.toISOString(),
+        turns: [...chat.turns, resultTurn]
+      });
     } catch {
     }
-    const cacheRes = config.sandbox.image_cache ? tryPullSandboxImage({ repo: opts.gh.repo, repoDir: opts.repoDir, recipe, ...opts.githubToken ? { githubToken: opts.githubToken } : {} }) : { hit: false, imageTag: null, reason: "disabled" };
-    if (!cacheRes.hit) await supervisor.runSetup();
-    await supervisor.startServices();
-    await supervisor.startDaemons(opts.repoDir);
+  };
+  try {
+    await store.saveWorkAndRun({
+      ...item,
+      status: "running",
+      branch: workBranch,
+      updated_at: startedAt.toISOString()
+    });
+    void reapStaleLiveRefs(opts.gh).catch(() => 0);
+    if (!hasHarnessAuth(harness)) {
+      blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
+      finalOutcome = "blocked";
+    } else {
+      live.setStage("Booting sandbox\u2026");
+      await live.flush();
+      try {
+        gitOut(opts.repoDir, ["checkout", "-B", workBranch]);
+      } catch {
+      }
+      await supervisor.runSetup();
+      await supervisor.startServices();
+      await supervisor.startDaemons(opts.repoDir);
+    }
     if (mode === "pr-revision" && builderSessionId && item.latest_session_run_id) {
       const rawB64 = await store.media.read(`runs/${item.latest_session_run_id}/sessions/builder-session.jsonl.gz`).catch(() => null);
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
-          const sessDir = join18(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
+          const sessDir = join17(builderHome, ".claude", "projects", canonicalWorkspace.replace(/[^a-zA-Z0-9-]/g, "-"));
           mkdirSync8(sessDir, { recursive: true });
-          writeFileSync10(join18(sessDir, `${builderSessionId}.jsonl`), restored);
+          writeFileSync10(join17(sessDir, `${builderSessionId}.jsonl`), restored);
         } catch {
           builderSessionId = null;
         }
@@ -22941,19 +23187,25 @@ async function runWorkSupervisor(opts) {
     }
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
+    if (mode === "pr-revision" && !feedbackForNextAttempt) {
+      const storedFb = await store.data.readJson(`feedback/${item.id}.json`).catch(() => null);
+      if (storedFb?.feedback) feedbackForNextAttempt = storedFb.feedback;
+    }
     let lastCleanSha = baseSha;
     let winnerCandidate = null;
     let autoMerged = false;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && !cancelled; attempt++) {
       const attemptStart = Date.now();
       if (mode === "tournament" && attempt === 1) {
         live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
         await live.flush();
+        const createdWorktrees = [];
         const runOneCandidate = async (candidate) => {
-          const wtDir = join18(scratchRoot, `tournament-${candidate}`);
-          const cHome = join18(scratchRoot, `tournament-home-${candidate}`);
-          const cOut = join18(scratchRoot, `attempt-1-builder-${candidate}-out`);
+          const wtDir = join17(scratchRoot, `tournament-${candidate}`);
+          const cHome = join17(scratchRoot, `tournament-home-${candidate}`);
+          const cOut = join17(scratchRoot, `attempt-1-builder-${candidate}-out`);
           gitOut(opts.repoDir, ["worktree", "add", "--detach", wtDir, baseSha]);
+          createdWorktrees.push(wtDir);
           const cEnvSheet = supervisor.renderEnvCheatSheet(wtDir, cOut);
           const cPrompt = `${item.spec_markdown}
 
@@ -22970,6 +23222,7 @@ ${cEnvSheet}`;
             omitThinking,
             timeoutMs: config.limits.step_time_budget_sec * 1e3,
             forbiddenSecrets,
+            signal: abortController.signal,
             onLiveEvent: (ev, s) => live.pushLine({ ...ev, text: `[${candidate}] ${ev.text}` }, totalSpent + s)
           });
           const bRes = readBuilderResult(cOut, bOut.finalText);
@@ -23041,13 +23294,17 @@ ${(r.result.stderr || r.result.stdout).slice(0, 1e3)}`);
             deliveredSteers: bOut.deliveredSteers
           };
         };
-        const [resA, resB] = await Promise.all([runOneCandidate("A"), runOneCandidate("B")]);
-        totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
-        mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
-        mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
-        mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
-        const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
         try {
+          const [settledA, settledB] = await Promise.allSettled([runOneCandidate("A"), runOneCandidate("B")]);
+          if (settledA.status === "rejected") throw settledA.reason;
+          if (settledB.status === "rejected") throw settledB.reason;
+          const resA = settledA.value;
+          const resB = settledB.value;
+          totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
+          mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
+          mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
+          mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
+          const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
           if (sel.mode === "both_failed") {
             feedbackForNextAttempt = sel.selected.failureSummary;
             lastGates = sel.selected.gates;
@@ -23070,7 +23327,7 @@ ${sel.selected.failureSummary}`,
           }
           live.setStage("Blind Verifier \u2014 Tournament Judge (Attempt 1)", attempt, maxAttempts);
           await live.flush();
-          const judgeOutDir = join18(scratchRoot, "attempt-1-verifier-out");
+          const judgeOutDir = join17(scratchRoot, "attempt-1-verifier-out");
           const judgeTarget = sel.selected;
           const judgeEnvSheet = supervisor.renderEnvCheatSheet(judgeTarget.worktreeDir, judgeOutDir);
           const runtimeRules2 = matchingRuntimeGuardrails(judgeTarget.changedFiles, guardrails);
@@ -23098,6 +23355,7 @@ ${sel.selected.failureSummary}`,
             omitThinking,
             timeoutMs: config.limits.step_time_budget_sec * 1e3,
             forbiddenSecrets,
+            signal: abortController.signal,
             onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
           });
           totalSpent += vRun.spentUsd;
@@ -23137,7 +23395,7 @@ ${sel.selected.failureSummary}`,
           feedbackForNextAttempt = vRes.breakdown;
           continue;
         } finally {
-          for (const wt of [resA.outcome.worktreeDir, resB.outcome.worktreeDir]) {
+          for (const wt of createdWorktrees) {
             try {
               gitOut(opts.repoDir, ["worktree", "remove", "--force", wt]);
             } catch {
@@ -23145,7 +23403,7 @@ ${sel.selected.failureSummary}`,
           }
         }
       }
-      const attemptOut = join18(scratchRoot, `attempt-${attempt}-builder-out`);
+      const attemptOut = join17(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
@@ -23166,10 +23424,11 @@ ${envSheet}`;
         outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
         omitThinking,
-        budgetFile: join18(opts.repoDir, ".bsf-budget"),
+        budgetFile: join17(opts.repoDir, ".bsf-budget"),
         resumeSessionId: builderSessionId,
         timeoutMs: config.limits.step_time_budget_sec * 1e3,
         forbiddenSecrets,
+        signal: abortController.signal,
         pollSteer: async () => {
           const items = await pollInboxEnvelopes(opts.gh);
           return items.filter((x) => x.envelope.kind === "steer" && x.envelope.run_id === runId).map((x) => ({ id: x.ref, note: x.envelope.kind === "steer" ? x.envelope.note : "" }));
@@ -23186,7 +23445,7 @@ ${envSheet}`;
       mediaUploads.push(...builderMedia.uploads);
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
-      rmSync8(join18(opts.repoDir, ".bsf-budget"), { force: true });
+      rmSync8(join17(opts.repoDir, ".bsf-budget"), { force: true });
       const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}
 ${builderOut.stderr}
 ${builderResult.report}`);
@@ -23209,7 +23468,31 @@ ${builderResult.report}`);
         });
         break;
       }
+      if (cancelled) {
+        finalOutcome = "cancelled";
+        blockedReason = "Run was cancelled before completion.";
+        break;
+      }
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
+      if (builderOut.timedOut || builderOut.exitCode !== 0 && !statusOut) {
+        const reason = builderOut.timedOut ? `Builder timed out after ${config.limits.step_time_budget_sec}s without finishing.` : `Builder exited with code ${builderOut.exitCode}: ${(builderOut.stderr || builderOut.finalText || "no error output").slice(0, 600)}`;
+        feedbackForNextAttempt = reason;
+        lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
+        attempts.push({
+          attempt,
+          builder_report: builderResult.report,
+          builder_complete: false,
+          gates: lastGates,
+          verifier_verdict: "skip",
+          verifier_breakdown: reason,
+          steer_notes_delivered: [...builderOut.deliveredSteers],
+          media: builderMedia.records,
+          trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100,
+          duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
+        });
+        continue;
+      }
       if (statusOut) {
         gitOut(opts.repoDir, ["add", "-A"]);
         gitOut(opts.repoDir, [
@@ -23292,8 +23575,8 @@ ${f.detail}`);
       }
       live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
-      const verifierWorktree = join18(scratchRoot, `verifier-worktree-${attempt}`);
-      const verifierOut = join18(scratchRoot, `attempt-${attempt}-verifier-out`);
+      const verifierWorktree = join17(scratchRoot, `verifier-worktree-${attempt}`);
+      const verifierOut = join17(scratchRoot, `attempt-${attempt}-verifier-out`);
       gitOut(opts.repoDir, ["worktree", "add", "--detach", verifierWorktree, candidateSha]);
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
@@ -23324,6 +23607,7 @@ ${f.detail}`);
           omitThinking,
           timeoutMs: config.limits.step_time_budget_sec * 1e3,
           forbiddenSecrets,
+          signal: abortController.signal,
           onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
         });
       } finally {
@@ -23370,13 +23654,17 @@ ${f.detail}`);
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
     }
+    if (cancelled) {
+      finalOutcome = "cancelled";
+      blockedReason ??= "Run was cancelled before completion.";
+    }
     let sessionBlobPath = null;
     if (builderSessionId && config.data.sessions !== "never") {
       const sessFile = findClaudeSessionFile(builderHome, builderSessionId);
       if (sessFile) {
         const encryptSecret = opts.repoIsPublic && config.data.sessions === "auto" ? opts.appPrivateKey : void 0;
         sessionBlobPath = `runs/${runId}/sessions/builder-session.jsonl.gz`;
-        mediaUploads.push({ path: sessionBlobPath, bytes: sealSessionBlob(readFileSync10(sessFile), encryptSecret) });
+        mediaUploads.push({ path: sessionBlobPath, bytes: sealSessionBlob(readFileSync9(sessFile), encryptSecret) });
       }
     }
     let mediaCommitSha = await store.uploadMediaFiles(mediaUploads, `media: ${runId}`);
@@ -23384,7 +23672,7 @@ ${f.detail}`);
     let prNumber = item.pr;
     let presenterSummary = null;
     const presenterMedia = [];
-    if (headSha !== baseSha) {
+    if (!cancelled && headSha !== baseSha) {
       const pushToken = await opts.gh.accessToken();
       if (pushToken) {
         try {
@@ -23393,7 +23681,7 @@ ${f.detail}`);
         }
         const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
         try {
-          execFileSync5("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
+          execFileSync4("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
             cwd: opts.repoDir,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "pipe"],
@@ -23560,72 +23848,127 @@ ${presenter.revisionNote}`
     };
     await store.recordSpend(totalSpent, endedAt);
     await store.saveWorkAndRun(nextItem, runDoc);
-    if (item.chat_id) {
-      try {
-        const chat = await store.readChat(item.chat_id);
-        if (chat) {
-          const lastAttempt = attempts[attempts.length - 1];
-          const cardOutcome = finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
-          const summaryText = (cardOutcome === "blocked" ? blockedReason : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
-          const prPart = prNumber ? ` (PR #${prNumber})` : "";
-          const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
-          const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
-          const proofMedia = lastAttempt?.media ?? [];
-          const resultTurn = {
-            id: `t_${ulid()}`,
-            role: "assistant",
-            actor: "factory-pipeline",
-            at: endedAt.toISOString(),
-            text: replyText,
-            pipeline_result: {
-              work_item_id: item.id,
-              run_id: runId,
-              pipeline: item.pipeline,
-              title: item.title,
-              outcome: cardOutcome,
-              pr: prNumber,
-              gates: lastGates,
-              cost_usd: runDoc.cost_usd,
-              duration_sec: runDoc.duration_sec,
-              summary: summaryText.slice(0, 1200),
-              ...proofMedia.length > 0 ? { media: proofMedia } : {}
-            }
-          };
-          await store.saveChat({
-            ...chat,
-            updated_at: endedAt.toISOString(),
-            turns: [...chat.turns, resultTurn]
-          });
-        }
-      } catch {
-      }
-    }
+    const lastAttempt = attempts[attempts.length - 1];
+    const cardOutcome = finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
+    const summaryText = (cardOutcome === "blocked" ? blockedReason : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+    const prPart = prNumber ? ` (PR #${prNumber})` : "";
+    const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
+    const costLabel = harness.billingMode === "subscription" ? `Included (~$${runDoc.cost_usd.toFixed(2)} est.)` : `$${runDoc.cost_usd.toFixed(2)}`;
+    const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 all checks and independent verification passed (${costLabel}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : finalOutcome === "cancelled" ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
+    await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
         status: "completed",
-        conclusion: finalOutcome === "passed" ? "success" : "failure",
+        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : "failure",
         completed_at: endedAt.toISOString(),
         output: { title: finalOutcome === "passed" ? "Factory verification passed" : `Factory run ${finalOutcome}`, summary: renderGateBadges(lastGates) }
       }).catch(() => void 0);
     }
     return runDoc;
+  } catch (err) {
+    const endedAt = /* @__PURE__ */ new Date();
+    const isCancelled = cancelled;
+    const errText2 = isCancelled ? "Run was cancelled before completion." : (err instanceof Error ? err.message : String(err)).slice(0, 600);
+    const failedOutcome = isCancelled ? "cancelled" : "failed";
+    const failedRun = {
+      schema: "run/2",
+      id: runId,
+      work_item: item.id,
+      pipeline: item.pipeline,
+      mode,
+      pr: item.pr,
+      issue: item.issue,
+      head_sha: baseSha,
+      actions_run_id: opts.actionsRunId ?? null,
+      started_at: startedAt.toISOString(),
+      ended_at: endedAt.toISOString(),
+      duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1e3)),
+      cost_usd: Math.round(totalSpent * 100) / 100,
+      outcome: failedOutcome,
+      gates: lastGates,
+      attempts,
+      sandbox_edits: [...supervisor.recordedEdits],
+      harness_driver: harness.driver,
+      billing_mode: harness.billingMode
+    };
+    const failedItem = {
+      ...item,
+      status: "escalated",
+      branch: workBranch,
+      attempts: item.attempts + attempts.length,
+      spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
+      blocked_reason: errText2,
+      updated_at: endedAt.toISOString()
+    };
+    await store.recordSpend(totalSpent, endedAt).catch(() => void 0);
+    await store.saveWorkAndRun(failedItem, failedRun).catch(() => void 0);
+    const replyText = isCancelled ? `**${item.title}** was cancelled before it finished. Reply here if you want to start a fresh run.` : `**${item.title}** stopped unexpectedly: ${errText2}. Reply here to retry or adjust the plan.`;
+    await postChatSummary(endedAt, failedRun, "failed", item.pr, errText2, replyText, []);
+    if (checkRunId) {
+      await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
+        status: "completed",
+        conclusion: isCancelled ? "cancelled" : "failure",
+        completed_at: endedAt.toISOString(),
+        output: { title: isCancelled ? "Factory run cancelled" : "Factory run failed", summary: errText2 }
+      }).catch(() => void 0);
+    }
+    if (isCancelled) return failedRun;
+    throw err;
   } finally {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
     await supervisor.stopAll();
     await live.close();
     rmSync8(scratchRoot, { recursive: true, force: true });
   }
 }
+async function markWorkItemAborted(opts) {
+  const store = new FactoryStore(opts.gh);
+  const item = await store.readWorkItem(opts.workItemId);
+  if (!item || item.status !== "queued" && item.status !== "running") return false;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  await store.saveWorkAndRun({
+    ...item,
+    status: "escalated",
+    blocked_reason: opts.reason,
+    updated_at: now
+  });
+  await reapStaleLiveRefs(opts.gh, { workItem: opts.workItemId }).catch(() => 0);
+  if (item.chat_id) {
+    try {
+      const chat = await store.readChat(item.chat_id);
+      if (chat) {
+        await store.saveChat({
+          ...chat,
+          updated_at: now,
+          turns: [
+            ...chat.turns,
+            {
+              id: `t_${ulid()}`,
+              role: "assistant",
+              actor: "factory-pipeline",
+              at: now,
+              text: `**${item.title}** stopped before finishing: ${opts.reason}. Reply here to retry.`
+            }
+          ]
+        });
+      }
+    } catch {
+    }
+  }
+  return true;
+}
 
 // src/chat/chief-of-staff.ts
-import { existsSync as existsSync12, mkdirSync as mkdirSync9, readdirSync as readdirSync5, readFileSync as readFileSync11, rmSync as rmSync9, statSync as statSync3, writeFileSync as writeFileSync11 } from "node:fs";
-import { basename, extname as extname2, join as join19, posix } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync9, readdirSync as readdirSync4, readFileSync as readFileSync10, rmSync as rmSync9, statSync as statSync2, writeFileSync as writeFileSync11 } from "node:fs";
+import { basename, extname as extname2, join as join18, posix } from "node:path";
 import { tmpdir as tmpdir8 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
-  for (const p of [join19(repoDir, ".factory", "prompts", "chief-of-staff.md"), join19(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
-    if (existsSync12(p)) return readFileSync11(p, "utf8").trim();
+  for (const p of [join18(repoDir, ".factory", "prompts", "chief-of-staff.md"), join18(repoDir, "templates", "prompts", "chief-of-staff.md")]) {
+    if (existsSync11(p)) return readFileSync10(p, "utf8").trim();
   }
   return "You are the Software Factory Chief of Staff. Answer questions plainly, propose specs for work, or delegate directly when asked.";
 }
@@ -23673,12 +24016,12 @@ function sanitizeFilename(name) {
   return base || "artifact.bin";
 }
 function collectFilesRecursive(dir, prefix2 = "") {
-  if (!existsSync12(dir)) return [];
+  if (!existsSync11(dir)) return [];
   const out = [];
-  for (const name of readdirSync5(dir).sort()) {
+  for (const name of readdirSync4(dir).sort()) {
     if (name.startsWith(".")) continue;
-    const full = join19(dir, name);
-    const st = statSync3(full);
+    const full = join18(dir, name);
+    const st = statSync2(full);
     const rel = prefix2 ? `${prefix2}/${name}` : name;
     if (st.isDirectory()) out.push(...collectFilesRecursive(full, rel));
     else if (st.isFile()) out.push({ rel, full, size: st.size });
@@ -23686,7 +24029,7 @@ function collectFilesRecursive(dir, prefix2 = "") {
   return out;
 }
 function collectChatArtifacts(opts) {
-  const artifactsDir = join19(opts.outDir, "artifacts");
+  const artifactsDir = join18(opts.outDir, "artifacts");
   const files = collectFilesRecursive(artifactsDir);
   const records = [];
   const uploads = [];
@@ -23701,7 +24044,7 @@ function collectChatArtifacts(opts) {
       warnings.push(`Skipped artifact ${f.rel} (turn total exceeds 50 MB limit).`);
       continue;
     }
-    const bytes = readFileSync11(f.full);
+    const bytes = readFileSync10(f.full);
     const meta = classifyAttachment(f.rel);
     if (meta.isText) {
       const hits = scanDiffForSecrets(bytes.toString("utf8"), opts.secrets);
@@ -23756,7 +24099,7 @@ function validateDefinitionEdits(opts) {
         assertValid("factory", import_yaml3.default.parse(raw.content));
       } else if (norm === ".factory/definition/policy.yaml") {
         assertValid("policy", import_yaml3.default.parse(raw.content));
-      } else if (norm === ".factory/sandbox.json") {
+      } else if (norm === ".factory/sandbox/sandbox.json") {
         assertValid("sandbox", JSON.parse(raw.content));
       } else if (norm === ".factory/guardrails/guardrails.yaml") {
         const parsed = assertValid("guardrails", import_yaml3.default.parse(raw.content));
@@ -23766,8 +24109,8 @@ function validateDefinitionEdits(opts) {
       errors.push(`Schema validation failed for ${norm}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
     }
-    const abs = join19(opts.repoDir, norm);
-    const prev = existsSync12(abs) ? readFileSync11(abs, "utf8") : void 0;
+    const abs = join18(opts.repoDir, norm);
+    const prev = existsSync11(abs) ? readFileSync10(abs, "utf8") : void 0;
     resolved.push({
       path: norm,
       content: raw.content,
@@ -23775,8 +24118,8 @@ function validateDefinitionEdits(opts) {
     });
   }
   if (syncedGuardrailsMd !== null && !resolved.some((e) => e.path === ".factory/guardrails/GUARDRAILS.md")) {
-    const mdAbs = join19(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
-    const prevMd = existsSync12(mdAbs) ? readFileSync11(mdAbs, "utf8") : void 0;
+    const mdAbs = join18(opts.repoDir, ".factory", "guardrails", "GUARDRAILS.md");
+    const prevMd = existsSync11(mdAbs) ? readFileSync10(mdAbs, "utf8") : void 0;
     resolved.push({
       path: ".factory/guardrails/GUARDRAILS.md",
       content: syncedGuardrailsMd,
@@ -23902,11 +24245,17 @@ async function launchWorkItemFromSpec(opts) {
     updated_at: now
   };
   await opts.store.saveWorkAndRun(item);
-  const repoInfo = await opts.gh.get(`repos/${opts.gh.repo}`);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: repoInfo.default_branch,
-    inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" }
-  });
+  try {
+    const repoInfo = await opts.gh.get(`repos/${opts.gh.repo}`);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: repoInfo.default_branch,
+      inputs: { work_item: item.id, pipeline: item.pipeline, mode: item.candidates === 2 ? "tournament" : "standard" }
+    });
+  } catch (err) {
+    const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
+    await opts.store.saveWorkAndRun({ ...item, status: "escalated", blocked_reason: reason });
+    throw new Error(reason);
+  }
   const launchTurn = {
     id: `t_${ulid()}`,
     role: "assistant",
@@ -24042,12 +24391,13 @@ async function handleChatTurn(opts) {
   };
   const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
   await opts.store.saveChat(withUser);
+  if (opts.onUserSaved) await opts.onUserSaved();
   const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join19(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
-  const homeDir = join19(scratchDir, "home");
-  const inDir = join19(scratchDir, "in");
-  const outDir = join19(scratchDir, "out");
-  const artifactsDir = join19(outDir, "artifacts");
+  const scratchDir = join18(tmpdir8(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const homeDir = join18(scratchDir, "home");
+  const inDir = join18(scratchDir, "in");
+  const outDir = join18(scratchDir, "out");
+  const artifactsDir = join18(outDir, "artifacts");
   mkdirSync9(homeDir, { recursive: true });
   mkdirSync9(inDir, { recursive: true });
   mkdirSync9(artifactsDir, { recursive: true });
@@ -24057,7 +24407,7 @@ async function handleChatTurn(opts) {
     try {
       const rawB64 = await opts.store.media.read(att.path);
       if (!rawB64) continue;
-      const localPath = join19(inDir, sanitizeFilename(att.name));
+      const localPath = join18(inDir, sanitizeFilename(att.name));
       writeFileSync11(localPath, Buffer.from(rawB64, "base64"));
       materializedFiles.push(`- \`${localPath}\` (${att.mime}, ${att.size} bytes)`);
     } catch {
@@ -24068,7 +24418,27 @@ async function handleChatTurn(opts) {
   const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const secrets = [harness.authSecret].filter(Boolean);
   try {
-    const history = withUser.turns.map(formatTurnForHistory).join("\n\n---\n\n");
+    const MAX_HISTORY_TURNS = 24;
+    const MAX_HISTORY_BYTES = 64e3;
+    const recentTurns = withUser.turns.slice(-MAX_HISTORY_TURNS);
+    let trimmedCount = withUser.turns.length - recentTurns.length;
+    const formattedReversed = [];
+    let histBytes = 0;
+    for (let i = recentTurns.length - 1; i >= 0; i--) {
+      const entry = formatTurnForHistory(recentTurns[i]);
+      const entryBytes = Buffer.byteLength(entry, "utf8");
+      if (histBytes + entryBytes > MAX_HISTORY_BYTES && formattedReversed.length > 0) {
+        trimmedCount += i + 1;
+        break;
+      }
+      formattedReversed.push(entry);
+      histBytes += entryBytes;
+    }
+    const historyParts = formattedReversed.reverse();
+    if (trimmedCount > 0) {
+      historyParts.unshift(`_(${trimmedCount} earlier turn(s) omitted to stay within prompt budget.)_`);
+    }
+    const history = historyParts.join("\n\n---\n\n");
     const state = await opts.store.readState();
     const prompt = [
       "## Current Factory State Summary",
@@ -24100,7 +24470,9 @@ async function handleChatTurn(opts) {
     });
     const classifiedError = run2.exitCode !== 0 || !run2.finalText.trim() ? classifyHarnessError(harness.driver, `${run2.finalText}
 ${run2.stderr}`) : null;
-    const parsed = classifiedError ? { reply: classifiedError } : parseChiefReply(run2.finalText);
+    const parsed = classifiedError ? { reply: classifiedError } : run2.exitCode !== 0 && !run2.finalText.trim() ? {
+      reply: `The coding tool (${harness.driver}) exited with code ${run2.exitCode}${run2.stderr.trim() ? `: ${run2.stderr.trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`
+    } : parseChiefReply(run2.finalText);
     const turnSpent = run2.spentUsd;
     await opts.store.recordSpend(turnSpent);
     const turnId = `t_${ulid()}`;
@@ -24192,59 +24564,152 @@ async function runChiefOfStaff(opts) {
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
   const apiKey = opts.anthropicApiKey ?? process.env["ANTHROPIC_API_KEY"] ?? "";
-  if (opts.mode === "approve") {
-    const envelopes = await pollInboxEnvelopes(opts.gh);
-    const match2 = envelopes.find((e) => e.envelope.kind === "approve" && (!opts.inboxId || e.envelope.id === opts.inboxId));
-    if (!match2 || match2.envelope.kind !== "approve") return;
-    const approveEnv = match2.envelope;
-    const chat = await store.readChat(approveEnv.chat_id) ?? {
-      schema: "chat/1",
-      id: approveEnv.chat_id,
-      title: approveEnv.spec.title,
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-      spent_usd: 0,
-      turns: []
+  const warmMs = opts.warmMsOverride ?? config.limits.chat_warm_minutes * 6e4;
+  const heartbeatMs = opts.heartbeatMsOverride ?? 3e4;
+  const pollMs = opts.pollMsOverride ?? 750;
+  const MAX_TRIES = 3;
+  const failures = /* @__PURE__ */ new Map();
+  let warm = null;
+  let beating = Promise.resolve();
+  const beat = () => {
+    if (!warm) return beating;
+    const doc = { ...warm, heartbeat_at: (/* @__PURE__ */ new Date()).toISOString(), actions_run_id: opts.actionsRunId ?? null };
+    beating = beating.then(() => store.setWarmChat(doc)).catch(() => void 0);
+    return beating;
+  };
+  const emptyChat = (id, title) => {
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    return { schema: "chat/1", id, title, created_at: at, updated_at: at, spent_usd: 0, turns: [] };
+  };
+  const handleInboxItem = async (item, maxTries) => {
+    const env = item.envelope;
+    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit") return;
+    let consumed = false;
+    const consume = async () => {
+      await deleteInboxRef(opts.gh, item.ref);
+      consumed = true;
     };
-    const state = await store.readState();
-    const existing = state?.open_items.find(
-      (i) => i.chat_id === chat.id && i.title === approveEnv.spec.title && i.spec_version === approveEnv.spec.version
-    );
-    if (!existing) {
-      await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: approveEnv.spec, actor: approveEnv.actor });
-    }
-    await deleteInboxRef(opts.gh, match2.ref);
-    return;
-  }
-  if (opts.mode === "apply-edit") {
-    const envelopes = await pollInboxEnvelopes(opts.gh);
-    const match2 = envelopes.find((e) => e.envelope.kind === "apply_definition_edit" && (!opts.inboxId || e.envelope.id === opts.inboxId));
-    if (!match2 || match2.envelope.kind !== "apply_definition_edit") return;
-    const editEnv = match2.envelope;
-    const chat = await store.readChat(editEnv.chat_id) ?? {
-      schema: "chat/1",
-      id: editEnv.chat_id,
-      title: editEnv.edit.summary,
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-      spent_usd: 0,
-      turns: []
-    };
-    const alreadyApplied = chat.turns.some(
-      (t) => t.proposed_definition_edit?.id === editEnv.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha)
-    );
-    if (!alreadyApplied) {
-      await applyDefinitionEdit({
-        gh: opts.gh,
-        repoDir: opts.repoDir,
-        store,
-        chat,
-        edit: editEnv.edit,
-        actor: editEnv.actor,
-        secrets: apiKey ? [apiKey] : []
+    try {
+      if (env.kind === "approve") {
+        const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.spec.title);
+        const state = await store.readState();
+        const existing = state.open_items.find(
+          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version
+        );
+        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
+        await consume();
+      } else if (env.kind === "apply_definition_edit") {
+        const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.edit.summary);
+        const alreadyApplied = chat.turns.some(
+          (t) => t.proposed_definition_edit?.id === env.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha)
+        );
+        if (!alreadyApplied) {
+          await applyDefinitionEdit({
+            gh: opts.gh,
+            repoDir: opts.repoDir,
+            store,
+            chat,
+            edit: env.edit,
+            actor: env.actor,
+            secrets: apiKey ? [apiKey] : []
+          });
+        }
+        await consume();
+      } else {
+        const turnLive = new LivePublisher({
+          gh: opts.gh,
+          id: env.chat_id,
+          kind: "chat",
+          chatId: env.chat_id,
+          budgetUsd: config.limits.chat_thread_usd,
+          debounceMs: 1e3,
+          actionsRunId: opts.actionsRunId ?? null
+        });
+        if (warm) {
+          warm = { live_ref: turnLive.refName, active_chat_id: env.chat_id };
+          await beat();
+        }
+        try {
+          await handleChatTurn({
+            gh: opts.gh,
+            store,
+            repoDir: opts.repoDir,
+            chatId: env.chat_id,
+            actor: env.actor,
+            text: env.text,
+            ...env.title ? { title: env.title } : {},
+            issue: env.issue ?? null,
+            ...env.attachments ? { attachments: env.attachments } : {},
+            anthropicApiKey: apiKey,
+            live: turnLive,
+            onUserSaved: consume
+          });
+        } finally {
+          await turnLive.close().catch(() => void 0);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`Chat error on ${item.ref}: ${msg}
+`);
+      const tries = (failures.get(item.ref) ?? 0) + 1;
+      failures.set(item.ref, tries);
+      if (!consumed && tries < maxTries) return;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
+      const cur = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, asked.slice(0, 80));
+      await store.saveChat({
+        ...cur,
+        updated_at: nowIso,
+        turns: [
+          ...cur.turns,
+          {
+            id: `t_${ulid()}`,
+            role: "assistant",
+            actor: "chief-of-staff",
+            at: nowIso,
+            text: `Something went wrong: ${msg.slice(0, 300)}
+
+You asked: "${asked.slice(0, 500)}". Please send it again.`
+          }
+        ]
       });
+      if (!consumed) await consume();
     }
-    await deleteInboxRef(opts.gh, match2.ref);
+  };
+  if (opts.mode !== "warm") {
+    if (opts.mode === "turn" && opts.messageText && opts.chatId) {
+      const live2 = new LivePublisher({
+        gh: opts.gh,
+        id: opts.chatId,
+        kind: "chat",
+        chatId: opts.chatId,
+        budgetUsd: config.limits.chat_thread_usd,
+        debounceMs: 1500,
+        actionsRunId: opts.actionsRunId ?? null
+      });
+      try {
+        await handleChatTurn({
+          gh: opts.gh,
+          store,
+          repoDir: opts.repoDir,
+          chatId: opts.chatId,
+          actor: opts.actor,
+          text: opts.messageText,
+          issue: opts.issueNumber ?? null,
+          anthropicApiKey: apiKey,
+          live: live2
+        });
+      } finally {
+        await live2.close().catch(() => void 0);
+      }
+      return;
+    }
+    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : "apply_definition_edit";
+    if (opts.mode === "turn" && !opts.inboxId) return;
+    const envelopes = await pollInboxEnvelopes(opts.gh);
+    const match2 = envelopes.find((e) => e.envelope.kind === kind && (!opts.inboxId || e.envelope.id === opts.inboxId));
+    if (match2) await handleInboxItem(match2, 1);
     return;
   }
   const streamId = opts.chatId ?? `warm_${ulid().slice(0, 10).toLowerCase()}`;
@@ -24257,117 +24722,36 @@ async function runChiefOfStaff(opts) {
     debounceMs: 1500,
     actionsRunId: opts.actionsRunId ?? null
   });
+  let timer;
   try {
-    if (opts.mode === "turn" && opts.messageText && opts.chatId) {
-      await handleChatTurn({
-        gh: opts.gh,
-        store,
-        repoDir: opts.repoDir,
-        chatId: opts.chatId,
-        actor: opts.actor,
-        text: opts.messageText,
-        issue: opts.issueNumber ?? null,
-        anthropicApiKey: apiKey,
-        live
-      });
-      return;
-    }
-    const warmMs = config.limits.chat_warm_minutes * 6e4;
+    warm = { live_ref: live.refName, active_chat_id: opts.chatId ?? null };
+    await beat();
+    timer = setInterval(() => void beat(), heartbeatMs);
     let lastActivity = Date.now();
-    await store.setWarmChat({
-      live_ref: live.refName,
-      heartbeat_at: (/* @__PURE__ */ new Date()).toISOString(),
-      actions_run_id: opts.actionsRunId ?? null,
-      active_chat_id: opts.chatId ?? null
-    });
     while (Date.now() - lastActivity < warmMs) {
       const items = await pollInboxEnvelopes(opts.gh);
-      const chatItems = items.filter(
-        (x) => x.envelope.kind === "chat_turn" || x.envelope.kind === "approve" || x.envelope.kind === "apply_definition_edit"
-      );
-      for (const item of chatItems) {
+      for (const item of items) {
+        if (!["chat_turn", "approve", "apply_definition_edit"].includes(item.envelope.kind)) continue;
+        await handleInboxItem(item, MAX_TRIES);
         lastActivity = Date.now();
-        const env = item.envelope;
-        await deleteInboxRef(opts.gh, item.ref);
-        if (env.kind === "approve") {
-          const chat = await store.readChat(env.chat_id) ?? {
-            schema: "chat/1",
-            id: env.chat_id,
-            title: env.spec.title,
-            created_at: (/* @__PURE__ */ new Date()).toISOString(),
-            updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-            spent_usd: 0,
-            turns: []
-          };
-          await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
-        } else if (env.kind === "apply_definition_edit") {
-          const chat = await store.readChat(env.chat_id) ?? {
-            schema: "chat/1",
-            id: env.chat_id,
-            title: env.edit.summary,
-            created_at: (/* @__PURE__ */ new Date()).toISOString(),
-            updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-            spent_usd: 0,
-            turns: []
-          };
-          await applyDefinitionEdit({
-            gh: opts.gh,
-            repoDir: opts.repoDir,
-            store,
-            chat,
-            edit: env.edit,
-            actor: env.actor,
-            secrets: apiKey ? [apiKey] : []
-          });
-        } else if (env.kind === "chat_turn") {
-          const turnLive = new LivePublisher({
-            gh: opts.gh,
-            id: env.chat_id,
-            kind: "chat",
-            chatId: env.chat_id,
-            budgetUsd: config.limits.chat_thread_usd,
-            debounceMs: 1e3,
-            actionsRunId: opts.actionsRunId ?? null
-          });
-          await store.setWarmChat({
-            live_ref: turnLive.refName,
-            heartbeat_at: (/* @__PURE__ */ new Date()).toISOString(),
-            actions_run_id: opts.actionsRunId ?? null,
-            active_chat_id: env.chat_id
-          }).catch(() => void 0);
-          try {
-            await handleChatTurn({
-              gh: opts.gh,
-              store,
-              repoDir: opts.repoDir,
-              chatId: env.chat_id,
-              actor: env.actor,
-              text: env.text,
-              ...env.title ? { title: env.title } : {},
-              issue: env.issue ?? null,
-              ...env.attachments ? { attachments: env.attachments } : {},
-              anthropicApiKey: apiKey,
-              live: turnLive
-            });
-          } finally {
-            await turnLive.close().catch(() => void 0);
-          }
-        }
       }
-      await new Promise((r) => setTimeout(r, 750));
+      await new Promise((r) => setTimeout(r, pollMs));
     }
   } finally {
+    if (timer) clearInterval(timer);
+    warm = null;
+    await beating;
     await store.setWarmChat(null).catch(() => void 0);
-    await live.close();
+    await live.close().catch(() => void 0);
   }
 }
 
 // src/commands/check-local.ts
-import { execFileSync as execFileSync6 } from "node:child_process";
+import { execFileSync as execFileSync5 } from "node:child_process";
 function changedFilesFromGit(repoDir) {
   try {
-    const out = execFileSync6("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const untracked = execFileSync6("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync5("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const untracked = execFileSync5("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return [...new Set([...out.split(/\r?\n/), ...untracked.split(/\r?\n/)].filter(Boolean))];
   } catch {
     return [];
@@ -24420,16 +24804,16 @@ ${f.detail}`);
 
 // src/commands/connect.ts
 var import_yaml4 = __toESM(require_dist2(), 1);
-import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync13, readFileSync as readFileSync12, writeFileSync as writeFileSync12 } from "node:fs";
+import { execFileSync as execFileSync6 } from "node:child_process";
+import { existsSync as existsSync12, readFileSync as readFileSync11, writeFileSync as writeFileSync12 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join20 } from "node:path";
+import { join as join19 } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 function isRepoPublic(repo, cwd) {
   try {
     const args = ["repo", "view", ...repo ? [repo] : [], "--json", "isPrivate", "-q", ".isPrivate"];
-    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1e4 }).trim();
+    const out = execFileSync6("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1e4 }).trim();
     if (out === "true") return false;
     if (out === "false") return true;
   } catch {
@@ -24438,16 +24822,16 @@ function isRepoPublic(repo, cwd) {
 }
 function setGitHubSecret(name, value, repo, cwd) {
   const args = ["secret", "set", name, ...repo ? ["-R", repo] : []];
-  execFileSync7("gh", args, { cwd, input: value, stdio: ["pipe", "inherit", "inherit"], timeout: 2e4 });
+  execFileSync6("gh", args, { cwd, input: value, stdio: ["pipe", "inherit", "inherit"], timeout: 2e4 });
 }
 function setGitHubVar(name, value, repo, cwd) {
   const args = ["variable", "set", name, "--body", value, ...repo ? ["-R", repo] : []];
-  execFileSync7("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
+  execFileSync6("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
 }
 function writeHarnessToFactoryYaml(repoDir, harness, models) {
-  const path2 = join20(repoDir, ".factory", "definition", "factory.yaml");
-  if (!existsSync13(path2)) return;
-  const doc = import_yaml4.default.parse(readFileSync12(path2, "utf8"));
+  const path2 = join19(repoDir, ".factory", "definition", "factory.yaml");
+  if (!existsSync12(path2)) return;
+  const doc = import_yaml4.default.parse(readFileSync11(path2, "utf8"));
   doc["harness"] = {
     driver: harness.driver,
     auth: harness.auth,
@@ -24460,19 +24844,19 @@ function writeHarnessToFactoryYaml(repoDir, harness, models) {
 }
 function enableCopilotPermissionInWorkflows(repoDir) {
   for (const wf of ["factory-work.yml", "factory-chat.yml", "factory-check.yml"]) {
-    const p = join20(repoDir, ".github", "workflows", wf);
-    if (!existsSync13(p)) continue;
-    const raw = readFileSync12(p, "utf8");
+    const p = join19(repoDir, ".github", "workflows", wf);
+    if (!existsSync12(p)) continue;
+    const raw = readFileSync11(p, "utf8");
     if (raw.includes("copilot-requests:")) continue;
     const updated = raw.replace(/^permissions:\r?\n(\s+contents:\s*read)/m, "permissions:\n$1\n  copilot-requests: write");
     if (updated !== raw) writeFileSync12(p, updated, "utf8");
   }
 }
 function readLocalCodexAuthB64(home = homedir3()) {
-  const codexHome = process.env["CODEX_HOME"] ?? join20(home, ".codex");
-  const authPath = join20(codexHome, "auth.json");
-  if (!existsSync13(authPath)) return null;
-  return Buffer.from(readFileSync12(authPath, "utf8"), "utf8").toString("base64");
+  const codexHome = process.env["CODEX_HOME"] ?? join19(home, ".codex");
+  const authPath = join19(codexHome, "auth.json");
+  if (!existsSync12(authPath)) return null;
+  return Buffer.from(readFileSync11(authPath, "utf8"), "utf8").toString("base64");
 }
 function resolveLocalClaudeSubscriptionAuth() {
   const fromEnv = process.env["CLAUDE_CODE_OAUTH_TOKEN"]?.trim();
@@ -24482,7 +24866,7 @@ function resolveLocalClaudeSubscriptionAuth() {
 function hasRemoteSecret(name, repo, cwd) {
   try {
     const args = ["secret", "list", ...repo ? ["--repo", repo] : []];
-    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync6("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return new RegExp(`^${name}\\b`, "m").test(out);
   } catch {
     return false;
@@ -24491,7 +24875,7 @@ function hasRemoteSecret(name, repo, cwd) {
 function isRepoOwnedByOrg(repo, cwd) {
   try {
     const args = repo ? ["api", `repos/${repo}`, "--jq", ".owner.type"] : ["repo", "view", "--json", "owner", "-q", ".owner.__typename"];
-    const out = execFileSync7("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const out = execFileSync6("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (/organization/i.test(out)) return true;
     if (/user/i.test(out)) return false;
     return null;
@@ -24775,7 +25159,7 @@ async function runCheckPrClear(opts) {
 async function postClearCheck(gh, headSha, ok, summary) {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
-      name: "factory/clear",
+      name: "Factory-Clear",
       head_sha: headSha,
       status: "completed",
       conclusion: ok ? "success" : "failure",
@@ -24790,11 +25174,28 @@ async function handlePrReviewRevision(opts) {
   const state = await store.readState();
   const item = state.open_items.find((i) => i.pr === opts.prNumber);
   if (!item) return { dispatched: false, reason: "PR is not a Factory work item." };
-  await store.data.updateJson(
-    "hooks/said.json",
-    (cur) => ({ next: { records: [...cur?.records ?? [], { at: (/* @__PURE__ */ new Date()).toISOString(), by: opts.reviewer, kind: "pr_review", pr: opts.prNumber, text: opts.reviewBody.slice(0, 2e3) }].slice(-200) }, result: void 0 }),
-    `hooks: record PR #${opts.prNumber} review`
-  );
+  await store.data.updateAll(async () => {
+    const cur = await store.data.readJson("hooks/said.json");
+    const nextSaid = {
+      ...cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {},
+      records: [...cur?.records ?? [], { at: (/* @__PURE__ */ new Date()).toISOString(), by: opts.reviewer, kind: "pr_review", pr: opts.prNumber, text: opts.reviewBody.slice(0, 2e3) }].slice(-200)
+    };
+    const nextFeedback = {
+      pr: opts.prNumber,
+      reviewer: opts.reviewer,
+      feedback: opts.reviewBody.slice(0, 8e3),
+      at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    return {
+      changes: [
+        { path: "hooks/said.json", content: `${JSON.stringify(nextSaid, null, 2)}
+` },
+        { path: `feedback/${item.id}.json`, content: `${JSON.stringify(nextFeedback, null, 2)}
+` }
+      ],
+      result: void 0
+    };
+  }, `hooks: record PR #${opts.prNumber} review`);
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
     ref: opts.defaultBranch,
     inputs: { work_item: item.id, pipeline: item.pipeline, mode: "pr-revision" }
@@ -24904,12 +25305,12 @@ async function handleMainlinePush(opts) {
 }
 
 // src/commands/schedule.ts
-import { existsSync as existsSync14, readFileSync as readFileSync13 } from "node:fs";
-import { join as join21 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync12 } from "node:fs";
+import { join as join20 } from "node:path";
 function readTrustedFactoryRepo(repoDir) {
-  const wf = join21(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync14(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync13(wf, "utf8"));
+  const wf = join20(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync13(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync12(wf, "utf8"));
   return m?.[1] ?? null;
 }
 async function runScheduleJob(opts) {
@@ -24952,9 +25353,14 @@ async function runScheduleJob(opts) {
     });
     return { status: `dispatched gardening item ${id2}`, workItemId: id2 };
   }
+  await reapStaleLiveRefs(opts.gh).catch(() => 0);
+  if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
+    return { status: "skipped: hardening run already active" };
+  }
   const said = await store.data.readJson("hooks/said.json");
-  const signals = said?.records ?? [];
-  const failedRuns = state.recent_runs.filter((r) => r.outcome === "failed" || r.outcome === "blocked").slice(0, 5);
+  const watermark = said?.last_hardened_at ?? "";
+  const signals = (said?.records ?? []).filter((s) => !watermark || !s.at || s.at > watermark);
+  const failedRuns = state.recent_runs.filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark)).slice(0, 5);
   if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const id = `wi_${ulid()}`;
@@ -24984,6 +25390,11 @@ async function runScheduleJob(opts) {
     updated_at: now
   };
   await store.saveWorkAndRun(item);
+  await store.data.updateJson(
+    "hooks/said.json",
+    (cur) => ({ next: { records: cur?.records ?? [], last_hardened_at: now }, result: void 0 }),
+    `hardening: watermark ${now}`
+  ).catch(() => void 0);
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
     ref: opts.defaultBranch,
     inputs: { work_item: id, pipeline: "hardening", mode: "standard" }
@@ -24991,17 +25402,38 @@ async function runScheduleJob(opts) {
   return { status: `dispatched hardening item ${id}`, workItemId: id };
 }
 
+// src/chat/issue-event.ts
+import { readFileSync as readFileSync13 } from "node:fs";
+function readIssueEvent(env, policy) {
+  const name = env["GITHUB_EVENT_NAME"];
+  if (name !== "issues" && name !== "issue_comment") return null;
+  const file = env["GITHUB_EVENT_PATH"];
+  if (!file) return { skip: "The event details are missing." };
+  const payload = JSON.parse(readFileSync13(file, "utf8"));
+  if (payload.issue?.pull_request) return { skip: "Pull request comments are handled by the review flow." };
+  const wanted = name === "issues" ? "opened" : "created";
+  if (payload.action !== wanted) return { skip: `Nothing to answer for a "${payload.action}" event.` };
+  const source = name === "issues" ? payload.issue : payload.comment;
+  if (source?.user?.type === "Bot") return { skip: "Bots are not answered." };
+  const trusted = policy.trust.associations;
+  if (!source?.author_association || !trusted.includes(source.author_association)) {
+    return { skip: "The author is not one of the people this factory takes requests from." };
+  }
+  const message = (source.body || payload.issue?.title || "").trim();
+  return message ? { message } : { skip: "The message is empty." };
+}
+
 // src/local/memex-sync.ts
-import { execFileSync as execFileSync8 } from "node:child_process";
-import { chmodSync as chmodSync3, existsSync as existsSync17, mkdirSync as mkdirSync12, readFileSync as readFileSync15, writeFileSync as writeFileSync15 } from "node:fs";
+import { execFileSync as execFileSync7 } from "node:child_process";
+import { chmodSync as chmodSync3, existsSync as existsSync16, mkdirSync as mkdirSync12, readFileSync as readFileSync15, writeFileSync as writeFileSync15 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { dirname as dirname4, join as join24, resolve as resolve3 } from "node:path";
+import { dirname as dirname4, join as join23, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
-import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync as appendFileSync3, existsSync as existsSync15, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync10, statSync as statSync4, writeFileSync as writeFileSync13 } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync as appendFileSync3, existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync10, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname3, join as join22 } from "node:path";
+import { dirname as dirname3, join as join21 } from "node:path";
 
 // src/commands/corrections.ts
 function redact(text) {
@@ -25112,18 +25544,18 @@ function captureLocal(input, who, now) {
     send: true,
     why: verdict.why,
     record,
-    key: createHash2("sha256").update(record.text).digest("hex").slice(0, 16)
+    key: createHash("sha256").update(record.text).digest("hex").slice(0, 16)
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
-var saidPath = (repo, home = homedir4()) => join22(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+var saidPath = (repo, home = homedir4()) => join21(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
-  if (!existsSync15(path2)) return false;
+  if (!existsSync14(path2)) return false;
   rmSync10(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
-var seenPath = (home = homedir4()) => join22(home, ".cache", "bsf", "sent-corrections.json");
+var seenPath = (home = homedir4()) => join21(home, ".cache", "bsf", "sent-corrections.json");
 function readSent(path2 = seenPath()) {
   let doc;
   try {
@@ -25169,11 +25601,11 @@ function renderSent(sent) {
 }
 
 // src/local/memex-bin.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { spawn as spawn5 } from "node:child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync16, mkdirSync as mkdirSync11, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync15, mkdirSync as mkdirSync11, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir5, tmpdir as tmpdir9 } from "node:os";
-import { join as join23 } from "node:path";
+import { join as join22 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
   { platform: "win32", arch: "x64", file: "memex-0.36.0-windows-x86_64.zip", sha256: "f834c651c27f5b4d0a17ba36d791841c262986c4f04cd7b3cf89bf83b74d5afe" },
@@ -25196,14 +25628,14 @@ function runCmd(bin, args) {
   });
 }
 async function memexVersionOk(binary) {
-  if (!existsSync16(binary)) return false;
+  if (!existsSync15(binary)) return false;
   const r = await runCmd(binary, ["--version"]);
   return r.code === 0 && r.stdout.includes(MEMEX_VERSION);
 }
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
-  for (const e of readdirSync6(dir, { withFileTypes: true })) {
-    const full = join23(dir, e.name);
+  for (const e of readdirSync5(dir, { withFileTypes: true })) {
+    const full = join22(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
       if (nested) return nested;
@@ -25212,17 +25644,17 @@ function findBinary(dir) {
   return null;
 }
 async function ensureMemex(home = homedir5()) {
-  const dir = join23(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join23(dir, process.platform === "win32" ? "memex.exe" : "memex");
+  const dir = join22(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join22(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
   mkdirSync11(dir, { recursive: true });
-  const archive = join23(tmpdir9(), asset.file);
+  const archive = join22(tmpdir9(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  const digest = createHash3("sha256").update(bytes).digest("hex");
+  const digest = createHash2("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) throw new Error(`memex sha256 mismatch: got ${digest}, expected ${asset.sha256}`);
   writeFileSync14(archive, bytes);
   await runCmd("tar", ["-xf", archive, "-C", dir]);
@@ -25238,10 +25670,10 @@ async function ensureMemex(home = homedir5()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
-var consentFilePath = (home = homedir6()) => join24(home, ".config", "bsf", "local-hook.json");
+var consentFilePath = (home = homedir6()) => join23(home, ".config", "bsf", "local-hook.json");
 function readLocalConsents(home = homedir6()) {
   const file = consentFilePath(home);
-  if (!existsSync17(file)) return [];
+  if (!existsSync16(file)) return [];
   try {
     const parsed = JSON.parse(readFileSync15(file, "utf8"));
     return Array.isArray(parsed.consents) ? parsed.consents : [];
@@ -25257,18 +25689,18 @@ function writeLocalConsents(consents, home = homedir6()) {
 }
 function resolveGitHooksDir(repoPath) {
   try {
-    const custom = execFileSync8("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const custom = execFileSync7("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
-  return join24(repoPath, ".git", "hooks");
+  return join23(repoPath, ".git", "hooks");
 }
 function removeGitHookBlock(content) {
   return content.replace(new RegExp(`\\r?\\n?${HOOK_START}[\\s\\S]*?${HOOK_END}\\r?\\n?`, "g"), "\n");
 }
 function injectGitHook(hookFile, snippet) {
   mkdirSync12(dirname4(hookFile), { recursive: true });
-  const existing = existsSync17(hookFile) ? readFileSync15(hookFile, "utf8") : "#!/bin/sh\n";
+  const existing = existsSync16(hookFile) ? readFileSync15(hookFile, "utf8") : "#!/bin/sh\n";
   const next = `${removeGitHookBlock(existing).trimEnd()}
 
 ${HOOK_START}
@@ -25289,9 +25721,9 @@ function installLocalHook(opts) {
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
   const posixRepo = absRepo.replace(/\\/g, "/");
-  injectGitHook(join24(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
+  injectGitHook(join23(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
-    injectGitHook(join24(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
+    injectGitHook(join23(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }
   return `Installed universal memex local-hook for ${opts.repo} (covers all 21+ harnesses via background git hook).`;
 }
@@ -25300,11 +25732,27 @@ function uninstallLocalHook(repoPath, home = homedir6()) {
   writeLocalConsents(readLocalConsents(home).filter((c) => resolve3(c.repoPath) !== absRepo), home);
   const hooksDir = resolveGitHooksDir(absRepo);
   for (const name of ["post-commit", "pre-push"]) {
-    const file = join24(hooksDir, name);
-    if (!existsSync17(file)) continue;
+    const file = join23(hooksDir, name);
+    if (!existsSync16(file)) continue;
     writeFileSync15(file, removeGitHookBlock(readFileSync15(file, "utf8")), "utf8");
   }
   return `Removed local-hook for ${absRepo}.`;
+}
+async function uploadCorrection(store, rec) {
+  await store.data.updateJson(
+    "hooks/said.json",
+    (cur) => ({
+      next: {
+        ...cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {},
+        records: [
+          ...cur?.records ?? [],
+          { key: rec.key, at: rec.at, by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2e3) }
+        ].slice(-200)
+      },
+      result: void 0
+    }),
+    `hooks: sync local correction (${rec.key.slice(0, 8)})`
+  );
 }
 async function syncMemexCorrections(opts) {
   const absRepo = resolve3(opts.repoPath);
@@ -25322,12 +25770,12 @@ async function syncMemexCorrections(opts) {
   }
   if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
   try {
-    execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
+    execFileSync7(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
   } catch {
   }
   let sessionsRaw = "[]";
   try {
-    sessionsRaw = execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
+    sessionsRaw = execFileSync7(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
   } catch {
     return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" };
   }
@@ -25344,7 +25792,7 @@ async function syncMemexCorrections(opts) {
     if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
     let detailRaw = "";
     try {
-      detailRaw = execFileSync8(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
+      detailRaw = execFileSync7(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
     } catch {
       continue;
     }
@@ -25360,7 +25808,13 @@ async function syncMemexCorrections(opts) {
       const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
       if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
       const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      if (opts.onCapture) await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+      if (opts.onCapture) {
+        try {
+          await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+        } catch {
+          continue;
+        }
+      }
       markSent(res.key, void 0, { at: nowIso, title: firstLine, repo: opts.repo });
       captured++;
     }
@@ -25403,7 +25857,7 @@ function strFlag(flags, key) {
 function detectRepoSlug(cwd) {
   if (process.env["GITHUB_REPOSITORY"]) return process.env["GITHUB_REPOSITORY"];
   try {
-    const url = execFileSync9("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync8("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
     if (m?.[1]) return m[1];
   } catch {
@@ -25453,8 +25907,8 @@ function printHelp() {
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
-    const versionFile = join25(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
-    const out = existsSync18(versionFile) ? readFileSync16(versionFile, "utf8").trim() : VERSION;
+    const versionFile = join24(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
+    const out = existsSync17(versionFile) ? readFileSync16(versionFile, "utf8").trim() : VERSION;
     process.stdout.write(`${out}
 `);
     return 0;
@@ -25467,7 +25921,7 @@ async function main() {
   const repoDir = strFlag(flags, "repo-path") ?? process.cwd();
   switch (cmd) {
     case "schema-surface": {
-      const frozenPath = join25(SCHEMA_DIR, SURFACE_FILE);
+      const frozenPath = join24(SCHEMA_DIR, SURFACE_FILE);
       const live = surfaceForDirectory(SCHEMA_DIR);
       if (flags["freeze"] === true) {
         const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -25476,7 +25930,7 @@ async function main() {
 `);
         return 0;
       }
-      if (!existsSync18(frozenPath)) {
+      if (!existsSync17(frozenPath)) {
         process.stderr.write(`${frozenPath} does not exist; run bsf schema-surface --freeze
 `);
         return 1;
@@ -25522,10 +25976,12 @@ async function main() {
         return r.ok ? 0 : 1;
       }
       if (sub === "run-prose") {
-        const apiKey = process.env["ANTHROPIC_API_KEY"] ?? "";
-        if (!apiKey) throw new Error("ANTHROPIC_API_KEY is required for run-prose.");
         const cfg = loadFactoryConfig(repoDir);
-        const r = await runProseGuardrails({ repoDir, changedFiles: changed, list, apiKey, model: cfg.models.prose });
+        const harness = resolveHarness(cfg);
+        if (!hasHarnessAuth(harness)) {
+          throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
+        }
+        const r = await runProseGuardrails({ repoDir, changedFiles: changed, list, harness, model: cfg.models.prose });
         for (const f of r.failures) process.stderr.write(`FAIL ${f.id}: ${f.detail}
 `);
         return r.ok ? 0 : 1;
@@ -25592,9 +26048,21 @@ async function main() {
       }
       if (flags["install"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+        let isPublic = false;
+        try {
+          const isPrivate = execFileSync8("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+            cwd: repoDir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            timeout: 1e4
+          }).trim();
+          if (isPrivate === "false") isPublic = true;
+        } catch {
+        }
         const msg = installLocalHook({
           repo,
           repoPath: repoDir,
+          isPublic,
           allowPublic: flags["allow-public"] === true,
           withChecks: flags["with-checks"] === true
         });
@@ -25604,7 +26072,22 @@ async function main() {
       }
       if (flags["sync"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        const res = await syncMemexCorrections({ repo, repoPath: repoDir, force: flags["force"] === true });
+        const targetPath = strFlag(flags, "repo-path") ?? repoDir;
+        let store = null;
+        try {
+          const gh = await makeGitHubClient(repo);
+          store = new FactoryStore(gh);
+        } catch {
+        }
+        const res = await syncMemexCorrections({
+          repo,
+          repoPath: targetPath,
+          force: flags["force"] === true,
+          onCapture: async (rec) => {
+            if (!store) throw new Error("GitHub authentication unavailable for local-hook upload.");
+            await uploadCorrection(store, rec);
+          }
+        });
         process.stdout.write(`memex-sync: scanned ${res.scannedSessions} session(s), captured ${res.captured}${res.skippedReason ? ` (${res.skippedReason})` : ""}
 `);
         return 0;
@@ -25618,7 +26101,13 @@ async function main() {
       const issueStr = strFlag(flags, "issue");
       const chatId = strFlag(flags, "chat-id");
       const inboxId = strFlag(flags, "inbox-id");
-      const messageText = strFlag(flags, "message");
+      const issueEvent = strFlag(flags, "message") ? null : readIssueEvent(process.env, loadPolicyConfig(repoDir));
+      if (issueEvent && "skip" in issueEvent) {
+        process.stdout.write(`${issueEvent.skip}
+`);
+        return 0;
+      }
+      const messageText = strFlag(flags, "message") ?? issueEvent?.message;
       await runChiefOfStaff({
         gh,
         repoDir,
@@ -25637,12 +26126,17 @@ async function main() {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const workItemId = strFlag(flags, "work-item");
       if (!workItemId) throw new Error("--work-item is required.");
+      const gh = await makeGitHubClient(repo);
+      if (flags["mark-aborted"] === true) {
+        const reason = strFlag(flags, "reason") ?? "The workflow job stopped or timed out before finishing.";
+        const updated = await markWorkItemAborted({ gh, workItemId, reason });
+        process.stdout.write(updated ? `Marked ${workItemId} as aborted.
+` : `${workItemId} already finished.
+`);
+        return 0;
+      }
       const cfg = loadFactoryConfig(repoDir);
       const harness = resolveHarness(cfg);
-      if (!hasHarnessAuth(harness)) {
-        throw new Error(`Missing auth for configured harness (${harness.label}). Set FACTORY_HARNESS_AUTH or run \`./.factory/bin/bsf connect\`.`);
-      }
-      const gh = await makeGitHubClient(repo);
       const appPrivateKey = process.env["FACTORY_APP_PRIVATE_KEY"];
       const githubToken = process.env["GITHUB_TOKEN"];
       const run2 = await runWorkSupervisor({
@@ -25655,7 +26149,7 @@ async function main() {
         ...githubToken ? { githubToken } : {},
         actionsRunId: process.env["GITHUB_RUN_ID"] ? Number(process.env["GITHUB_RUN_ID"]) : null
       });
-      const costText = run2.billing_mode === "subscription" ? "subscription" : run2.billing_mode === "credits" ? "credits" : `$${run2.cost_usd.toFixed(2)}`;
+      const costText = run2.billing_mode === "subscription" ? `Included (~$${run2.cost_usd.toFixed(2)} est.)` : run2.billing_mode === "credits" ? "credits" : `$${run2.cost_usd.toFixed(2)}`;
       process.stdout.write(`Run ${run2.id}: ${run2.outcome} (${costText}, ${run2.duration_sec}s)
 `);
       return run2.outcome === "passed" ? 0 : 1;
@@ -25780,10 +26274,10 @@ async function main() {
       const pipeline = strFlag(flags, "pipeline") ?? "product_work";
       const specPath = strFlag(flags, "spec");
       const noLlm = Boolean(flags["no-llm"]);
-      const specMarkdown = specPath && existsSync18(specPath) ? readFileSync16(specPath, "utf8") : title;
-      const diffShort = execFileSync9("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffStatText = execFileSync9("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffExcerpt = execFileSync9("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const specMarkdown = specPath && existsSync17(specPath) ? readFileSync16(specPath, "utf8") : title;
+      const diffShort = execFileSync8("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync8("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync8("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
       const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
       const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
       const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
@@ -25806,7 +26300,7 @@ async function main() {
         repo = detectRepoSlug(repoDir);
       } catch {
       }
-      let model = "claude-sonnet-4-5";
+      let model = "sonnet";
       let harness = resolveHarness(null);
       try {
         const cfg = loadFactoryConfig(repoDir);
@@ -25856,13 +26350,13 @@ async function main() {
       const harness = resolveHarness(cfg);
       const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
       if (staleModels.length > 0) {
-        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.
+        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. opus / sonnet) or run \`./.factory/bin/bsf connect\`.
 `);
       }
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        const varsOut = execFileSync9("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
-        const secretsOut = execFileSync9("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const varsOut = execFileSync8("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const secretsOut = execFileSync8("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
         const missing = [];
         if (!/^FACTORY_APP_ID\b/m.test(varsOut)) missing.push("variable FACTORY_APP_ID");
         if (!/^FACTORY_APP_PRIVATE_KEY\b/m.test(secretsOut)) missing.push("secret FACTORY_APP_PRIVATE_KEY");
