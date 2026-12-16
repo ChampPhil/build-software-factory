@@ -15,7 +15,7 @@ export default function NotFound() {
       </header>
       <div className="acts">
         <Link className="btn go" href="/">
-          Go to the briefing
+          Go to Chief of Staff
         </Link>
         <Link className="btn" href="/requests/">
           See the requests

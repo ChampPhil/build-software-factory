@@ -12,7 +12,7 @@ import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
 import { reasonText, routingSentence } from "@/lib/reasons";
 import { workItemOfNeed } from "@/lib/truth";
 import {
-  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
+  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, formatCost, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
 } from "@/lib/view";
 import type { RunFile, WorkItemDoc } from "@/lib/types";
 import type { IssueSummary } from "@/lib/github";
@@ -134,7 +134,7 @@ function OneRequest() {
       </main>
     );
   }
-  if (ledger.state === "error") return <main className="wrap"><Problem error={ledger.error} retry={ledger.retry} /></main>;
+  if (ledger.state === "error" && stateDoc === null) return <main className="wrap"><Problem error={ledger.error} retry={ledger.retry} /></main>;
   if (request === undefined) {
     const label = id !== "" ? id : `#${issueNum}`;
     return <Missing why={`There's no request called ${label} in the factory's records. It may be older than the records kept here.`} />;
@@ -279,7 +279,8 @@ function Missing({ why }: { why: string }) {
 }
 
 function fromDoc(doc: WorkItemDoc, issues: readonly IssueSummary[]): Request {
-  const issue = issueOf(doc.source.ref);
+  const v2Issue = (doc as unknown as { issue?: unknown }).issue;
+  const issue = issueOf(doc.source?.ref) ?? (typeof v2Issue === "number" ? v2Issue : null);
   return {
     id: doc.id,
     title: titleOf(doc, issues.find((i) => i.number === issue), doc.id),
@@ -314,8 +315,8 @@ function Callout({ request: r }: { request: Request }) {
           ))}
         </ul>
         <div className="acts">
-          <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Asked the factory to try again.", `retry:${r.id}`)}>
-            Ask the factory to try again
+          <button className="btn go" type="button" disabled={held(`retry:${r.id}`)} onClick={() => void act(() => client.retryRequest(r.id), "Asked the factory to try again.", `retry:${r.id}`)}>
+            {held(`retry:${r.id}`) ? "Starting…" : "Ask the factory to try again"}
           </button>
           <DropButton id={r.id} />
         </div>
@@ -332,8 +333,8 @@ function Callout({ request: r }: { request: Request }) {
           {since === undefined ? " for hours" : ` for ${dur((Date.now() - Date.parse(since)) / 1000)}`}. It is probably stuck or was cancelled on GitHub.
         </p>
         <div className="acts">
-          <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
-            Retry now
+          <button className="btn go" type="button" disabled={held(`retry:${r.id}`)} onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
+            {held(`retry:${r.id}`) ? "Starting…" : "Retry now"}
           </button>
           <DropButton id={r.id} />
         </div>
@@ -359,8 +360,8 @@ function Callout({ request: r }: { request: Request }) {
               Reply and retry
             </button>
           )}
-          <button className="btn" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again from the first attempt.", `retry:${r.id}`)}>
-            Try again as it is
+          <button className="btn" type="button" disabled={held(`retry:${r.id}`)} onClick={() => void act(() => client.retryRequest(r.id), "Started again from the first attempt.", `retry:${r.id}`)}>
+            {held(`retry:${r.id}`) ? "Starting…" : "Try again as it is"}
           </button>
           <DropButton id={r.id} />
         </div>
@@ -408,8 +409,8 @@ function Callout({ request: r }: { request: Request }) {
           <h2>Attempt {r.requeues} hit a snag</h2>
           <Prose className="voice small" text={r.last_error} />
           <div className="acts">
-            <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
-              Retry now
+            <button className="btn go" type="button" disabled={held(`retry:${r.id}`)} onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
+              {held(`retry:${r.id}`) ? "Starting…" : "Retry now"}
             </button>
             {!r.id.startsWith("issue-") && <DropButton id={r.id} />}
           </div>
@@ -474,17 +475,18 @@ function Callout({ request: r }: { request: Request }) {
 }
 
 function DropButton({ id }: { id: string }) {
-  const { client, act, ask } = useApp();
+  const { client, act, ask, held } = useApp();
   return (
     <button
       className="btn quiet"
       type="button"
+      disabled={held(`dropped:${id}`)}
       onClick={() => void (async () => {
         const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
         if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
       })()}
     >
-      Drop the request
+      {held(`dropped:${id}`) ? "Dropping…" : "Drop the request"}
     </button>
   );
 }
@@ -502,7 +504,7 @@ function ReopenButton({ issue }: { issue: number }) {
 }
 
 function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
-  const { client, act, ask, issues, repo, held, heldAll, needs } = useApp();
+  const { client, act, ask, issues, repo, held, heldAll, needs, settings } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   // The kind of work the person just chose shows at once, until the factory's records agree.
   const movedTo = Object.keys(heldAll).filter((k) => k.startsWith(`moved:${r.id}:`)).sort((a, b) => (heldAll[a] ?? 0) - (heldAll[b] ?? 0)).at(-1)?.slice(`moved:${r.id}:`.length);
@@ -578,7 +580,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
             </dd>
           </>
         )}
-        {doc !== null && (
+        {doc !== null && doc.source != null && (
           <>
             <dt>Asked by</dt>
             <dd>
@@ -600,7 +602,14 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
         )}
         <dt>Spent</dt>
         <dd>
-          {spent === 0 && runs > 0 && !going ? "Not measured yet" : `${usd(spent)} over ${runs} ${runs === 1 ? "run" : "runs"}${going ? ", with a step still running" : ""}`}
+          {(() => {
+            const billing =
+              settings.state === "ready" && /\bauth:\s*["']?subscription["']?/m.test(settings.data ?? "")
+                ? "subscription"
+                : undefined;
+            if (spent === 0 && runs > 0 && !going && billing === undefined) return "Not measured yet";
+            return `${formatCost(spent, billing)} over ${runs} ${runs === 1 ? "run" : "runs"}${going ? ", with a step still running" : ""}`;
+          })()}
         </dd>
         {doc?.goal !== undefined && (
           <>
@@ -634,8 +643,13 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
       <div className="side-acts">
         {r.issue !== null &&
           (CLOSED_STATUSES.includes(r.status) || r.status === "merged" ? (
-            <button className="btn" type="button" onClick={() => void act(() => client.setIssueState(r.issue!, "open"), `Reopened #${r.issue}.`, `issue-open:${r.issue}`)}>
-              Reopen the issue
+            <button
+              className="btn"
+              type="button"
+              disabled={held(`issue-open:${r.issue}`)}
+              onClick={() => void act(() => client.setIssueState(r.issue!, "open"), `Reopened #${r.issue}.`, `issue-open:${r.issue}`)}
+            >
+              {held(`issue-open:${r.issue}`) ? "Reopening…" : "Reopen the issue"}
             </button>
           ) : (
             <button
@@ -686,13 +700,19 @@ function Activity({ request: r, runs }: { request: Request; runs: readonly RunFi
   const doc = r.doc;
   const events: { at: string; who: string; text: string }[] = [];
   if (doc !== null) {
-    events.push({ at: doc.created_at, who: doc.source.actor === "factory" ? "The factory" : doc.source.actor, text: `Asked for this, from ${SOURCE[doc.source.kind] ?? doc.source.kind}.` });
+    if (doc.source != null) {
+      events.push({ at: doc.created_at, who: doc.source.actor === "factory" ? "The factory" : doc.source.actor, text: `Asked for this, from ${SOURCE[doc.source.kind] ?? doc.source.kind}.` });
+    } else {
+      events.push({ at: doc.created_at, who: "You", text: "Created from Chief of Staff chat." });
+    }
     if (doc.routing !== undefined) events.push({ at: doc.routing.at, who: doc.routing.by === "person" ? "A person" : "The factory", text: routingSentence(doc.routing, pipeName(doc.pipeline).toLowerCase()) });
     for (const o of doc.routing?.overrides ?? []) events.push({ at: o.at, who: o.by, text: `Moved it from ${pipeName(o.from).toLowerCase()} to ${pipeName(o.to).toLowerCase()}.` });
   }
   for (const x of runs) {
     events.push({ at: x.started_at, who: "The factory", text: `Started a run (${x.id}).` });
-    events.push({ at: x.ended_at, who: "The factory", text: `Finished: ${x.outcome.replace(/_/g, " ")}${x.pr != null ? `, PR #${x.pr}` : ""}, ${usd(x.cost_usd)}.` });
+    if (x.ended_at != null) {
+      events.push({ at: x.ended_at, who: "The factory", text: `Finished: ${x.outcome.replace(/_/g, " ")}${x.pr != null ? `, PR #${x.pr}` : ""}, ${usd(x.cost_usd)}.` });
+    }
   }
   if (r.merged_at !== null) events.push({ at: r.merged_at, who: "GitHub", text: `Merged${r.pr !== null ? ` #${r.pr}` : ""}.` });
   events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

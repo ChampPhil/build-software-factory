@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useActions, useFactoryState, useRun, useRunFiles, useProofReports, useWorkItems } from "@/lib/data";
 import { visibleRuns, type ListedRun } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
-import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
+import { ago, clock, dur, formatCost, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
@@ -36,8 +36,9 @@ function Runs() {
 const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolean }[] = [
   { id: "all", label: "All", fits: () => true },
   { id: "running", label: "In progress", fits: (o) => o === "running" || o === "queued" || o === "needs_info" || o === "in_conversation" },
-  { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" },
-  { id: "merged", label: "Merged", fits: (o) => o === "merged" },
+  { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" || o === "pr_open" },
+  { id: "merged", label: "Merged", fits: (o) => o === "merged" || o === "passed" },
+  { id: "blocked", label: "Blocked", fits: (o) => o === "blocked" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
   { id: "failed", label: "Failed", fits: (o) => o === "failed" || o === "cancelled" || o === "stalled" },
   { id: "other", label: "Other", fits: (o) => ["duplicate", "rejected", "no_action", "asked", "talked"].includes(o) },
@@ -57,10 +58,18 @@ function unmeasured(r: { outcome: string; duration_sec: number | null; cost: num
 
 /** Every time the factory worked on something: what it did, how long it took and what it cost. */
 function AllRuns() {
-  const { client, index, live, stalled, ready, ledger, issues, installed, pendingRequests, version } = useApp();
+  const { client, index, live, stalled, ready, ledger, issues, installed, pendingRequests, version, settings, factoryState: sharedState } = useApp();
   useTitle("Runs");
-  const factoryState = useFactoryState(client, version);
+  const localFactoryState = useFactoryState(sharedState ? null : client, version);
+  const factoryState = sharedState ?? localFactoryState;
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
+  const settingsText = settings.state === "ready" ? (settings.data ?? "") : "";
+  const configuredBilling: "subscription" | "credits" | "api_key" =
+    /\bauth:\s*["']?subscription["']?/m.test(settingsText)
+      ? "subscription"
+      : /\bdriver:\s*["']?copilot["']?/m.test(settingsText) && !/\bauth:\s*["']?api_key["']?/m.test(settingsText)
+        ? "credits"
+        : "api_key";
   const indexData = index.state === "ready" ? index.data : null;
   const ids = indexData?.recent_runs ?? [];
   const files = useRunFiles(client, ids.slice(0, 50));
@@ -92,6 +101,7 @@ function AllRuns() {
     }));
   const rows = [...legacyRows, ...stateRows];
   const stateItemById = new Map((stateDoc?.open_items ?? []).map((i) => [i.id, i]));
+  const stateRunById = new Map((stateDoc?.recent_runs ?? []).map((sr) => [sr.id, sr]));
   const stateRunByWorkItem = new Map((stateDoc?.recent_runs ?? []).map((sr) => [sr.work_item, sr]));
   const docs = useWorkItems(client, [...new Set(rows.filter((r) => r.source !== "pending").map((r) => r.work_item))]);
   const title = (r: (typeof rows)[number]): string => {
@@ -171,7 +181,7 @@ function AllRuns() {
                   <span role="cell">{pipelineOf(r)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
                   <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? (r.outcome === "running" ? `${since(r.started_at) || "just now"} so far` : "Not running") : dur(r.duration_sec)}</span>
-                  <span role="cell" className="r nw">{stateRunByWorkItem.get(r.work_item)?.billing_mode === "subscription" ? "Included" : stateRunByWorkItem.get(r.work_item)?.billing_mode === "credits" ? "Credits" : unmeasured(r) ? "Not measured" : usd(r.cost)}</span>
+                  <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : formatCost(r.cost, stateRunById.get(r.id)?.billing_mode ?? (r.outcome === "running" ? configuredBilling : undefined), { compact: true })}</span>
                 </Link>
               );
             })}
@@ -394,12 +404,18 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                 <dd>{clock(r.started_at)}</dd>
                 <dt>Ended</dt>
                 <dd>
-                  {clock(r.ended_at)}, after {dur(r.duration_sec)}
+                  {r.ended_at != null ? `${clock(r.ended_at)}${dur(r.duration_sec) ? `, after ${dur(r.duration_sec)}` : ""}` : "Still running"}
                 </dd>
                 <dt>Cost</dt>
-                <dd>{usd(r.cost_usd)}</dd>
+                <dd>{formatCost(r.cost_usd, (r as unknown as { billing_mode?: string }).billing_mode)}</dd>
                 <dt>Done by</dt>
-                <dd>{r.actor ? (r.actor.kind === "agent" ? (r.actor.harness ?? "an agent").replace(/-/g, " ") : (r.actor.login ?? "a person")) : "Factory agent"}</dd>
+                <dd>
+                  {(r as unknown as { harness_driver?: string }).harness_driver
+                    ? String((r as unknown as { harness_driver?: string }).harness_driver).replace(/-/g, " ")
+                    : r.actor
+                      ? (r.actor.kind === "agent" ? (r.actor.harness ?? "an agent").replace(/-/g, " ") : (r.actor.login ?? "a person"))
+                      : "Factory agent"}
+                </dd>
                 {r.pr != null && (
                   <>
                     <dt>Pull request</dt>

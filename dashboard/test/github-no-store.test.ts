@@ -13,7 +13,7 @@ const NOT_READS = new Set([
   "removeStandingGoal", "createIssue", "approvePull", "requestChanges", "comment", "addLabels", "mergePull",
   "setIssueState", "removeLabel", "rerunFailedJobs", "dropRequests", "retryRequest", "runWorkflowNow", "closePull",
   "createReviewComment", "cancelWorkflowRun", "putActionsSecret", "dispatchWorkflow", "writeInboxEnvelope",
-  "uploadMediaFiles", "dispatchFactoryChat", "dispatchFactoryWork", "rateLimit", "repo", "request",
+  "uploadMediaFiles", "dispatchFactoryChat", "dispatchFactoryWork", "sendV2Action", "rateLimit", "repo", "request",
 ]);
 
 // How to call each read. Every other method on the client must be listed above or here.
@@ -24,11 +24,13 @@ const READS: Record<string, (c: GitHubClient) => Promise<unknown>> = {
   getOrNull: (c) => c.getOrNull("repos/o/n"),
   fileFromRef: (c) => c.fileFromRef("a.json"),
   listFromRef: (c) => c.listFromRef("dir"),
+  listDirsFromRef: (c) => c.listDirsFromRef("steps"),
   fileFromRepo: (c) => c.fileFromRepo("a.json"),
   defaultBranch: (c) => c.defaultBranch(),
   mediaFile: (c) => c.mediaFile("a.png"),
   liveRefs: (c) => c.liveRefs(),
   readLiveStream: (c) => c.readLiveStream("run_test"),
+  listLiveStreams: (c) => c.listLiveStreams(),
   pulls: (c) => c.pulls(),
   issues: (c) => c.issues(),
   textFromRepo: (c) => c.textFromRepo("a.md"),

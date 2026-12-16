@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GitHubClient } from "@/lib/github";
 import type { RunAttemptRecord, RunProofMedia } from "@/lib/types";
+import { dur, formatCost } from "@/lib/view";
 import { JsxSandbox } from "./jsx-sandbox";
 
 export interface GroupedRunMedia {
@@ -52,7 +53,7 @@ function JsxMediaCard({
       .then(async (blob) => {
         if (!alive) return;
         if (!blob) {
-          setError("Interactive artifact was not found in refs/factory/media.");
+          setError("This interactive proof could not be found for this run.");
           return;
         }
         setCode(await blob.text());
@@ -251,7 +252,10 @@ export function RunProofGallery({
                 <div className="run-attempt-head">
                   <strong>Attempt {a.attempt}{a.candidate ? ` (Candidate ${a.candidate})` : ""}</strong>
                   <span className="muted small">
-                    Verifier: {a.verifier_verdict} · {a.duration_sec}s · ${a.cost_usd.toFixed(2)}
+                    Verifier: {a.verifier_verdict}
+                    {dur(a.duration_sec) ? ` · ${dur(a.duration_sec)}` : ""}
+                    {" · "}
+                    {formatCost(a.cost_usd, (a as unknown as { billing_mode?: string }).billing_mode, { compact: true })}
                   </span>
                 </div>
                 {a.builder_report.trim() && (

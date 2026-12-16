@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { dur, formatCost } from "@/lib/view";
 import {
   loadOptimisticChats,
   mergeOptimisticChats,
@@ -325,7 +327,7 @@ function SpecCard({
         <span className="muted small">
           {isApproved
             ? "Approved — pipeline queued and starting."
-            : "Edit in chat or approve directly to start the 1-VM pipeline."}
+            : "Edit in chat or approve directly to start the cloud build."}
         </span>
         <button
           type="button"
@@ -353,13 +355,17 @@ function DefinitionEditCard({
   const [openFile, setOpenFile] = useState<string | null>(edit.edits[0]?.path ?? null);
   const [applying, setApplying] = useState(false);
   const [appliedLocal, setAppliedLocal] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const isDone = Boolean(edit.applied_pr || edit.applied_sha || appliedLocal);
 
   const handleApply = async () => {
     setApplying(true);
+    setApplyError(null);
     try {
       await onApply();
       setAppliedLocal(true);
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : "Could not apply this edit. Try again.");
     } finally {
       setApplying(false);
     }
@@ -394,7 +400,9 @@ function DefinitionEditCard({
       </div>
       {!isDone && (
         <div className="chat-spec-foot">
-          <span className="muted small">Validated against policy &amp; JSON schemas.</span>
+          <span className={applyError ? "small" : "muted small"} style={applyError ? { color: "var(--stop)" } : undefined}>
+            {applyError ?? "Validated against policy & JSON schemas."}
+          </span>
           <button type="button" className="btn go small" disabled={disabled || applying} onClick={() => void handleApply()}>
             <Check size={14} />
             <span>{applying ? "Applying…" : "Apply Edit"}</span>
@@ -409,12 +417,14 @@ function LivePipelineCard({
   client,
   item,
   liveId,
+  billingMode,
   onSteer,
   onOpenXray,
 }: {
   readonly client: GitHubClient | null;
   readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null };
   readonly liveId: string | null;
+  readonly billingMode?: string | null | undefined;
   readonly onSteer: (runId: string, note: string) => Promise<void>;
   readonly onOpenXray?: () => void;
 }) {
@@ -448,14 +458,14 @@ function LivePipelineCard({
           <span className="chat-pipe-badge">{item.pipeline.replace("_", " ")}</span>
         </div>
         <div className="chat-run-meta">
-          <span>${(live?.spent_usd ?? item.spent_usd).toFixed(2)}</span>
+          <span>{formatCost(live?.spent_usd ?? item.spent_usd, billingMode, { compact: true })}</span>
           {item.pr && (
             <Link href={`/request/?id=${encodeURIComponent(item.id)}&tab=pr`} className="chat-pr-link">
               <GitPullRequest size={14} /> PR #{item.pr}
             </Link>
           )}
           {onOpenXray ? (
-            <button type="button" className="link small" onClick={onOpenXray}>X-Ray</button>
+            <button type="button" className="link small" onClick={onOpenXray}>Run log</button>
           ) : liveId ? (
             <Link href={`/runs/?id=${encodeURIComponent(liveId)}`} className="link small">Live run</Link>
           ) : (
@@ -468,7 +478,12 @@ function LivePipelineCard({
         <div className="chat-run-live">
           <div className="chat-run-stage">
             <span className="chat-pulse-dot" />
-            <span>{live.stage}{live.attempt ? ` · Attempt ${live.attempt}/${live.max_attempts ?? 3}` : ""}</span>
+            <span>
+              {live.stage}
+              {live.attempt && !live.stage.toLowerCase().includes("attempt")
+                ? ` · Attempt ${live.attempt}/${live.max_attempts ?? 3}`
+                : ""}
+            </span>
           </div>
           {live.lines.length > 0 && (
             <div className="chat-run-last">{live.lines[live.lines.length - 1]?.text}</div>
@@ -497,17 +512,20 @@ function LivePipelineCard({
 function PipelineResultView({
   client,
   result,
+  billingMode,
   onOpenXray,
   onQuickReply,
   onLightbox,
 }: {
   readonly client: GitHubClient | null;
   readonly result: PipelineResultCard;
+  readonly billingMode?: string | null | undefined;
   readonly onOpenXray: () => void;
   readonly onQuickReply: (prompt: string) => void;
   readonly onLightbox: (url: string, name: string) => void;
 }) {
   const gates = result.gates;
+  const durationLabel = dur(result.duration_sec);
   return (
     <div className={`chat-result-card res-${result.outcome}`}>
       <div className="chat-run-top">
@@ -517,13 +535,13 @@ function PipelineResultView({
           <span className="chat-pipe-badge">{result.pipeline.replace("_", " ")}</span>
         </div>
         <div className="chat-run-meta">
-          <span>${result.cost_usd.toFixed(2)} · {result.duration_sec}s</span>
+          <span>{formatCost(result.cost_usd, billingMode, { compact: true })}{durationLabel ? ` · ${durationLabel}` : ""}</span>
           {result.pr && (
             <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}&tab=pr`} className="chat-pr-link">
               <GitPullRequest size={14} /> PR #{result.pr}
             </Link>
           )}
-          <button type="button" className="link small" onClick={onOpenXray}>X-Ray</button>
+          <button type="button" className="link small" onClick={onOpenXray}>Run log</button>
         </div>
       </div>
 
@@ -616,10 +634,12 @@ export function ChatWorkspace() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  // Sync initial activeChatId from URL (?id=...) or sessionStorage (unless ?new=1)
+  // Sync activeChatId from URL (?new=1, ?id=..., ?prefill=...) or sessionStorage
+  const searchParams = useSearchParams();
+  const searchKey = searchParams.toString();
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(searchKey || window.location.search);
     const storageKey = `bsf:active-chat:${app.repo ?? "default"}`;
     const prefill = params.get("prefill");
     if (prefill) setInput(prefill);
@@ -641,7 +661,7 @@ export function ChatWorkspace() {
       const saved = sessionStorage.getItem(storageKey);
       if (saved) setActiveChatId(saved);
     } catch { /* ignore */ }
-  }, [app.repo]);
+  }, [app.repo, searchKey]);
 
   const selectChat = useCallback((id: string | null) => {
     setActiveChatId(id);
@@ -701,19 +721,33 @@ export function ChatWorkspace() {
   const mergedTurns = useMemo(() => {
     const base = chatDoc?.turns ?? [];
     const ids = new Set(base.map((t) => t.id));
-    const persistedUserTexts = new Set(base.filter((t) => t.role === "user").map((t) => t.text.trim()));
+    const isPersistedUserTurn = (opt: ChatTurn) =>
+      opt.role === "user" &&
+      base.some(
+        (b) =>
+          b.role === "user" &&
+          b.text.trim() === opt.text.trim() &&
+          Math.abs(Date.parse(b.at) - Date.parse(opt.at)) < 120_000,
+      );
     return [
       ...base,
-      ...optimisticTurns.filter((t) => !ids.has(t.id) && !(t.role === "user" && persistedUserTexts.has(t.text.trim()))),
+      ...optimisticTurns.filter((t) => !ids.has(t.id) && !isPersistedUserTurn(t)),
     ];
   }, [chatDoc, optimisticTurns]);
 
   useEffect(() => {
     if (!chatDoc) return;
     const persistedIds = new Set(chatDoc.turns.map((t) => t.id));
-    const persistedUserTexts = new Set(chatDoc.turns.filter((t) => t.role === "user").map((t) => t.text.trim()));
+    const isPersistedUserTurn = (opt: ChatTurn) =>
+      opt.role === "user" &&
+      chatDoc.turns.some(
+        (b) =>
+          b.role === "user" &&
+          b.text.trim() === opt.text.trim() &&
+          Math.abs(Date.parse(b.at) - Date.parse(opt.at)) < 120_000,
+      );
     setOptimisticTurns((prev) =>
-      prev.filter((t) => !persistedIds.has(t.id) && !(t.role === "user" && persistedUserTexts.has(t.text.trim()))),
+      prev.filter((t) => !persistedIds.has(t.id) && !isPersistedUserTurn(t)),
     );
     const lastTurn = chatDoc.turns[chatDoc.turns.length - 1];
     if (
@@ -1051,7 +1085,22 @@ export function ChatWorkspace() {
           </div>
           {state && (
             <div className="chat-foot-metrics">
-              <span>${state.metrics.total_cost_usd_30d.toFixed(2)} (30d)</span>
+              <span>
+                {(() => {
+                  const settingsText = app.settings.state === "ready" ? (app.settings.data ?? "") : "";
+                  const billing = /\bauth:\s*["']?subscription["']?/m.test(settingsText)
+                    ? "subscription"
+                    : /\bdriver:\s*["']?copilot["']?/m.test(settingsText) && !/\bauth:\s*["']?api_key["']?/m.test(settingsText)
+                      ? "credits"
+                      : "api_key";
+                  const liveExtra = app.liveStreams?.state === "ready"
+                    ? app.liveStreams.data
+                        .filter((d) => d.kind === "work" && !state.recent_runs.some((r) => r.id === d.id))
+                        .reduce((s, d) => s + d.spent_usd, 0)
+                    : 0;
+                  return `${formatCost(state.metrics.total_cost_usd_30d + liveExtra, billing, { compact: true })} (30d)`;
+                })()}
+              </span>
               <span>{state.open_items.length} open</span>
             </div>
           )}
@@ -1099,7 +1148,18 @@ export function ChatWorkspace() {
                 {!(isMobile && (composerFocused || input.trim().length > 0)) && (
                   <div className="chat-starters">
                     {STARTERS.map((s) => (
-                      <button key={s.label} type="button" className="chat-starter-chip" onClick={() => void sendMessage(s.prompt)}>
+                      <button
+                        key={s.label}
+                        type="button"
+                        className="chat-starter-chip"
+                        onClick={() => {
+                          if (app.demo) {
+                            app.toast("Demo mode is read-only — sign in to send messages to Chief of Staff.");
+                            return;
+                          }
+                          void sendMessage(s.prompt);
+                        }}
+                      >
                         <strong>{s.label}</strong>
                         <span>{s.prompt}</span>
                       </button>
@@ -1197,6 +1257,12 @@ export function ChatWorkspace() {
                               client={client}
                               item={cardItem}
                               liveId={matchingLive?.run ?? recentRun?.id ?? null}
+                              billingMode={
+                                recentRun?.billing_mode ??
+                                (app.settings.state === "ready" && /\bauth:\s*["']?subscription["']?/m.test(app.settings.data ?? "")
+                                  ? "subscription"
+                                  : undefined)
+                              }
                               onSteer={steerRun}
                               {...(recentRun
                                 ? {
@@ -1213,6 +1279,12 @@ export function ChatWorkspace() {
                             <PipelineResultView
                               client={client}
                               result={turn.pipeline_result}
+                              billingMode={
+                                state?.recent_runs.find((r) => r.id === turn.pipeline_result!.run_id)?.billing_mode ??
+                                (app.settings.state === "ready" && /\bauth:\s*["']?subscription["']?/m.test(app.settings.data ?? "")
+                                  ? "subscription"
+                                  : undefined)
+                              }
                               onOpenXray={() => setXray({ path: `runs/${turn.pipeline_result!.run_id}/trajectories/builder-attempt-1.jsonl.gz`, title: turn.pipeline_result!.title })}
                               onQuickReply={(p) => void sendMessage(p)}
                               onLightbox={(url, name) => setLightbox({ url, name })}

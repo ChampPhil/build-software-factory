@@ -19,30 +19,54 @@ import { useEffect, useId, useState } from "react";
  *
  * source: the Mermaid text, as written in a ```mermaid block.
  */
+function isDarkTheme(): boolean {
+  if (typeof document === "undefined") return false;
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "dark") return true;
+  if (attr === "light") return false;
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
+}
+
 export function Diagram({ source }: { source: string }) {
   const id = `d${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [dark, setDark] = useState(isDarkTheme);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const sync = () => setDark(isDarkTheme());
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    mq?.addEventListener("change", sync);
+    return () => {
+      obs.disconnect();
+      mq?.removeEventListener("change", sync);
+    };
+  }, []);
+
   useEffect(() => {
     let alive = true;
+    const renderId = `${id}${dark ? "dk" : "lt"}`;
     void import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral", fontFamily: "inherit", suppressErrorRendering: true });
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "neutral", fontFamily: "inherit", suppressErrorRendering: true });
         const text = tidyMermaid(source);
         await mermaid.parse(text);
-        const out = await mermaid.render(id, text);
+        const out = await mermaid.render(renderId, text);
         if (alive) setSvg(out.svg);
       })
       .catch(() => {
         // Whatever Mermaid started drawing into the page is taken away again.
-        document.getElementById(id)?.remove();
-        document.getElementById(`d${id}`)?.remove();
+        document.getElementById(renderId)?.remove();
+        document.getElementById(`d${renderId}`)?.remove();
         if (alive) setFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, [id, source]);
+  }, [id, source, dark]);
   if (svg === null) {
     return (
       <figure className="diagram" aria-busy={!failed}>

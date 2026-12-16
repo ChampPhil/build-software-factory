@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import type { LiveDoc, StateDoc } from "@bsf/shared";
 import type { GitHubClient, IssueSummary, PullSummary } from "@/lib/github";
 import { GitHubHttpError } from "@/lib/github";
 import type { Loaded } from "@/lib/data";
@@ -27,6 +28,10 @@ export interface App {
   readonly bump: () => void;
   readonly index: Loaded<IndexFile | null>;
   readonly ledger: Loaded<LedgerFile | null>;
+  /** Single shared v2 factory state (`state.json` on `refs/factory/data`). */
+  readonly factoryState?: Loaded<StateDoc | null>;
+  /** Active v2 live stream docs (`refs/factory/live/*`), polled every 5s. */
+  readonly liveStreams?: Loaded<readonly LiveDoc[]>;
   /**
    * Runs that are really going: live files with finished, over-and-done and stale ones removed (see `settleLive`).
    * Stays `loading` until the ledger and index have been read too, so a page never judges a live file against nothing.

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { explain, useApp } from "@/components/app";
 import { Bar, Check, Loading, Problem, Spin } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { useWaitingSettings, type WaitingSetting } from "@/lib/data";
 import {
   countEnvKeys,
@@ -57,6 +58,7 @@ interface SaveNotice {
  */
 export default function EnvScreen() {
   const app = useApp();
+  useTitle("Environment settings");
   const settings = useWaitingSettings(app.client, app.version);
   const rows = useMemo(
     () => sortWaitingSettings(settings.state === "ready" ? (settings.data?.names ?? []) : []),
@@ -190,9 +192,13 @@ export default function EnvScreen() {
         await app.client.putActionsSecret("FACTORY_SANDBOX_ENV", sealEnv(fileText, key.key), key.key_id);
       }
       const branch = await app.client.defaultBranch();
-      await app.client.dispatchWorkflow("factory-env-decide.yml", branch, {
-        decisions: JSON.stringify({ use, fake, ignore, undo }),
-      });
+      try {
+        await app.client.dispatchWorkflow("factory-env-decide.yml", branch, {
+          decisions: JSON.stringify({ use, fake, ignore, undo }),
+        });
+      } catch {
+        await app.client.dispatchIntake("env_decide", "Environment decisions", JSON.stringify({ use, fake, ignore, undo }));
+      }
       setSent((current) => ({ ...current, ...choice }));
       setChoice({});
       clearEnvFile();
@@ -246,7 +252,7 @@ export default function EnvScreen() {
           </p>
           <div className="acts">
             <Link className="btn small" href="/">
-              Return to briefing
+              Return to chat
             </Link>
           </div>
         </section>

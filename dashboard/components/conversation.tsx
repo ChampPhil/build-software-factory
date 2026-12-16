@@ -93,7 +93,7 @@ export function Conversation({ request }: { request: Request }) {
       return { at: p.created_at, by: "You", title: p.title.trim(), kind: kindLabel(p.kind, p.pipeline), details: (p.details ?? "").trim(), goal: (p.goal ?? "").trim() };
     }
     const parsed = parseRequestSubmission(request.doc?.title ?? issueSummary?.title ?? request.title, request.doc?.body ?? issueSummary?.body ?? null, request.doc?.goal ?? null);
-    const actor = request.doc?.source.actor ?? issueSummary?.user?.login ?? "You";
+    const actor = request.doc?.source?.actor ?? issueSummary?.user?.login ?? "You";
     return {
       at: request.created_at ?? issueSummary?.created_at ?? "",
       by: actor === "factory" ? "The factory" : actor,

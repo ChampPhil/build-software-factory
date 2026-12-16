@@ -75,7 +75,17 @@ function groupOf(file: string): (typeof GROUPS)[number] {
  *
  * issues: the open health issues; closeOne and closeMany close them on GitHub.
  */
-function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { number: number; title: string; html_url: string }[]; closeOne: (n: number) => void; closeMany: (ns: readonly number[]) => void }) {
+function HealthIssues({
+  issues,
+  held,
+  closeOne,
+  closeMany,
+}: {
+  issues: readonly { number: number; title: string; html_url: string }[];
+  held: (key: string) => boolean;
+  closeOne: (n: number) => void;
+  closeMany: (ns: readonly number[]) => void;
+}) {
   const groups = new Map<string, typeof issues[number][]>();
   for (const i of issues) {
     const key = i.title.replace(/^\[aw\]\s*/i, "").replace(/\s*[-\u2013\u2014:]?\s*#?\d+\s*$/, "").trim() || i.title;
@@ -90,8 +100,13 @@ function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { numb
             <b>{name}</b>
             <span className="part-count">{list.length}</span>
             {list.length > 1 && (
-              <button className="btn small quiet" type="button" onClick={() => closeMany(list.map((i) => i.number))}>
-                Close all
+              <button
+                className="btn small quiet"
+                type="button"
+                disabled={held(`issue-group:${name}`)}
+                onClick={() => closeMany(list.map((i) => i.number))}
+              >
+                {held(`issue-group:${name}`) ? "Closing…" : "Close all"}
               </button>
             )}
           </div>
@@ -99,8 +114,13 @@ function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { numb
             {list.map((i) => (
               <li key={i.number}>
                 <Cross /> <Out href={i.html_url}>#{i.number} {i.title}</Out>
-                <button className="btn small" type="button" onClick={() => closeOne(i.number)}>
-                  Close
+                <button
+                  className="btn small"
+                  type="button"
+                  disabled={held(`issue-gone:${i.number}`)}
+                  onClick={() => closeOne(i.number)}
+                >
+                  {held(`issue-gone:${i.number}`) ? "Closing…" : "Close"}
                 </button>
               </li>
             ))}
@@ -143,7 +163,7 @@ export default function Factory() {
       </header>
       <div className="fac">
         <nav className="subnav" aria-label="Factory sections">
-          {SECTIONS.map(([id, label]) => (
+          {SECTIONS.filter(([id]) => id !== "goals" || (goals.state === "ready" && goals.data !== null)).map(([id, label]) => (
             <a key={id} href={`#${id}`}>
               {label}
             </a>
@@ -258,14 +278,36 @@ export default function Factory() {
             {healthIssues.state === "ready" && healthIssues.data.length > 0 && (
               <HealthIssues
                 issues={healthIssues.data.filter((i) => !held(`issue-gone:${i.number}`))}
+                held={held}
                 closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.", `issue-gone:${n}`)}
-                closeMany={(ns) => void act(async () => { for (const n of ns) await client.setIssueState(n, "closed"); }, `Closed ${ns.length}. They come back only if the problem does.`)}
+                closeMany={(ns) => void act(async () => { for (const n of ns) await client.setIssueState(n, "closed"); }, `Closed ${ns.length}. They come back only if the problem does.`, `issue-group:${ns.join(",")}`)}
               />
             )}
-            {index.state === "loading" ? (
+            {index.state === "loading" && factoryState.state === "loading" ? (
               <Skel size="long" />
             ) : health === undefined ? (
-              <p className="muted">Nothing recorded yet. The first run writes it.</p>
+              stateDoc !== null ? (
+                <ul className="plain-list ok-list">
+                  <li>
+                    <Check />
+                    {actions.state === "ready" && actions.data?.workflows.some((w) => w.path.endsWith("factory-schedule.yml") && w.state === "active")
+                      ? "Scheduled gardening and hardening workflow is active."
+                      : "Scheduled maintenance is configured in factory-schedule.yml."}
+                  </li>
+                  <li>
+                    <Check />
+                    {storedEnforcement(settings.state === "ready" ? settings.data : null) === "audit"
+                      ? "Advisory mode: checks run on pull requests and report findings without blocking merges."
+                      : "Strict mode: pull requests must pass the factory checks before merging."}
+                  </li>
+                  <li>
+                    <Check />
+                    Last state update {ago(stateDoc.updated_at)}.
+                  </li>
+                </ul>
+              ) : (
+                <p className="muted">Nothing recorded yet. The first run writes it.</p>
+              )
             ) : (
               <ul className="plain-list ok-list">
                 <li>
@@ -301,19 +343,28 @@ export default function Factory() {
 
           <section id="install">
             <h2 className="sect">Installation</h2>
-            {index.state === "loading" ? (
+            {index.state === "loading" && factoryState.state === "loading" ? (
               <Skel size="long" />
-            ) : data === null ? (
+            ) : data === null && stateDoc === null ? (
               <p className="muted">Not set up yet.</p>
+            ) : data === null && stateDoc !== null ? (
+              <dl className="kv wide">
+                <dt>Factory state</dt>
+                <dd>Active (updated {ago(stateDoc.updated_at)})</dd>
+                <dt>Records</dt>
+                <dd>
+                  Kept in this repository under <code>refs/factory/data</code>.
+                </dd>
+              </dl>
             ) : (
               <dl className="kv wide">
                 <dt>Runner</dt>
                 <dd>
-                  {data.factory.runner}
-                  {data.factory.setup_completed_at !== undefined ? `, set up ${day(data.factory.setup_completed_at)}` : ""}
+                  {data!.factory.runner}
+                  {data!.factory.setup_completed_at !== undefined ? `, set up ${day(data!.factory.setup_completed_at)}` : ""}
                 </dd>
                 <dt>Agent</dt>
-                <dd>{data.factory.harness.replace(/-/g, " ")}</dd>
+                <dd>{data!.factory.harness.replace(/-/g, " ")}</dd>
                 <dt>Records</dt>
                 <dd>
                   Kept in this repository under <code>refs/factory/data</code>.
@@ -321,7 +372,7 @@ export default function Factory() {
               </dl>
             )}
             <p className="muted small">
-              To remove the factory, run <code>/setup-my-software-factory uninstall</code> from your coding agent in this repository.
+              To remove the factory, run <code>npx build-software-factory uninstall</code> in this repository.
             </p>
           </section>
 

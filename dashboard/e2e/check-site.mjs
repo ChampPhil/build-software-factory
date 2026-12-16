@@ -515,7 +515,7 @@ try {
     await page.goto(`${base}/no-such-page/`);
     await page.waitForTimeout(600);
     const lost = await page.locator("main").innerText();
-    check(/doesn.t exist/.test(lost) && (await page.getByRole("link", { name: "Go to the briefing" }).count()) === 1, "an unknown address gets the site's own 404");
+    check(/doesn.t exist/.test(lost) && (await page.getByRole("link", { name: "Go to Chief of Staff" }).count()) === 1, "an unknown address gets the site's own 404");
     check((await page.locator('.nav [aria-current="page"]').count()) === 0, "and no nav item is marked current on it");
 
     // Themes and the phone: nothing spills sideways, and every section can be reached.

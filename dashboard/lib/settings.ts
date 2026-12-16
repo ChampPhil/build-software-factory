@@ -172,6 +172,9 @@ export function describeValue(s: Setting, v: SettingValue): string {
  * "off" means the plan cannot require checks; "auto" means setup has not decided.
  */
 export function storedEnforcement(yaml: string | null | undefined): "branch_protection" | "audit" | null {
+  const mode = /^enforcement:\s*\n(?:[ \t]+.*\n)*?[ \t]+mode:[ \t]*(\w+)/m.exec(yaml ?? "");
+  if (mode?.[1] === "strict") return "branch_protection";
+  if (mode?.[1] === "advisory" || mode?.[1] === "audit") return "audit";
   const m = /^enforcement:\s*\n(?:[ \t]+.*\n)*?[ \t]+branch_protection:[ \t]*(\w+)/m.exec(yaml ?? "");
   if (m?.[1] === "on") return "branch_protection";
   if (m?.[1] === "off") return "audit";

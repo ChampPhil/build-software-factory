@@ -82,7 +82,12 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const checks = useCheckRuns(client, sha);
   const proof = useProofReports(client, workItem);
   const request = useRequestWaiting(client, workItem);
-  const waiting = request.state === "ready" ? request.data?.waiting : undefined;
+  const rawWaiting: unknown = request.state === "ready" ? request.data?.waiting : undefined;
+  const waitingObj =
+    rawWaiting !== null && typeof rawWaiting === "object"
+      ? (rawWaiting as { readonly acting: boolean; readonly state: string; readonly for: string; readonly ends_when: string; readonly since: string })
+      : null;
+  const waitingText = typeof rawWaiting === "string" && rawWaiting.trim() !== "" ? rawWaiting : null;
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -177,14 +182,20 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         </div>
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
-      {open && waiting !== undefined && (
-        <section className={waiting.acting ? "waiting-note acting" : "waiting-note"} data-waiting={waiting.state}>
-          <p className="waiting-lead">{waiting.acting ? "The factory is working on this" : "Waiting for"}</p>
+      {open && waitingObj !== null && (
+        <section className={waitingObj.acting ? "waiting-note acting" : "waiting-note"} data-waiting={waitingObj.state}>
+          <p className="waiting-lead">{waitingObj.acting ? "The factory is working on this" : "Waiting for"}</p>
           <dl>
-            <dt>What</dt><dd>{waiting.for}</dd>
-            <dt>It ends when</dt><dd>{waiting.ends_when}</dd>
-            <dt>Since</dt><dd><time dateTime={waiting.since}>{ago(waiting.since)}</time></dd>
+            <dt>What</dt><dd>{waitingObj.for}</dd>
+            <dt>It ends when</dt><dd>{waitingObj.ends_when}</dd>
+            <dt>Since</dt><dd><time dateTime={waitingObj.since}>{ago(waitingObj.since)}</time></dd>
           </dl>
+        </section>
+      )}
+      {open && waitingObj === null && waitingText !== null && (
+        <section className="waiting-note">
+          <p className="waiting-lead">Waiting for</p>
+          <p className="small">{waitingText}</p>
         </section>
       )}
 
@@ -334,7 +345,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       {open && p.draft && (
         <div className="mergebar draft">
           <div className="in">
-            <span className="what">{waiting?.for ?? (request.state === "ready" && request.data?.status === "running" ? "The builder is working on this change." : "The factory is still working on this draft.")}{waiting && !waiting.acting ? ` ${waiting.ends_when}` : ""}</span>
+            <span className="what">{waitingObj?.for ?? waitingText ?? (request.state === "ready" && request.data?.status === "running" ? "The builder is working on this change." : "The factory is still working on this draft.")}{waitingObj && !waitingObj.acting ? ` ${waitingObj.ends_when}` : ""}</span>
             <button className="btn quiet" type="button" onClick={() => void close()}>
               Close without merging
             </button>
