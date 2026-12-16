@@ -24320,19 +24320,38 @@ async function runChiefOfStaff(opts) {
             secrets: apiKey ? [apiKey] : []
           });
         } else if (env.kind === "chat_turn") {
-          await handleChatTurn({
+          const turnLive = new LivePublisher({
             gh: opts.gh,
-            store,
-            repoDir: opts.repoDir,
+            id: env.chat_id,
+            kind: "chat",
             chatId: env.chat_id,
-            actor: env.actor,
-            text: env.text,
-            ...env.title ? { title: env.title } : {},
-            issue: env.issue ?? null,
-            ...env.attachments ? { attachments: env.attachments } : {},
-            anthropicApiKey: apiKey,
-            live
+            budgetUsd: config.limits.chat_thread_usd,
+            debounceMs: 1e3,
+            actionsRunId: opts.actionsRunId ?? null
           });
+          await store.setWarmChat({
+            live_ref: turnLive.refName,
+            heartbeat_at: (/* @__PURE__ */ new Date()).toISOString(),
+            actions_run_id: opts.actionsRunId ?? null,
+            active_chat_id: env.chat_id
+          }).catch(() => void 0);
+          try {
+            await handleChatTurn({
+              gh: opts.gh,
+              store,
+              repoDir: opts.repoDir,
+              chatId: env.chat_id,
+              actor: env.actor,
+              text: env.text,
+              ...env.title ? { title: env.title } : {},
+              issue: env.issue ?? null,
+              ...env.attachments ? { attachments: env.attachments } : {},
+              anthropicApiKey: apiKey,
+              live: turnLive
+            });
+          } finally {
+            await turnLive.close().catch(() => void 0);
+          }
         }
       }
       await new Promise((r) => setTimeout(r, 750));
