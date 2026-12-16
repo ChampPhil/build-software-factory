@@ -21998,9 +21998,23 @@ ${why.trim()}
 Fix that and try again.`;
 }
 var list = (items) => items.map((i) => `- ${i}`).join("\n");
+function refusalReason(c) {
+  if (!c.needsPerson) return "";
+  const parts = [];
+  if (c.removed.length > 0) parts.push(`These were taken out, and must stay:
+${list(c.removed)}`);
+  if (c.weakened.length > 0) parts.push(`These were made easier to pass, and must not be:
+${list(c.weakened)}`);
+  if (c.widened.length > 0) parts.push(`These reach further, and must not:
+${list(c.widened)}`);
+  return `The change was refused.
+
+${parts.join("\n\n")}
+
+Fix the cause without giving anything up. You may make a wait longer.`;
+}
 function renderRepairPrBody(input) {
-  const c = input.comparison;
-  const out = [
+  return [
     "## What this is",
     "Before the factory changes anything, it starts a **test machine** from a short recipe in `.factory/sandbox/`.",
     "",
@@ -22010,33 +22024,21 @@ function renderRepairPrBody(input) {
     fence(input.failure.detail),
     "",
     "## What this change does",
-    input.report.trim() || "It changes the recipe so the test machine starts.",
+    input.report.trim() || "It changes what is needed so the test machine starts.",
     "",
-    "## Does the test machine start now?",
-    `Yes. It started with the new recipe${input.attempts > 1 ? ` on try ${input.attempts}` : ""}.`,
+    "Files changed:",
+    list(input.files.map((f) => `\`${f}\``)),
     "",
-    "## Does it give anything up or reach further?"
-  ];
-  if (!c.needsPerson) {
-    out.push("No. Every service, app and check is still there. No test or wait was made easier. No new place, secret or value is reachable.");
-  } else {
-    if (c.removed.length > 0) out.push("**Taken out:**", list(c.removed), "");
-    if (c.weakened.length > 0) out.push("**Made easier to pass (please confirm each is right):**", list(c.weakened), "");
-    if (c.widened.length > 0) out.push("**Reaches further:**", list(c.widened), "");
-  }
-  out.push("", "## What happens next", input.willMergeItself ? "Nothing for you to do. This merges by itself, and the work that waited on it carries on." : "A person needs to look at this before it merges. Read the lists above, then merge it.");
-  return out.join("\n");
+    "## How it was checked",
+    `The test machine started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable.`,
+    "",
+    "## What happens next",
+    "This merges by itself, and the work that waited on it carries on."
+  ].join("\n");
 }
 var CHAT_FIXING = "The test machine would not start, so I am fixing it first. Then I will carry on with this.";
 var CHAT_FIXED = "The test machine needed a fix first. Fixed it, now continuing.";
 var CHAT_BUSY = "The test machine is already being fixed by another run. Reply here to try again once that is done.";
-function chatAwaitingPerson(pr, reasons) {
-  return [
-    `The test machine needed a fix. The fix is ready as PR #${pr}, but it needs a person's OK before it can merge.`,
-    reasons.length > 0 ? `Why: ${reasons.join("; ")}.` : "",
-    `One thing to do: look at PR #${pr} and merge it, then reply here to carry on.`
-  ].filter(Boolean).join(" ");
-}
 function chatGaveUp(input) {
   const tried = input.tried.length === 0 ? "I did not get as far as changing anything." : `I tried ${input.tried.length} fix${input.tried.length === 1 ? "" : "es"}: ${input.tried.map((t) => t.replace(/\s+/g, " ").slice(0, 200)).join("; ")}.`;
   const todo = input.ownerNote ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.` : "One thing to do: open `.factory/sandbox/sandbox.json`, fix the step named above by hand, then reply here to try again.";
@@ -22044,7 +22046,7 @@ function chatGaveUp(input) {
 }
 
 // src/sandbox/repair.ts
-var REPAIR_ALLOWED_PATHS = [".factory/sandbox/**"];
+var REPAIR_FORBIDDEN_PATHS = [".github/**", ".factory/definition/**", ".factory/guardrails/**"];
 var MAX_REPAIR_ATTEMPTS = 3;
 var REPAIR_BUDGET_SHARE = 0.25;
 var REPAIR_MIN_BUDGET_USD = 1;
@@ -22072,7 +22074,7 @@ function loadRepairPrompt(repoDir) {
   for (const p of [join15(repoDir, ".factory", "prompts", "sandbox-repair.md"), join15(repoDir, "templates", "prompts", "sandbox-repair.md")]) {
     if (existsSync8(p)) return readFileSync7(p, "utf8").trim();
   }
-  return `Fix the test machine's recipe in .factory/sandbox/ so it starts. Change only files in .factory/sandbox/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"...","owner_setup_needed":null}.`;
+  return 'Fix whatever stops the test machine from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"...","owner_setup_needed":null}.';
 }
 async function updateItem(store, id, patch) {
   const item = await store.readWorkItem(id);
@@ -22115,8 +22117,9 @@ async function stopOriginal(input, status, text) {
   const item = await updateItem(input.store, input.original.itemId, () => ({ status, blocked_reason: text, waiting: null }));
   if (item) await sayInChat(input.store, item.chat_id, text);
 }
-function outsideAllowed(files) {
-  return files.filter((f) => f.includes("..") || !REPAIR_ALLOWED_PATHS.some((p) => minimatch(f, p, { dot: true })));
+function forbiddenTouched(files, policy) {
+  const forbidden = [...REPAIR_FORBIDDEN_PATHS, ...policy.paths.protected, ...policy.paths.definition, ...policy.paths.guardrails];
+  return files.filter((f) => f.includes("..") || forbidden.some((p) => minimatch(f, p, { dot: true })));
 }
 async function runSandboxRepair(input) {
   input.onStage?.(REPAIR_STAGE_LABEL);
@@ -22174,11 +22177,11 @@ async function runSandboxRepair(input) {
       tried.push(`${said || "no change"} (nothing was changed)`);
       continue;
     }
-    const outside = outsideAllowed(files);
+    const outside = forbiddenTouched(files, input.policy);
     if (outside.length > 0) {
       git(input.repoDir, ["reset", "--hard", input.baseSha]);
       git(input.repoDir, ["clean", "-fdq"]);
-      feedback = `Files outside .factory/sandbox/ were changed (${outside.slice(0, 5).join(", ")}). They were thrown away, and so was everything else. Only .factory/sandbox/ may change.`;
+      feedback = `These files may never be changed: ${outside.slice(0, 5).join(", ")}. Everything was thrown away. They guard the factory or judge your fix.`;
       tried.push(`${said || "a change"} (it touched files it may not)`);
       continue;
     }
@@ -22197,7 +22200,12 @@ async function runSandboxRepair(input) {
       tried.push(`${said || "a change"} (the recipe stopped being valid)`);
       continue;
     }
-    const comparison = compareRecipes(baseRecipe, repaired);
+    const refusal = refusalReason(compareRecipes(baseRecipe, repaired));
+    if (refusal) {
+      feedback = refusal;
+      tried.push(`${said || "a change"} (it gave something up or reached further)`);
+      continue;
+    }
     input.onStage?.(`${REPAIR_STAGE_LABEL} (checking the fix, try ${attempt})`);
     const machine = makeMachine(input.repoDir);
     try {
@@ -22212,7 +22220,7 @@ ${lastFailure.detail}` : redact2(err instanceof Error ? err.message : String(err
     } finally {
       await machine.stop().catch(() => void 0);
     }
-    return await land(input, { attempt, report: said, comparison, spent });
+    return await land(input, { attempt, report: said, files, spent });
   }
   const message = chatGaveUp({ failure: lastFailure, tried });
   await stopOriginal(input, "escalated", message);
@@ -22223,35 +22231,22 @@ async function land(input, a) {
   git(input.repoDir, ["checkout", "-B", branch]);
   git(input.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", "factory(sandbox): fix the test machine so it starts"]);
   await pushToOrigin(input.gh, input.repoDir, branch);
-  const askFirst = !input.config.sandbox.amendments_auto_merge || input.policy.sandbox_repairs === "reviewed";
-  const mayMerge = !askFirst && !a.comparison.needsPerson;
-  const c = a.comparison;
-  const reasons = [
-    ...c.removed.length > 0 ? [`it takes something out (${c.removed.join("; ")})`] : [],
-    ...c.weakened.length > 0 ? [`it may make something easier to pass (${c.weakened.join("; ")})`] : [],
-    ...c.widened.length > 0 ? [`it reaches further (${c.widened.join("; ")})`] : [],
-    ...askFirst ? ["the factory is set to ask first about test machine fixes"] : []
-  ];
   const title = "Fix the test machine so it starts again";
   const pr = await input.gh.send("POST", `repos/${input.gh.repo}/pulls`, {
     title,
     head: branch,
     base: input.baseBranch,
     draft: false,
-    body: renderRepairPrBody({ failure: input.failure, report: a.report, comparison: a.comparison, attempts: a.attempt, willMergeItself: mayMerge })
+    body: renderRepairPrBody({ failure: input.failure, report: a.report, files: a.files, attempts: a.attempt })
   });
-  let merged = false;
-  if (mayMerge) {
-    try {
-      await input.gh.send("PUT", `repos/${input.gh.repo}/pulls/${pr.number}/merge`, { merge_method: "squash", commit_title: `${title} (#${pr.number})` });
-      merged = true;
-    } catch {
-    }
+  try {
+    await input.gh.send("PUT", `repos/${input.gh.repo}/pulls/${pr.number}/merge`, { merge_method: "squash", commit_title: `${title} (#${pr.number})` });
+  } catch (err) {
+    const message = `I fixed the test machine in PR #${pr.number}, but GitHub would not let it merge (${(err instanceof Error ? err.message : String(err)).slice(0, 160)}). One thing to do: merge PR #${pr.number}, then reply here to carry on.`;
+    await stopOriginal(input, "blocked", message);
+    return { kind: "gave_up", spentUsd: a.spent, message };
   }
-  if (merged) return { kind: "fixed", pr: pr.number, spentUsd: a.spent, restarted: await restartOriginal(input) };
-  const why = reasons.length > 0 ? reasons : ["the pull request still has to be merged"];
-  await stopOriginal(input, "blocked", chatAwaitingPerson(pr.number, why));
-  return { kind: "awaiting_person", pr: pr.number, spentUsd: a.spent, reasons: why };
+  return { kind: "fixed", pr: pr.number, spentUsd: a.spent, restarted: await restartOriginal(input) };
 }
 
 // src/sandbox/repair-run.ts
@@ -23083,8 +23078,6 @@ function itemPatch(outcome) {
   switch (outcome.kind) {
     case "fixed":
       return { status: "merged", pr: outcome.pr, blocked_reason: null, waiting: null };
-    case "awaiting_person":
-      return { status: "pr_open", pr: outcome.pr, blocked_reason: null, waiting: null };
     case "gave_up":
       return { status: "escalated", blocked_reason: outcome.message, waiting: null };
   }

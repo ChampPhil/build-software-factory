@@ -28,4 +28,3 @@ pipelines:
   conflict:
     may_change: [code, tests]
 
-sandbox_repairs: automatic

@@ -106,7 +106,6 @@ export interface RepairItemOptions {
 function itemPatch(outcome: RepairOutcome): Partial<WorkItemDoc> {
   switch (outcome.kind) {
     case "fixed": return { status: "merged", pr: outcome.pr, blocked_reason: null, waiting: null };
-    case "awaiting_person": return { status: "pr_open", pr: outcome.pr, blocked_reason: null, waiting: null };
     case "gave_up": return { status: "escalated", blocked_reason: outcome.message, waiting: null };
   }
 }

@@ -67,13 +67,6 @@
       "help": "Off: a person approves a pull request rebuilt after main moved."
     },
     {
-      "id": "sandbox_amendments_auto_merge",
-      "path": "sandbox.amendments_auto_merge",
-      "kind": "boolean",
-      "label": "Merge sandbox repairs by themselves",
-      "help": "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair."
-    },
-    {
       "id": "model_chief_of_staff",
       "path": "models.chief_of_staff",
       "kind": "string",

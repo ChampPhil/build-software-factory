@@ -38,15 +38,23 @@ export function buildRetryInput(attempt: number, why: string): string {
 
 const list = (items: readonly string[]): string => items.map((i) => `- ${i}`).join("\n");
 
+/** Why a try was refused, in words the agent can act on. Empty when nothing was given up or widened. */
+export function refusalReason(c: RecipeComparison): string {
+  if (!c.needsPerson) return "";
+  const parts: string[] = [];
+  if (c.removed.length > 0) parts.push(`These were taken out, and must stay:\n${list(c.removed)}`);
+  if (c.weakened.length > 0) parts.push(`These were made easier to pass, and must not be:\n${list(c.weakened)}`);
+  if (c.widened.length > 0) parts.push(`These reach further, and must not:\n${list(c.widened)}`);
+  return `The change was refused.\n\n${parts.join("\n\n")}\n\nFix the cause without giving anything up. You may make a wait longer.`;
+}
+
 export function renderRepairPrBody(input: {
   readonly failure: FailureFacts;
   readonly report: string;
-  readonly comparison: RecipeComparison;
+  readonly files: readonly string[];
   readonly attempts: number;
-  readonly willMergeItself: boolean;
 }): string {
-  const c = input.comparison;
-  const out = [
+  return [
     "## What this is",
     "Before the factory changes anything, it starts a **test machine** from a short recipe in `.factory/sandbox/`.",
     "",
@@ -56,37 +64,22 @@ export function renderRepairPrBody(input: {
     fence(input.failure.detail),
     "",
     "## What this change does",
-    input.report.trim() || "It changes the recipe so the test machine starts.",
+    input.report.trim() || "It changes what is needed so the test machine starts.",
     "",
-    "## Does the test machine start now?",
-    `Yes. It started with the new recipe${input.attempts > 1 ? ` on try ${input.attempts}` : ""}.`,
+    "Files changed:",
+    list(input.files.map((f) => `\`${f}\``)),
     "",
-    "## Does it give anything up or reach further?",
-  ];
-  if (!c.needsPerson) {
-    out.push("No. Every service, app and check is still there. No test or wait was made easier. No new place, secret or value is reachable.");
-  } else {
-    if (c.removed.length > 0) out.push("**Taken out:**", list(c.removed), "");
-    if (c.weakened.length > 0) out.push("**Made easier to pass (please confirm each is right):**", list(c.weakened), "");
-    if (c.widened.length > 0) out.push("**Reaches further:**", list(c.widened), "");
-  }
-  out.push("", "## What happens next", input.willMergeItself
-    ? "Nothing for you to do. This merges by itself, and the work that waited on it carries on."
-    : "A person needs to look at this before it merges. Read the lists above, then merge it.");
-  return out.join("\n");
+    "## How it was checked",
+    `The test machine started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable.`,
+    "",
+    "## What happens next",
+    "This merges by itself, and the work that waited on it carries on.",
+  ].join("\n");
 }
 
 export const CHAT_FIXING = "The test machine would not start, so I am fixing it first. Then I will carry on with this.";
 export const CHAT_FIXED = "The test machine needed a fix first. Fixed it, now continuing.";
 export const CHAT_BUSY = "The test machine is already being fixed by another run. Reply here to try again once that is done.";
-
-export function chatAwaitingPerson(pr: number, reasons: readonly string[]): string {
-  return [
-    `The test machine needed a fix. The fix is ready as PR #${pr}, but it needs a person's OK before it can merge.`,
-    reasons.length > 0 ? `Why: ${reasons.join("; ")}.` : "",
-    `One thing to do: look at PR #${pr} and merge it, then reply here to carry on.`,
-  ].filter(Boolean).join(" ");
-}
 
 export function chatGaveUp(input: { readonly failure: FailureFacts; readonly tried: readonly string[]; readonly ownerNote?: string | undefined }): string {
   const tried = input.tried.length === 0

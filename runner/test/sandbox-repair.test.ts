@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatDoc, SandboxRecipe, WorkItemDoc } from "@bsf/shared";
@@ -172,8 +172,8 @@ describe("the repair run", () => {
   const input = (over: Partial<RepairInput>): RepairInput => ({
     gh, store: store, repoDir: work, baseBranch: "main", baseSha,
     failure: { stage: "setup", detail: "npm: not found" }, original: { itemId: "wi_ORIGINAL", mode: "standard" },
-    config: { limits: { max_attempts: 3, step_time_budget_sec: 3600 }, budget: { per_item_usd: 20 }, sandbox: { amendments_auto_merge: true, open_network: true }, models: { builder: "m" } } as never,
-    policy: { sandbox_repairs: "automatic" }, sandboxSecrets: {}, forbiddenSecrets: [], allowanceUsd: 20, metered: true,
+    config: { limits: { max_attempts: 3, step_time_budget_sec: 3600 }, budget: { per_item_usd: 20 }, models: { builder: "m" } } as never,
+    policy: { paths: { definition: [".factory/definition/**"], guardrails: [".factory/guardrails/**"], protected: [".github/**", ".factory/definition/**"] } }, sandboxSecrets: {}, forbiddenSecrets: [], allowanceUsd: 20, metered: true,
     scratchRoot: join(root, "scratch"), runAgent: agent([() => writeRecipe(recipe({ setup: ["install deps --fixed"] }))]),
     makeMachine: machine([null]), ...over,
   });
@@ -192,35 +192,49 @@ describe("the repair run", () => {
     expect(git(work, "log", "-1", "--format=%s")).toContain("fix the test machine");
   });
 
-  it("does not merge by itself when the setting says to ask first", async () => {
-    const out = await runSandboxRepair(input({ config: { limits: { max_attempts: 3, step_time_budget_sec: 3600 }, budget: { per_item_usd: 20 }, sandbox: { amendments_auto_merge: false, open_network: true }, models: { builder: "m" } } as never }));
-    expect(out.kind).toBe("awaiting_person");
-    expect(sent.some((s) => s.method === "PUT")).toBe(false);
-    expect(store.items.get("wi_ORIGINAL")!.status).toBe("blocked");
-    expect(chatText()).toContain("PR #7");
-  });
-
-  it("opens the fix for a person when it makes a test easier to pass", async () => {
-    const out = await runSandboxRepair(input({ runAgent: agent([() => writeRecipe(recipe({ daemons: [{ name: "app", start: "run-app", ready: "true", timeout_sec: 90 }] }))]) }));
-    expect(out.kind).toBe("awaiting_person");
-    expect(sent.some((s) => s.method === "PUT")).toBe(false);
-    const pr = sent.find((s) => s.method === "POST" && s.path.endsWith("/pulls"))!;
-    expect(String(pr.body["body"])).toContain("Made easier to pass");
-  });
-
-  it("throws away a try that touches files outside the test machine folder, then resumes the same session", async () => {
+  it("refuses a try that makes a test easier to pass, feeds the reason back, and merges the next honest try", async () => {
     const seen: HarnessRunOptions[] = [];
     const out = await runSandboxRepair(input({
       runAgent: agent([
-        () => writeFileSync(join(work, "README.md"), "changed"),
+        () => writeRecipe(recipe({ daemons: [{ name: "app", start: "run-app", ready: "true", timeout_sec: 90 }] })),
+        () => writeRecipe(recipe({ setup: ["install deps --fixed"] })),
+      ], seen),
+    }));
+    expect(out.kind).toBe("fixed");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.prompt).toContain("made easier to pass");
+    expect(sent.filter((s) => s.method === "PUT")).toHaveLength(1);
+    expect(store.items.get("wi_ORIGINAL")!.status).toBe("queued");
+  });
+
+  it("never asks a person: three refused tries end with one plain message and no pull request", async () => {
+    const out = await runSandboxRepair(input({ runAgent: agent([() => writeRecipe(recipe({ services: [] }))]) }));
+    expect(out.kind).toBe("gave_up");
+    expect(sent.some((s) => s.path.endsWith("/pulls"))).toBe(false);
+    expect(chatText()).toMatch(/I tried 3 fixes.*One thing to do/);
+  });
+
+  it("lets the agent fix the app's own files, not only the recipe", async () => {
+    const out = await runSandboxRepair(input({
+      runAgent: agent([() => { writeFileSync(join(work, "package.json"), "{}"); }]),
+    }));
+    expect(out.kind).toBe("fixed");
+    expect(git(work, "show", "--stat", "HEAD")).toContain("package.json");
+  });
+
+  it("throws away a try that touches the files that guard the factory, then resumes the same session", async () => {
+    const seen: HarnessRunOptions[] = [];
+    const out = await runSandboxRepair(input({
+      runAgent: agent([
+        () => { mkdirSync(join(work, ".github"), { recursive: true }); writeFileSync(join(work, ".github", "x.yml"), "changed"); },
         () => writeRecipe(recipe({ setup: ["install deps --fixed"] })),
       ], seen),
     }));
     expect(out.kind).toBe("fixed");
     expect(seen).toHaveLength(2);
     expect(seen[1]!.resumeSessionId).toBe("sess1");
-    expect(seen[1]!.prompt).toContain("outside .factory/sandbox");
-    expect(readFileSync(join(work, "README.md"), "utf8")).toBe("hi");
+    expect(seen[1]!.prompt).toContain("may never be changed");
+    expect(git(work, "show", "--name-only", "--format=", "HEAD")).not.toContain(".github");
   });
 
   it("feeds the new failed step back, and gives up after three tries with one plain message", async () => {

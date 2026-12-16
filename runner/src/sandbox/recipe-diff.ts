@@ -11,7 +11,7 @@ export interface RecipeComparison {
   readonly weakened: readonly string[];
   /** Places or values the machine may now reach that it could not before: a new host, a secret, a bigger machine. */
   readonly widened: readonly string[];
-  /** True when any list above is not empty. Such a repair must be looked at by a person. */
+  /** True when any list above is not empty. A repair like that is refused and must try again. */
   readonly needsPerson: boolean;
 }
 
