@@ -1,4 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import type { BillingMode, FactoryConfig, HarnessConfig, HarnessDriverId } from "@bsf/shared";
 import { antigravityDriver } from "./drivers/antigravity.js";
 import { claudeCodeDriver } from "./drivers/claude-code.js";
@@ -106,21 +109,73 @@ export function hasHarnessAuth(resolved: ResolvedHarness): boolean {
   return resolved.authSecret.length > 0;
 }
 
+function candidateBinDirs(): string[] {
+  const home = homedir();
+  const dirs = [join(home, ".local", "bin"), join(home, ".opencode", "bin")];
+  if (process.platform === "win32") {
+    const localAppData = process.env["LOCALAPPDATA"];
+    if (localAppData) dirs.push(join(localAppData, "agy", "bin"));
+  }
+  return dirs.filter((d) => existsSync(d));
+}
+
+function addDirsToPath(dirs: readonly string[]): void {
+  const current = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean);
+  const added: string[] = [];
+  for (const d of dirs) {
+    if (!current.includes(d)) {
+      current.unshift(d);
+      added.push(d);
+    }
+  }
+  if (added.length > 0) {
+    process.env["PATH"] = current.join(delimiter);
+    const ghPath = process.env["GITHUB_PATH"];
+    if (ghPath) {
+      try {
+        appendFileSync(ghPath, `${added.join("\n")}\n`, "utf8");
+      } catch {
+        // non-fatal outside Actions
+      }
+    }
+  }
+}
+
+export function isHarnessBinaryInstalled(binaryName: string): boolean {
+  addDirsToPath(candidateBinDirs());
+  const whichCmd = process.platform === "win32" ? "where" : "which";
+  try {
+    execFileSync(whichCmd, [binaryName], { stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function ensureHarnessCli(factoryConfig?: Pick<FactoryConfig, "harness"> | null): { readonly driver: HarnessDriverId; readonly installed: boolean; readonly message: string } {
   const resolved = resolveHarness(factoryConfig);
   const drv = getHarnessDriver(resolved.driver);
-  const whichCmd = process.platform === "win32" ? "where" : "which";
-  try {
-    execFileSync(whichCmd, [drv.binaryName], { stdio: "ignore", timeout: 5_000 });
+  if (isHarnessBinaryInstalled(drv.binaryName)) {
     return { driver: drv.id, installed: true, message: `${drv.binaryName} CLI is already installed.` };
-  } catch {
-    // Install via npm / shell
   }
   const res = spawnSync(drv.installCommand, { shell: true, stdio: "inherit", timeout: 180_000 });
   if (res.status !== 0) {
     throw new Error(`Failed to install ${drv.binaryName} CLI via \`${drv.installCommand}\` (exit ${res.status ?? 1}).`);
   }
-  return { driver: drv.id, installed: true, message: `Installed ${drv.binaryName} CLI via \`${drv.installCommand}\`.` };
+  // Pick up newly created user-local bin dirs (e.g. ~/.local/bin for agy) and export to GITHUB_PATH.
+  addDirsToPath(candidateBinDirs());
+  if (!isHarnessBinaryInstalled(drv.binaryName)) {
+    throw new Error(`Installed ${drv.binaryName} via \`${drv.installCommand}\`, but \`${drv.binaryName}\` is still not on PATH.`);
+  }
+  const ver = spawnSync(drv.binaryName, ["--version"], {
+    shell: process.platform === "win32",
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  if (ver.status !== 0) {
+    throw new Error(`Installed ${drv.binaryName}, but \`${drv.binaryName} --version\` failed (exit ${ver.status ?? 1}): ${(ver.stderr || ver.stdout || "").trim().slice(0, 200)}`);
+  }
+  return { driver: drv.id, installed: true, message: `Installed and verified ${drv.binaryName} CLI (${(ver.stdout || "").trim().split(/\r?\n/)[0] || "ok"}).` };
 }
 
 export async function runHarnessSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
