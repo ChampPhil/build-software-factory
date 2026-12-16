@@ -1,3 +1,5 @@
+import { officialUpgradeFiles, type ChangedFile } from "./official-files.js";
+import { readTrustedFactoryRepo } from "./schedule.js";
 import type { Pipeline, WorkItemDoc } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { checkDiffPolicy, loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
@@ -23,8 +25,21 @@ export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly rep
       }
     } catch { /* fall back to default */ }
   }
-  const files = await opts.gh.get<Array<{ filename: string }>>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
-  return checkDiffPolicy(files.map((f) => f.filename), pipeline ?? "product_work", policy);
+  const files = await opts.gh.get<ChangedFile[]>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`, { paginate: true });
+  // A factory upgrade edits protected files by design. Files that match what the factory ships are not someone's edit.
+  let official: ReadonlySet<string> = new Set();
+  const upstream = opts.pipeline ? null : readTrustedFactoryRepo(opts.repoDir);
+  if (upstream) {
+    try {
+      const pull = await opts.gh.get<Parameters<typeof officialUpgradeFiles>[0]["pull"]>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`);
+      official = await officialUpgradeFiles({ gh: opts.gh, upstream, pull, files });
+    } catch (err) {
+      process.stderr.write(`Could not compare with the official factory files, so the lock applies: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
+  }
+  // A rename changes two paths, the old one as much as the new one.
+  const changed = files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]).filter((name) => !official.has(name));
+  return checkDiffPolicy(changed, pipeline ?? "product_work", policy);
 }
 
 export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly headSha: string; readonly anthropicApiKey?: string }): Promise<{ readonly ok: boolean; readonly fastPath: boolean; readonly summary: string }> {
