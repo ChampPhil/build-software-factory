@@ -81,13 +81,6 @@
       "help": "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair."
     },
     {
-      "id": "sandbox_image_cache",
-      "path": "sandbox.image_cache",
-      "kind": "boolean",
-      "label": "Cache sandbox container image",
-      "help": "On: reuse the built sandbox container image between runs to cut boot time."
-    },
-    {
       "id": "model_chief_of_staff",
       "path": "models.chief_of_staff",
       "kind": "string",

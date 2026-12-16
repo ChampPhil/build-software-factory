@@ -87,15 +87,12 @@ export default tseslint.config(
     },
   },
   {
-    // Plain JS — the .mjs helpers the skill runs on the user's machine and
-    // the promptfoo provider, which has to be CommonJS. No types to check
-    // against, so the type-aware rules do not apply to them.
+    // Plain JS — the .mjs helpers the skill runs on the user's machine. No
+    // types to check against, so the type-aware rules do not apply to them.
     files: ["**/*.mjs", "**/*.cjs", "**/*.js"],
     ...tseslint.configs.disableTypeChecked,
     rules: {
       ...tseslint.configs.disableTypeChecked.rules,
-      // provider/pipeline.cjs has to be CommonJS: promptfoo loads a custom
-      // provider with require().
       "@typescript-eslint/no-require-imports": "off",
       "no-restricted-syntax": "off",
     },

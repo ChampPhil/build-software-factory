@@ -309,11 +309,10 @@ describe("B30: installing the local hook checks whether the repository is public
 });
 
 describe("B31: model defaults use the short family names", () => {
-  it("doctor suggests opus / sonnet", async () => {
+  it("doctor does not call a current model name a placeholder", async () => {
     const res = await runCli(["doctor", "--repo-path", factoryRepo({ builder: "claude-opus-5-5" })]);
     expect(res.code).toBe(0);
-    expect(res.err).toContain("opus / sonnet");
-    expect(res.err).not.toContain("4-5");
+    expect(res.err).not.toContain("placeholder");
   }, 30_000);
 
   it("preview-pr with no factory definition asks for sonnet", async () => {

@@ -5,6 +5,7 @@ import { minimatch } from "minimatch";
 import YAML from "yaml";
 import {
   formatSpecBlock,
+  isStoppedStatus,
   parseSlashCommand,
   type BillingMode,
   type ChatAttachment,
@@ -713,7 +714,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
         const chat = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, env.spec.title);
         const state = await store.readState();
         const existing = state.open_items.find(
-          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version,
+          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status),
         );
         if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
         await consume();

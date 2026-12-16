@@ -2194,14 +2194,14 @@ var require_resolve = __commonJS({
       "enum",
       "const"
     ]);
-    function inlineRef(schema, limit = true) {
+    function inlineRef(schema, limit2 = true) {
       if (typeof schema == "boolean")
         return true;
-      if (limit === true)
+      if (limit2 === true)
         return !hasRef(schema);
-      if (!limit)
+      if (!limit2)
         return false;
-      return countKeys(schema) <= limit;
+      return countKeys(schema) <= limit2;
     }
     exports.inlineRef = inlineRef;
     var REF_KEYWORDS = /* @__PURE__ */ new Set([
@@ -9194,16 +9194,16 @@ var require_stringifyString = __commonJS({
     function lineLengthOverLimit(str, lineWidth, indentLength) {
       if (!lineWidth || lineWidth < 0)
         return false;
-      const limit = lineWidth - indentLength;
+      const limit2 = lineWidth - indentLength;
       const strLen = str.length;
-      if (strLen <= limit)
+      if (strLen <= limit2)
         return false;
       for (let i = 0, start = 0; i < strLen; ++i) {
         if (str[i] === "\n") {
-          if (i - start > limit)
+          if (i - start > limit2)
             return true;
           start = i + 1;
-          if (strLen - start <= limit)
+          if (strLen - start <= limit2)
             return false;
         }
       }
@@ -16272,6 +16272,11 @@ function budgetAllowance(b) {
   return Math.round(raw * 100) / 100;
 }
 
+// ../node_modules/@bsf/shared/dist/types.js
+function isStoppedStatus(status) {
+  return status === "escalated" || status === "blocked" || status === "dropped";
+}
+
 // ../node_modules/@bsf/shared/dist/spec.js
 function formatSpecBlock(id, spec) {
   const cand = spec.candidates === 2 ? ":c2" : "";
@@ -20084,14 +20089,15 @@ var unescape = (s, { windowsPathsNoEscape = false, magicalBraces = true } = {}) 
     return "!" + unescape(s.slice(4), { windowsPathsNoEscape, magicalBraces });
   }
   if (magicalBraces) {
-    return windowsPathsNoEscape ? s.replace(/\[([^/\\])\]/g, "$1") : s.replace(/((?!\\).|^)\[([^/\\])\]/g, "$1$2").replace(/\\([^/])/g, "$1");
+    return windowsPathsNoEscape ? s.replace(/\[([^/\\])\]/g, "$1") : s.replace(/\\.|\[([^/\\])\]/g, (match2, value) => value ?? match2).replace(/\\([^/])/g, "$1");
   }
-  return windowsPathsNoEscape ? s.replace(/\[([^/\\{}])\]/g, "$1") : s.replace(/((?!\\).|^)\[([^/\\{}])\]/g, "$1$2").replace(/\\([^/{}])/g, "$1");
+  return windowsPathsNoEscape ? s.replace(/\[([^/\\{}])\]/g, "$1") : s.replace(/\\.|\[([^/\\{}])\]/g, (match2, value) => value ?? match2).replace(/\\([^/{}])/g, "$1");
 };
 
 // ../node_modules/minimatch/dist/esm/index.js
 var DEFAULT_BRACE_EXPAND_MAX = 1e5;
 var DEFAULT_GLOB_STAR_RECURSION_MAX = 200;
+var limit = (v) => Number.isFinite(v) ? v : void 0;
 var AWE_KEY = "allowWindowsEscape";
 var minimatch = (p, pattern, options) => {
   assertValidPattern(pattern);
@@ -20134,6 +20140,7 @@ var booleanWeights = new Map(Object.keys({
   preserveMultipleSlashes: 0,
   windowsNoMagicRoot: 0
 }).map((k, i) => [k, 24 * 3 ** i]));
+var jsonKey = (o) => JSON.stringify(copyOptions(o), (_, v) => typeof v === "string" ? "s" + v : typeof v === "number" && !Number.isFinite(v) ? "n" + v : v);
 var optionsKey = (o) => {
   let n = 0;
   let wpe = false;
@@ -20160,7 +20167,7 @@ var optionsKey = (o) => {
         else if (p === "linux")
           n += 9;
         else
-          return JSON.stringify(o);
+          return jsonKey(o);
         break;
       }
       case "optimizationLevel":
@@ -20168,19 +20175,20 @@ var optionsKey = (o) => {
           break;
         n += v >= 2 ? 1 : v >= 1 ? 0 : 2;
         break;
+      // the same test as Minimatch: only a finite number is a limit
       case "braceExpandMax":
-        if (v !== void 0 && v !== DEFAULT_BRACE_EXPAND_MAX) {
-          return JSON.stringify(o);
+        if ((limit(v) ?? DEFAULT_BRACE_EXPAND_MAX) !== DEFAULT_BRACE_EXPAND_MAX) {
+          return jsonKey(o);
         }
         break;
       case "maxGlobstarRecursion":
-        if (v !== void 0 && v !== DEFAULT_GLOB_STAR_RECURSION_MAX) {
-          return JSON.stringify(o);
+        if ((limit(v) ?? DEFAULT_GLOB_STAR_RECURSION_MAX) !== DEFAULT_GLOB_STAR_RECURSION_MAX) {
+          return jsonKey(o);
         }
         break;
       case "normalize":
         if (v !== void 0)
-          return JSON.stringify(o);
+          return jsonKey(o);
         break;
       default:
         n += (booleanWeights.get(k) ?? 0) * tri(v);
@@ -20189,13 +20197,15 @@ var optionsKey = (o) => {
   return wpe ? n + 12 : n;
 };
 var copyOptions = (o) => {
-  const copy = {};
+  const copy = /* @__PURE__ */ Object.create(null);
   for (const k in o)
     copy[k] = o[k];
   return copy;
 };
+var noOptions = {};
 var cachedMinimatch = (pattern, options) => {
-  const key = options ? optionsKey(options) : 0;
+  options ||= noOptions;
+  const key = optionsKey(options);
   let mm = cache.get(key)?.get(pattern);
   if (mm)
     return mm;
@@ -20267,7 +20277,7 @@ var braceExpand = (pattern, options = {}) => {
   if (options.windowsPathsNoEscape || options[AWE_KEY] === false) {
     p = p.replace(/\[([{}])\]/g, "[\\$1]");
   }
-  return expand(p, { max: options.braceExpandMax });
+  return expand(p, { max: limit(options.braceExpandMax) });
 };
 minimatch.braceExpand = braceExpand;
 var RANGE_MIN = 100;
@@ -20377,8 +20387,9 @@ var extSafe = (pattern) => {
         return false;
     } else if (c === "[") {
       const close = classEnd(pattern, i);
-      if (close !== -1)
-        i = close;
+      if (close === -1)
+        return false;
+      i = close;
     } else if ("+@!?*".includes(c) && pattern.charAt(i + 1) === "(") {
       depth++;
       i++;
@@ -20480,7 +20491,7 @@ var Minimatch = class {
     assertValidPattern(pattern);
     options = options || {};
     this.options = options;
-    this.maxGlobstarRecursion = options.maxGlobstarRecursion ?? DEFAULT_GLOB_STAR_RECURSION_MAX;
+    this.maxGlobstarRecursion = limit(options.maxGlobstarRecursion) ?? DEFAULT_GLOB_STAR_RECURSION_MAX;
     this.pattern = pattern;
     this.platform = options.platform || defaultPlatform;
     this.isWindows = this.platform === "win32";
@@ -21016,7 +21027,7 @@ var Minimatch = class {
   // **/*/<rest> -> */**/<rest> <== not valid because ** doesn't follow
   // this WOULD be allowed if ** did follow symlinks, or * didn't
   firstPhasePreProcess(globParts) {
-    const { braceExpandMax = DEFAULT_BRACE_EXPAND_MAX } = this.options;
+    const braceExpandMax = limit(this.options.braceExpandMax) ?? DEFAULT_BRACE_EXPAND_MAX;
     let splitCells = 0;
     const maxSplitCells = 1e6;
     let didSomething = false;
@@ -21233,7 +21244,7 @@ var Minimatch = class {
       }
       return partial || sawSome;
     }
-    return !!this.#matchGlobStarBodySections(file, segments, file.length - fileTailMatch, fileIndex, 0, partial, 0, !!fileTailMatch, /* @__PURE__ */ new Set());
+    return !!this.#matchGlobStarBodySections(file, segments, file.length - fileTailMatch, fileIndex, 0, partial, 0, !!fileTailMatch, new Array(segments.length).fill(-1));
   }
   // Split the pattern into head, tail, and middle of ** delimited
   // parts. The tail has to be at the end, and the others just have to
@@ -21295,10 +21306,9 @@ var Minimatch = class {
     const [body, need] = bs;
     const after = partial ? fileLength : fileLength - need;
     while (fileIndex <= after) {
-      const key = bodyIndex * (file.length + 1) + fileIndex;
-      if (tried.has(key))
+      if (fileIndex <= tried[bodyIndex])
         return false;
-      tried.add(key);
+      tried[bodyIndex] = fileIndex;
       const m = this.#matchOne(file, body, partial, fileIndex, 0, fileIndex + body.length);
       if (m && globStarDepth < this.maxGlobstarRecursion) {
         const sub = this.#matchGlobStarBodySections(file, bodySegments, fileLength, fileIndex + body.length, bodyIndex + 1, partial, globStarDepth + 1, sawTail, tried);
@@ -24643,7 +24653,7 @@ async function runChiefOfStaff(opts) {
         const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.spec.title);
         const state = await store.readState();
         const existing = state.open_items.find(
-          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version
+          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status)
         );
         if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, store, chat, spec: env.spec, actor: env.actor });
         await consume();
@@ -26498,11 +26508,6 @@ async function main() {
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
       const harness = resolveHarness(cfg);
-      const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
-      if (staleModels.length > 0) {
-        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. opus / sonnet) or run \`./.factory/bin/bsf connect\`.
-`);
-      }
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
         const varsOut = execFileSync8("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });

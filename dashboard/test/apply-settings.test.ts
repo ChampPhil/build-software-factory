@@ -85,14 +85,14 @@ describe("changing a setting from the dashboard", () => {
     expect(wf.replace('"0 3 * * *"', '"0 6 * * *"')).toBe(garden);
   });
 
-  it("updates factory/3 pipeline auto_merge, sandbox.image_cache, and role models without retired keys", async () => {
+  it("updates factory/3 pipeline auto_merge, sandbox.open_network, and role models without retired keys", async () => {
     const { client, calls } = fakeGitHub();
     const r = await applySettingsChange(
       client,
       {
         auto_merge_definition_change: true,
         auto_merge_conflict_fix: true,
-        sandbox_image_cache: false,
+        sandbox_open_network: true,
         model_builder: "gpt-5.3-codex",
       },
       fast,
@@ -106,7 +106,7 @@ describe("changing a setting from the dashboard", () => {
     expect(pipelines["conflict"]?.auto_merge).toBe(true);
     expect("definition_change" in pipelines).toBe(false);
     expect("conflict_fix" in pipelines).toBe(false);
-    expect(sandbox["image_cache"]).toBe(false);
+    expect(sandbox["open_network"]).toBe(true);
     expect("secrets_guard" in sandbox).toBe(false);
     expect(models["builder"]).toBe("gpt-5.3-codex");
   });

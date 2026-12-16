@@ -30,13 +30,6 @@ import { runChiefOfStaff } from "../src/chat/chief-of-staff.js";
 import { runWorkSupervisor } from "../src/work/work-loop.js";
 import { ulid } from "../src/lib/ids.js";
 
-// A prebuilt sandbox image is always "found": setup must still run on the machine that runs the checks.
-vi.mock("../src/sandbox/image-cache.js", () => ({
-  computeSandboxCacheKey: () => "key",
-  sandboxImageTag: () => "registry.invalid/sandbox:key",
-  tryPullSandboxImage: () => ({ hit: true, imageTag: "registry.invalid/sandbox:key", reason: "hit" }),
-}));
-
 const SUBSCRIPTION_TOKEN = "sk-ant-oat01-test-subscription-token-000000000000";
 
 /* ---------------------------------- fakes --------------------------------- */
@@ -228,7 +221,7 @@ function fixtureRepo(overrides: { maxAttempts?: number; auth?: "subscription" | 
       conflict: { auto_merge: false },
     },
     limits: { chat_thread_usd: 5, chat_warm_minutes: 1, max_attempts: overrides.maxAttempts ?? 1, max_revisions: 1, step_time_budget_sec: 60, concurrency: { max_runs: 1 }, files_per_tidy_pr: 5, hardening_review_hours: 24 },
-    sandbox: { image_cache: true, open_network: false, amendments_auto_merge: false },
+    sandbox: { open_network: false, amendments_auto_merge: false },
     data: { location: "same_repo", sessions: "never" },
   };
   writeFileSync(join(repoDir, ".factory/definition/factory.yaml"), YAML.stringify(cfg));
@@ -521,7 +514,7 @@ describe("fix 21: unreadable sandbox secrets give a plain message without leakin
 });
 
 describe("fix 22: setup always runs where the checks run", () => {
-  it("runs setup even when a cached sandbox image exists", async () => {
+  it("runs setup before the checks", async () => {
     const gh = new FakeGitHub();
     const item = workItem();
     await seed(gh, item);

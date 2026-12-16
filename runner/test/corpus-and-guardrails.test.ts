@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GuardrailList, PolicyConfig, SandboxRecipe } from "@bsf/shared";
 import { detectLiveKey, SandboxSupervisor } from "../src/sandbox/supervisor.js";
-import { computeSandboxCacheKey } from "../src/sandbox/image-cache.js";
 import {
   checkDiffPolicy,
   renderGuardrailsMarkdown,
@@ -38,10 +37,6 @@ describe("repo-agnostic sandbox/2 corpus (CLI, library, API daemon, formal)", ()
       expect(res.results[0]?.result.stdout).toContain("hello-cli");
 
       // Cache key changes when declared cache_inputs glob changes (zero hardcoded lockfiles)
-      const k1 = computeSandboxCacheKey(dir, recipe);
-      writeFileSync(join(dir, "tool.mjs"), "console.log('hello-cli-v2');\n");
-      const k2 = computeSandboxCacheKey(dir, recipe);
-      expect(k1).not.toBe(k2);
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
