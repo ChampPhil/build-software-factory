@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -79,15 +79,47 @@ function readLocalCodexAuthB64(home = homedir()): string | null {
   return Buffer.from(readFileSync(authPath, "utf8"), "utf8").toString("base64");
 }
 
-function generateClaudeSetupToken(): string | null {
-  try {
+function generateClaudeSetupToken(): Promise<string | null> {
+  return new Promise((resolveToken) => {
     stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)…\n");
-    const out = execFileSync("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 600_000 });
-    const match = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(out);
-    return match ? match[0] : null;
-  } catch {
-    return null;
-  }
+    const child = spawn("claude", ["setup-token"], { stdio: ["ignore", "pipe", "pipe"] });
+    let combined = "";
+    const emittedUrls = new Set<string>();
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+      resolveToken(null);
+    }, 600_000);
+
+    const onChunk = (buf: Buffer): void => {
+      const text = buf.toString("utf8");
+      combined += text;
+      // Flush any OAuth URL immediately (never echo tokens) so a backgrounded
+      // agent can surface the exact clickable link inside a blocking question.
+      for (const m of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+        const url = m[0];
+        if (!emittedUrls.has(url)) {
+          emittedUrls.add(url);
+          stdout.write(`EXTERNAL_ACTION_URL=${url}\n`);
+        }
+      }
+    };
+
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", onChunk);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolveToken(null);
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      const match = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(combined);
+      resolveToken(match ? match[0] : null);
+    });
+  });
 }
 
 export async function runHarnessSmokeTest(repoDir: string, overrideSecret?: string): Promise<{ readonly ok: boolean; readonly message: string }> {
@@ -127,7 +159,7 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
       return;
     }
     if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
-      const tok = generateClaudeSetupToken();
+      const tok = await generateClaudeSetupToken();
       if (!tok) throw new Error("Could not generate a Claude Code OAuth token. Run `claude setup-token` manually and save it to FACTORY_HARNESS_AUTH.");
       if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
       stdout.write("Refreshed Claude Code OAuth token and uploaded FACTORY_HARNESS_AUTH.\n");
@@ -211,7 +243,7 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
 
     // Gather credential if needed
     if (auth === "subscription" && driver === "claude-code" && !secretValue) {
-      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? generateClaudeSetupToken() ?? "";
+      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? (await generateClaudeSetupToken()) ?? "";
       if (!secretValue && rl) {
         secretValue = (await rl.question("Paste your Claude Code OAuth token (from `claude setup-token`): ")).trim();
       }

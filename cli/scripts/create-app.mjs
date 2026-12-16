@@ -687,6 +687,7 @@ function runFlow({ manifest, state, args, kind }) {
       // Print the link. Do not open a tab. Opening it again is another
       // Create page. The person presses Create on one of them.
       log(`  Open this link and press Create GitHub App. Opening it again is fine. This script does not open a tab:\n    ${start}`);
+      log(`EXTERNAL_ACTION_URL=${start}`);
       log("");
       log("  Waiting… (GitHub's manifest flow expires after an hour)");
     });

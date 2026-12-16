@@ -4,49 +4,68 @@ Run this **immediately after the user answers the single upfront question** whil
 
 ---
 
+## External-Action Pattern (Mandatory for All 4 External Human Steps)
+
+Never leave the user staring at a collapsed shell spinner or an innocuous status line while waiting on a browser click or external setup. For **every** external human action below (`gh auth login`, subscription harness browser OAuth, 1-click GitHub App `setup-app`, or self-hosted runner registration):
+
+1. **Run the listener/command in the background** (never blocking your turn in a foreground shell call) and wait ~2 seconds to read its initial output (including any `EXTERNAL_ACTION_URL=...` line).
+2. **Immediately surface a blocking question** via your harness's native question tool (`AskUserQuestion` / `AskQuestion`, or a plain-text question if unavailable) that:
+   - States **directly what the user should do** (including the clickable URL or one-time code), and
+   - Offers clear choices:
+     - **Done — I completed it**
+     - **Didn't open / need the link or retry**
+     - *(Where applicable)* **I'm away from my computer / switch to an API key instead**
+3. **When the user clicks "Done", verify it actually landed** (check the background command status + `gh secret list` / `gh variable list` / `gh auth status`). If the callback is still wrapping up, wait a few seconds and re-check; if it failed or expired, state the real cause in plain English and re-open cleanly.
+
+---
+
+## 0. GitHub CLI Sign-In (Only If `gh auth status` Failed)
+
+If `gh` is not signed in yet, start `gh auth login` in the background, read the device URL and one-time code, and surface the blocking question telling the user to sign in and confirm *"Done — I signed into GitHub"*. Verify `gh auth status` exits `0` before continuing.
+
+---
+
 ## 1. Connect the User's Coding Harness
 
 Always pass **explicit non-interactive flags** so commands never hang waiting for interactive TTY prompts:
 
-- **Claude Code (subscription):**
-  ```bash
-  ./.factory/bin/bsf connect --driver claude-code --auth subscription
-  ```
+- **Claude Code (subscription — external browser OAuth):**
+  Run `./.factory/bin/bsf connect --driver claude-code --auth subscription` **in the background**, read any `EXTERNAL_ACTION_URL=...` printed in the first ~2 seconds, and immediately surface the blocking question:
+  - What to do: *"Click **Authorize** in the Claude Code browser window that just opened on your computer (or open `<EXTERNAL_ACTION_URL>` if shown)."*
+  - Choices: *"Done — I clicked Authorize"* / *"Nothing opened — retry"* / *"I'm away from my PC — use an API key instead"*.
+  - After they confirm **Done**, wait for the background command to finish and verify `FACTORY_HARNESS_AUTH` is present in `gh secret list`.
 - **OpenAI Codex (subscription):**
-  ```bash
-  ./.factory/bin/bsf connect --driver codex --auth subscription
-  ```
-- **GitHub Copilot (zero secrets):**
+  - If `~/.codex/auth.json` already exists, run `./.factory/bin/bsf connect --driver codex --auth subscription` directly (no browser needed).
+  - If `~/.codex/auth.json` does not exist yet, run `codex login` in the background, surface the blocking question with the sign-in instructions, verify `~/.codex/auth.json` exists, then run `./.factory/bin/bsf connect --driver codex --auth subscription`.
+- **GitHub Copilot (zero secrets, no browser needed):**
   ```bash
   ./.factory/bin/bsf connect --driver copilot --auth github_token
   ```
 - **Antigravity (`agy`):**
-  - Self-hosted runner (Google AI Pro subscription, \$0 extra):
+  - **Self-hosted runner (Google AI Pro subscription, \$0 extra):**
     ```bash
     ./.factory/bin/bsf connect --driver antigravity --auth self_hosted
     ```
-  - GitHub Cloud with `GEMINI_API_KEY`:
+    If no self-hosted runner is registered/online on the repository yet, surface the blocking question with the repo's Settings → Actions → Runners link and registration instructions, asking *"Done — my runner is online"* vs *"Switch to Gemini API key in GitHub Cloud instead"*.
+  - **GitHub Cloud with `GEMINI_API_KEY` (no browser needed):**
     ```bash
     ./.factory/bin/bsf connect --driver antigravity --auth api_key --api-key "<KEY>"
     ```
-- **Any of the 16+ API-key providers** (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `cerebras`, `bedrock`, `vertex`, `azure`, `custom`, etc.):
+- **Any of the 16+ API-key providers** (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `cerebras`, `bedrock`, `vertex`, `azure`, `custom`, etc. — no browser needed):
   ```bash
   ./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"
   ```
 
-If browser authorization opens (such as Claude Code subscription sign-in), surface the instruction clearly in visible chat text (and use your native question tool if needed) and **wait until it completes and `FACTORY_HARNESS_AUTH` is verified on GitHub**. If it times out or exits non-zero, stop and retry right now while the user is still here — never move on with missing credentials.
-
 ---
 
-## 2. 1-Click GitHub App (Only If Missing)
+## 2. 1-Click GitHub App (Only If Missing — External Browser Action)
 
 Check whether `FACTORY_APP_ID` (repo variable) and `FACTORY_APP_PRIVATE_KEY` (repo secret) are already set.
 - If **both already exist**, skip this step.
-- If **either is missing**, run right now while the user is at the keyboard:
-  ```bash
-  npx --yes build-software-factory setup-app --repo <owner>/<name>
-  ```
-  Wait until the user finishes clicking **Create GitHub App** and installing it on the repo, and both credentials are verified.
+- If **either is missing**, run `npx --yes build-software-factory setup-app --repo <owner>/<name>` **in the background**, read its `EXTERNAL_ACTION_URL=http://localhost:8787/start` line (~2 seconds), and immediately surface the blocking question:
+  - What to do: *"Open `http://localhost:8787/start`, click **Create GitHub App**, and then click **Install** on this repository."*
+  - Choices: *"Done — I created and installed the App"* / *"Didn't open — retry"*.
+  - After they confirm **Done**, verify `FACTORY_APP_ID` (`gh variable list`) and `FACTORY_APP_PRIVATE_KEY` (`gh secret list`) are both present on GitHub.
 
 ---
 
