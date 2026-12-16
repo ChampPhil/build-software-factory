@@ -25090,6 +25090,185 @@ Fix the model name in .factory/definition/factory.yaml (if it is a model error) 
   }
 }
 
+// src/commands/official-files.ts
+import { createHash } from "node:crypto";
+import { gunzipSync as gunzipSync2 } from "node:zlib";
+var UPGRADE_BRANCH = "factory/update";
+var PACKED_RUNNER = ".factory/bin/runner.tgz";
+var lf = (text) => text.replace(/\r\n/g, "\n");
+var decode = (blob) => Buffer.from(blob.content ?? "", blob.encoding === "base64" ? "base64" : "utf8");
+function sourceOf(path2) {
+  const bin = /^\.factory\/bin\/(bsf|bsf\.cmd|VERSION)$/.exec(path2);
+  if (bin) return `cli/runner/${bin[1]}`;
+  if (path2 === ".factory/bin/MANIFEST") return "cli/assets/MANIFEST";
+  const prompt = /^\.factory\/prompts\/([\w.-]+)$/.exec(path2);
+  if (prompt) return `cli/assets/prompts/${prompt[1]}`;
+  const workflow = /^\.github\/workflows\/(factory-[\w.-]+\.ya?ml)$/.exec(path2);
+  return workflow ? `cli/assets/workflows/${workflow[1]}` : null;
+}
+function packedRunnerMatches(archive, digest) {
+  let tar;
+  try {
+    tar = gunzipSync2(archive, { maxOutputLength: 64 * 1024 * 1024 });
+  } catch {
+    return false;
+  }
+  const text = (from, length) => tar.subarray(from, from + length).toString("utf8").replace(/\0.*$/s, "");
+  const files = /* @__PURE__ */ new Map();
+  let at = 0;
+  while (at + 512 <= tar.length && tar[at] !== 0) {
+    const name = text(at, 100);
+    const size = Number.parseInt(text(at + 124, 12).trim(), 8);
+    const type = text(at + 156, 1);
+    const inTree = name === "bsf.mjs" || (name.startsWith("schema/") || name.startsWith("vendor/")) && !name.split("/").includes("..");
+    if (type !== "0" && type !== "" || text(at + 345, 155) !== "" || !inTree || files.has(name) || !Number.isInteger(size)) return false;
+    files.set(name, createHash("sha256").update(tar.subarray(at + 512, at + 512 + size)).digest("hex"));
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  if (files.size === 0 || tar.subarray(at).some((byte) => byte !== 0)) return false;
+  const listing = [...files.keys()].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map((name) => `${files.get(name)}  ${name}
+`).join("");
+  return createHash("sha256").update(listing).digest("hex").startsWith(digest);
+}
+async function officialRefs(gh, upstream) {
+  const refs = [];
+  const release = await gh.get(`repos/${upstream}/releases/latest`).catch(() => null);
+  if (release?.tag_name) refs.push(release.tag_name);
+  const repo = await gh.get(`repos/${upstream}`);
+  const head = await gh.get(`repos/${upstream}/commits/${repo.default_branch ?? "main"}`);
+  refs.push(head.sha);
+  return refs;
+}
+async function officialUpgradeFiles(opts) {
+  const { gh, upstream, pull, files } = opts;
+  const none = /* @__PURE__ */ new Set();
+  if (pull.head?.ref !== UPGRADE_BRANCH || pull.head.repo?.full_name !== gh.repo) return none;
+  const defaultBranch = pull.base?.repo?.default_branch;
+  if (!defaultBranch) return none;
+  const candidates = files.filter((f) => f.sha && f.status !== "removed" && f.status !== "renamed" && (f.filename === PACKED_RUNNER || sourceOf(f.filename) !== null));
+  if (candidates.length === 0) return none;
+  const headVersion = lf(decode(await gh.get(`repos/${gh.repo}/contents/.factory/bin/VERSION?ref=${pull.head.sha}`)).toString("utf8")).trim();
+  for (const ref of await officialRefs(gh, upstream)) {
+    const read = async (path2) => {
+      const blob = await gh.get(`repos/${upstream}/contents/${path2}?ref=${ref}`).catch(() => null);
+      return blob ? lf(decode(blob).toString("utf8")) : null;
+    };
+    if ((await read("cli/runner/VERSION"))?.trim() !== headVersion) continue;
+    const digest = headVersion.split(/\s+/)[1] ?? "";
+    const official = /* @__PURE__ */ new Set();
+    for (const file of candidates) {
+      const bytes = decode(await gh.get(`repos/${gh.repo}/git/blobs/${file.sha}`));
+      if (file.filename === PACKED_RUNNER) {
+        if (/^[0-9a-f]{12,}$/.test(digest) && packedRunnerMatches(bytes, digest)) official.add(file.filename);
+        continue;
+      }
+      const shipped = await read(sourceOf(file.filename));
+      const expected = shipped?.replaceAll("__RUNNER_REPO__", upstream).replaceAll("__DEFAULT_BRANCH__", defaultBranch);
+      if (expected !== void 0 && lf(bytes.toString("utf8")) === expected) official.add(file.filename);
+    }
+    return official;
+  }
+  return none;
+}
+
+// src/commands/schedule.ts
+import { existsSync as existsSync13, readFileSync as readFileSync12 } from "node:fs";
+import { join as join20 } from "node:path";
+function readTrustedFactoryRepo(repoDir) {
+  const wf = join20(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync13(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync12(wf, "utf8"));
+  return m?.[1] ?? null;
+}
+async function runScheduleJob(opts) {
+  const store = new FactoryStore(opts.gh);
+  const config = loadFactoryConfig(opts.repoDir);
+  const state = await store.readState();
+  if (opts.job === "upgrade") {
+    const trusted = readTrustedFactoryRepo(opts.repoDir);
+    return { status: trusted ? `checked trusted release source ${trusted}` : "skipped: FACTORY_REPOSITORY not found" };
+  }
+  if (opts.job === "garden") {
+    if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {
+      return { status: "skipped: gardening run already active" };
+    }
+    const now2 = (/* @__PURE__ */ new Date()).toISOString();
+    const id2 = `wi_${ulid()}`;
+    const item2 = {
+      schema: "work-item/2",
+      id: id2,
+      pipeline: "gardening",
+      status: "queued",
+      title: "Scheduled codebase tidy",
+      issue: null,
+      pr: null,
+      branch: null,
+      spec_markdown: `Inspect up to ${config.limits.files_per_tidy_pr} recently changed files for dead code or guardrail drift and clean them up safely.`,
+      spec_version: 1,
+      agreed_at: now2,
+      attempts: 0,
+      spent_usd: 0,
+      blocked_reason: null,
+      waiting: null,
+      created_at: now2,
+      updated_at: now2
+    };
+    await store.saveWorkAndRun(item2);
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+      ref: opts.defaultBranch,
+      inputs: { work_item: id2, pipeline: "gardening", mode: "standard" }
+    });
+    return { status: `dispatched gardening item ${id2}`, workItemId: id2 };
+  }
+  await reapStaleLiveRefs(opts.gh).catch(() => 0);
+  if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
+    return { status: "skipped: hardening run already active" };
+  }
+  const said = await store.data.readJson("hooks/said.json");
+  const watermark = said?.last_hardened_at ?? "";
+  const signals = (said?.records ?? []).filter((s) => !watermark || !s.at || s.at > watermark);
+  const failedRuns = state.recent_runs.filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark)).slice(0, 5);
+  if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const id = `wi_${ulid()}`;
+  const item = {
+    schema: "work-item/2",
+    id,
+    pipeline: "hardening",
+    status: "queued",
+    title: "Scheduled hardening guardrail pass",
+    issue: null,
+    pr: null,
+    branch: null,
+    spec_markdown: [
+      "Review recurring feedback/failure signals below and turn generalizable lessons into path-glob guardrails in `.factory/guardrails/guardrails.yaml` (run `bsf guardrails sync`).",
+      "",
+      "## Signals",
+      ...signals.slice(-15).map((s) => `- (${s.kind ?? "feedback"}) ${s.text ?? ""}`),
+      ...failedRuns.map((r) => `- Recent ${r.outcome} run ${r.id}: ${r.title}`)
+    ].join("\n"),
+    spec_version: 1,
+    agreed_at: now,
+    attempts: 0,
+    spent_usd: 0,
+    blocked_reason: null,
+    waiting: null,
+    created_at: now,
+    updated_at: now
+  };
+  await store.saveWorkAndRun(item);
+  await store.data.updateJson(
+    "hooks/said.json",
+    (cur) => ({ next: { records: cur?.records ?? [], last_hardened_at: now }, result: void 0 }),
+    `hardening: watermark ${now}`
+  ).catch(() => void 0);
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
+    ref: opts.defaultBranch,
+    inputs: { work_item: id, pipeline: "hardening", mode: "standard" }
+  });
+  return { status: `dispatched hardening item ${id}`, workItemId: id };
+}
+
 // src/commands/check-pr.ts
 var KNOWN_PIPELINES = /* @__PURE__ */ new Set(["product_work", "gardening", "hardening", "definition", "conflict"]);
 async function runCheckPrPolicy(opts) {
@@ -25108,8 +25287,20 @@ async function runCheckPrPolicy(opts) {
     } catch {
     }
   }
-  const files = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`);
-  return checkDiffPolicy(files.map((f) => f.filename), pipeline ?? "product_work", policy);
+  const files = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${opts.prNumber}/files?per_page=100`, { paginate: true });
+  let official = /* @__PURE__ */ new Set();
+  const upstream = opts.pipeline ? null : readTrustedFactoryRepo(opts.repoDir);
+  if (upstream) {
+    try {
+      const pull = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`);
+      official = await officialUpgradeFiles({ gh: opts.gh, upstream, pull, files });
+    } catch (err) {
+      process.stderr.write(`Could not compare with the official factory files, so the lock applies: ${err instanceof Error ? err.message : String(err)}
+`);
+    }
+  }
+  const changed = files.flatMap((f) => [f.filename, ...f.previous_filename ? [f.previous_filename] : []]).filter((name) => !official.has(name));
+  return checkDiffPolicy(changed, pipeline ?? "product_work", policy);
 }
 async function runCheckPrClear(opts) {
   const store = new FactoryStore(opts.gh);
@@ -25305,104 +25496,6 @@ async function handleMainlinePush(opts) {
   return { syncedMerged, conflictDispatched };
 }
 
-// src/commands/schedule.ts
-import { existsSync as existsSync13, readFileSync as readFileSync12 } from "node:fs";
-import { join as join20 } from "node:path";
-function readTrustedFactoryRepo(repoDir) {
-  const wf = join20(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync13(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync12(wf, "utf8"));
-  return m?.[1] ?? null;
-}
-async function runScheduleJob(opts) {
-  const store = new FactoryStore(opts.gh);
-  const config = loadFactoryConfig(opts.repoDir);
-  const state = await store.readState();
-  if (opts.job === "upgrade") {
-    const trusted = readTrustedFactoryRepo(opts.repoDir);
-    return { status: trusted ? `checked trusted release source ${trusted}` : "skipped: FACTORY_REPOSITORY not found" };
-  }
-  if (opts.job === "garden") {
-    if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {
-      return { status: "skipped: gardening run already active" };
-    }
-    const now2 = (/* @__PURE__ */ new Date()).toISOString();
-    const id2 = `wi_${ulid()}`;
-    const item2 = {
-      schema: "work-item/2",
-      id: id2,
-      pipeline: "gardening",
-      status: "queued",
-      title: "Scheduled codebase tidy",
-      issue: null,
-      pr: null,
-      branch: null,
-      spec_markdown: `Inspect up to ${config.limits.files_per_tidy_pr} recently changed files for dead code or guardrail drift and clean them up safely.`,
-      spec_version: 1,
-      agreed_at: now2,
-      attempts: 0,
-      spent_usd: 0,
-      blocked_reason: null,
-      waiting: null,
-      created_at: now2,
-      updated_at: now2
-    };
-    await store.saveWorkAndRun(item2);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: opts.defaultBranch,
-      inputs: { work_item: id2, pipeline: "gardening", mode: "standard" }
-    });
-    return { status: `dispatched gardening item ${id2}`, workItemId: id2 };
-  }
-  await reapStaleLiveRefs(opts.gh).catch(() => 0);
-  if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
-    return { status: "skipped: hardening run already active" };
-  }
-  const said = await store.data.readJson("hooks/said.json");
-  const watermark = said?.last_hardened_at ?? "";
-  const signals = (said?.records ?? []).filter((s) => !watermark || !s.at || s.at > watermark);
-  const failedRuns = state.recent_runs.filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark)).slice(0, 5);
-  if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  const id = `wi_${ulid()}`;
-  const item = {
-    schema: "work-item/2",
-    id,
-    pipeline: "hardening",
-    status: "queued",
-    title: "Scheduled hardening guardrail pass",
-    issue: null,
-    pr: null,
-    branch: null,
-    spec_markdown: [
-      "Review recurring feedback/failure signals below and turn generalizable lessons into path-glob guardrails in `.factory/guardrails/guardrails.yaml` (run `bsf guardrails sync`).",
-      "",
-      "## Signals",
-      ...signals.slice(-15).map((s) => `- (${s.kind ?? "feedback"}) ${s.text ?? ""}`),
-      ...failedRuns.map((r) => `- Recent ${r.outcome} run ${r.id}: ${r.title}`)
-    ].join("\n"),
-    spec_version: 1,
-    agreed_at: now,
-    attempts: 0,
-    spent_usd: 0,
-    blocked_reason: null,
-    waiting: null,
-    created_at: now,
-    updated_at: now
-  };
-  await store.saveWorkAndRun(item);
-  await store.data.updateJson(
-    "hooks/said.json",
-    (cur) => ({ next: { records: cur?.records ?? [], last_hardened_at: now }, result: void 0 }),
-    `hardening: watermark ${now}`
-  ).catch(() => void 0);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch,
-    inputs: { work_item: id, pipeline: "hardening", mode: "standard" }
-  });
-  return { status: `dispatched hardening item ${id}`, workItemId: id };
-}
-
 // src/chat/issue-event.ts
 import { readFileSync as readFileSync13 } from "node:fs";
 function readIssueEvent(env, policy) {
@@ -25431,7 +25524,7 @@ import { homedir as homedir6 } from "node:os";
 import { dirname as dirname4, join as join23, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { appendFileSync as appendFileSync3, existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync14, rmSync as rmSync10, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
 import { dirname as dirname3, join as join21 } from "node:path";
@@ -25545,7 +25638,7 @@ function captureLocal(input, who, now) {
     send: true,
     why: verdict.why,
     record,
-    key: createHash("sha256").update(record.text).digest("hex").slice(0, 16)
+    key: createHash2("sha256").update(record.text).digest("hex").slice(0, 16)
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
@@ -25602,7 +25695,7 @@ function renderSent(sent) {
 }
 
 // src/local/memex-bin.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { spawn as spawn5 } from "node:child_process";
 import { chmodSync as chmodSync2, existsSync as existsSync15, mkdirSync as mkdirSync11, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir5, tmpdir as tmpdir9 } from "node:os";
@@ -25655,7 +25748,7 @@ async function ensureMemex(home = homedir5()) {
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  const digest = createHash2("sha256").update(bytes).digest("hex");
+  const digest = createHash3("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) throw new Error(`memex sha256 mismatch: got ${digest}, expected ${asset.sha256}`);
   writeFileSync14(archive, bytes);
   await runCmd("tar", ["-xf", archive, "-C", dir]);
