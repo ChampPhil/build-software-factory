@@ -26062,6 +26062,7 @@ async function runSandboxCheck(opts) {
   }
 }
 async function runScheduleJob(opts) {
+  await startQueuedRuns({ gh: opts.gh, store: new FactoryStore(opts.gh), config: loadFactoryConfig(opts.repoDir), defaultBranch: opts.defaultBranch }).catch(() => void 0);
   if (opts.job === "sandbox") return await runSandboxCheck(opts);
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);

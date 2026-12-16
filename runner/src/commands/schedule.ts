@@ -8,7 +8,7 @@ import { startSandboxRepair } from "../sandbox/repair-run.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
-import { dispatchOrQueue } from "../work/dispatch.js";
+import { dispatchOrQueue, startQueuedRuns } from "../work/dispatch.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
 import { ulid } from "../lib/ids.js";
 
@@ -75,6 +75,9 @@ async function runSandboxCheck(opts: { readonly gh: GitHub; readonly repoDir: st
 }
 
 export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoDir: string; readonly job: ScheduleJob; readonly defaultBranch: string; readonly sandbox?: SandboxBooter }): Promise<{ readonly status: string; readonly workItemId?: string }> {
+  // Every scheduled tick starts held requests whose slot has freed. A run that crashed or never started
+  // stops counting after a while, so nothing waits forever for a run that will never end.
+  await startQueuedRuns({ gh: opts.gh, store: new FactoryStore(opts.gh), config: loadFactoryConfig(opts.repoDir), defaultBranch: opts.defaultBranch }).catch(() => undefined);
   if (opts.job === "sandbox") return await runSandboxCheck(opts);
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
