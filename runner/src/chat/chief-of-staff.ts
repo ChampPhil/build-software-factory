@@ -6,6 +6,7 @@ import YAML from "yaml";
 import {
   formatSpecBlock,
   parseSlashCommand,
+  type BillingMode,
   type ChatAttachment,
   type ChatAttachmentKind,
   type ChatDoc,
@@ -19,6 +20,7 @@ import {
   type ProposedSpec,
   type WorkItemDoc,
 } from "@bsf/shared";
+import { redactValues } from "../lib/redact.js";
 import { ulid } from "../lib/ids.js";
 import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
@@ -340,6 +342,9 @@ export async function applyDefinitionEdit(opts: {
   return { pr: pr.number, sha: commit.sha, merged };
 }
 
+/** The item is already recorded as failed, so trying the same message again would hide the failure. */
+class LaunchError extends Error {}
+
 export async function launchWorkItemFromSpec(opts: {
   readonly gh: GitHub;
   readonly store: FactoryStore;
@@ -375,7 +380,7 @@ export async function launchWorkItemFromSpec(opts: {
     // An item nothing will ever run must not sit at "queued".
     const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
     await opts.store.saveWorkAndRun({ ...item, status: "escalated", blocked_reason: reason });
-    throw new Error(reason);
+    throw new LaunchError(reason);
   }
   const launchTurn: ChatTurn = {
     id: `t_${ulid()}`, role: "assistant", actor: "chief-of-staff", at: now,
@@ -457,7 +462,7 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
 
-function formatTurnForHistory(t: ChatTurn): string {
+function formatTurnForHistory(t: ChatTurn, billingMode: BillingMode): string {
   const parts: string[] = [
     `${t.role === "user" ? `User (${t.actor})` : t.actor === "factory-pipeline" ? "Factory Pipeline Result" : "Chief of Staff"}:\n${t.text}`,
   ];
@@ -472,7 +477,8 @@ function formatTurnForHistory(t: ChatTurn): string {
   }
   if (t.pipeline_result) {
     const r = t.pipeline_result;
-    parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, $${r.cost_usd.toFixed(2)}: ${r.summary.slice(0, 400)}]`);
+    const cost = billingMode === "api" ? `$${r.cost_usd.toFixed(2)}` : `Included (~$${r.cost_usd.toFixed(2)} est.)`;
+    parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, ${cost}: ${r.summary.slice(0, 400)}]`);
   }
   if (t.proposed_definition_edit) {
     const d = t.proposed_definition_edit;
@@ -555,7 +561,7 @@ async function handleChatTurn(opts: {
     const formattedReversed: string[] = [];
     let histBytes = 0;
     for (let i = recentTurns.length - 1; i >= 0; i--) {
-      const entry = formatTurnForHistory(recentTurns[i]!);
+      const entry = formatTurnForHistory(recentTurns[i]!, harness.billingMode);
       const entryBytes = Buffer.byteLength(entry, "utf8");
       if (histBytes + entryBytes > MAX_HISTORY_BYTES && formattedReversed.length > 0) {
         trimmedCount += i + 1;
@@ -591,9 +597,9 @@ async function handleChatTurn(opts: {
       : null;
     const parsed = classifiedError
       ? { reply: classifiedError }
-      : run.exitCode !== 0 && !run.finalText.trim()
+      : !run.finalText.trim()
         ? {
-            reply: `The coding tool (${harness.driver}) exited with code ${run.exitCode}${run.stderr.trim() ? `: ${run.stderr.trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`,
+            reply: `The coding tool (${harness.driver}) ${run.exitCode === 0 ? "finished without answering" : `exited with code ${run.exitCode}`}${run.stderr.trim() ? `: ${redactValues(run.stderr, secrets).trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`,
           }
         : parseChiefReply(run.finalText);
     const turnSpent = run.spentUsd;
@@ -739,6 +745,8 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
             ...(env.attachments ? { attachments: env.attachments } : {}), anthropicApiKey: apiKey, live: turnLive,
             onUserSaved: consume,
           });
+          // Some messages (a typed /approve) are acted on without being saved as a turn.
+          if (!consumed) await consume();
         } finally {
           await turnLive.close().catch(() => undefined);
         }
@@ -748,7 +756,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
       process.stderr.write(`Chat error on ${item.ref}: ${msg}\n`);
       const tries = (failures.get(item.ref) ?? 0) + 1;
       failures.set(item.ref, tries);
-      if (!consumed && tries < maxTries) return;
+      if (!consumed && tries < maxTries && !(err instanceof LaunchError)) return;
       const nowIso = new Date().toISOString();
       const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
       const cur = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, asked.slice(0, 80));

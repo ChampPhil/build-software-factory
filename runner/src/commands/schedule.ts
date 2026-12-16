@@ -45,14 +45,18 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
     return { status: "skipped: hardening run already active" };
   }
-  const said = await store.data.readJson<{ records?: Array<{ text?: string; kind?: string; at?: string }>; last_hardened_at?: string }>("hooks/said.json");
+  // Taken before the read, so anything recorded while this pass is being set up is picked up by the next one.
+  const now = new Date().toISOString();
+  const said = await store.data.readJson<{ records?: Array<{ text?: string; kind?: string; at?: string; received_at?: string }>; last_hardened_at?: string }>("hooks/said.json");
   const watermark = said?.last_hardened_at ?? "";
-  const signals = (said?.records ?? []).filter((s) => !watermark || !s.at || s.at > watermark);
+  const signals = (said?.records ?? []).filter((s) => {
+    const arrived = s.received_at ?? s.at;
+    return !watermark || !arrived || arrived > watermark;
+  });
   const failedRuns = state.recent_runs
     .filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark))
     .slice(0, 5);
   if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
-  const now = new Date().toISOString();
   const id = `wi_${ulid()}`;
   const item: WorkItemDoc = {
     schema: "work-item/2", id, pipeline: "hardening", status: "queued", title: "Scheduled hardening guardrail pass",
