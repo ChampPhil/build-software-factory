@@ -490,7 +490,7 @@ function createFixtureRepo(rootDir: string, opts?: { withDaemon?: boolean }): { 
       files_per_tidy_pr: 5,
       hardening_review_hours: 24,
     },
-    sandbox: { image_cache: false, open_network: false, amendments_auto_merge: false },
+    sandbox: { open_network: false, amendments_auto_merge: false },
     data: { location: "same_repo", sessions: "auto" },
   };
   writeFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), YAML.stringify(factoryCfg), "utf8");
@@ -985,6 +985,15 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       const state = await store.readState();
       const launched = state.open_items.filter((i) => i.title === "Dedup Feature");
       expect(launched.length).toBe(1);
+
+      // Approving the same plan again after its run stopped starts a new run
+      await store.saveWorkAndRun({ ...launched[0]!, status: "escalated", blocked_reason: "stopped" });
+      await writeInboxRef(gh, { id: "inb_retry", at: new Date().toISOString(), actor: "owner", kind: "approve", chat_id: "chat_s8_e2e", spec });
+      await runChiefOfStaff({
+        gh, repoDir, mode: "warm", actor: "owner", chatId: "warm_prewarm",
+        warmMsOverride: 900, heartbeatMsOverride: 250, pollMsOverride: 100,
+      });
+      expect((await store.readState()).open_items.filter((i) => i.title === "Dedup Feature").length).toBe(2);
 
       // Crashing harness turn must surface plain-English error instead of killing daemon or returning fake fallback
       const chat = await store.readChat("chat_s8_e2e");

@@ -60,7 +60,6 @@ export interface FactoryConfig {
     readonly hardening_review_hours: number;
   };
   readonly sandbox: {
-    readonly image_cache: boolean;
     readonly open_network: boolean;
     readonly amendments_auto_merge: boolean;
   };
@@ -293,6 +292,11 @@ export type WorkItemStatus =
   | "blocked"
   | "escalated"
   | "dropped";
+
+/** A run that stopped without a result. Approving its plan again starts a new one. */
+export function isStoppedStatus(status: string): boolean {
+  return status === "escalated" || status === "blocked" || status === "dropped";
+}
 
 export interface WorkItemDoc {
   readonly schema: "work-item/2";

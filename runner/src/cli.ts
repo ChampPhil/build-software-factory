@@ -525,10 +525,6 @@ async function main(): Promise<number> {
       loadSandboxRecipe(repoDir);
       loadGuardrails(repoDir);
       const harness = resolveHarness(cfg);
-      const staleModels = Object.entries(cfg.models).filter(([, m]) => /claude-(opus|sonnet|haiku)-5-5/i.test(m));
-      if (staleModels.length > 0) {
-        process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. opus / sonnet) or run \`./.factory/bin/bsf connect\`.\n`);
-      }
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
         const varsOut = execFileSync("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 });

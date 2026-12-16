@@ -40,7 +40,6 @@ limits:
   hardening_review_hours: 48
 
 sandbox:
-  image_cache: true
   open_network: false
   amendments_auto_merge: true
 

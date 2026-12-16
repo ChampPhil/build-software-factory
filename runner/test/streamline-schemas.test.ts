@@ -27,7 +27,7 @@ describe("streamlined schemas", () => {
           files_per_tidy_pr: 20,
           hardening_review_hours: 48,
         },
-        sandbox: { image_cache: true, open_network: false, amendments_auto_merge: true },
+        sandbox: { open_network: false, amendments_auto_merge: true },
         data: { location: "same_repo", sessions: "auto" },
       }),
     ).not.toThrow();

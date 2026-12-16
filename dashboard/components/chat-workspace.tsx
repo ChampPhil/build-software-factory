@@ -51,6 +51,7 @@ import type {
   StateChatSummary,
   WorkItemDoc,
 } from "@bsf/shared";
+import { isStoppedStatus } from "@bsf/shared";
 import { useApp } from "@/components/app";
 import { useChatThread, useFactoryState, useLiveStream } from "@/lib/data";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
@@ -285,11 +286,13 @@ function SpecCard({
   spec,
   disabled,
   alreadyApproved,
+  lastRunStopped,
   onApprove,
 }: {
   readonly spec: ProposedSpec;
   readonly disabled: boolean;
   readonly alreadyApproved?: boolean;
+  readonly lastRunStopped?: boolean;
   readonly onApprove: (candidates: 1 | 2) => Promise<void> | void;
 }) {
   const [candidates, setCandidates] = useState<1 | 2>(spec.candidates === 2 ? 2 : 1);
@@ -327,7 +330,9 @@ function SpecCard({
         <span className="muted small">
           {isApproved
             ? "Approved — pipeline queued and starting."
-            : "Edit in chat or approve directly to start the cloud build."}
+            : lastRunStopped
+              ? "The last run stopped before finishing. You can start it again."
+              : "Edit in chat or approve directly to start the cloud build."}
         </span>
         <button
           type="button"
@@ -923,10 +928,10 @@ export function ChatWorkspace() {
     }
   };
 
-  const approveSpec = async (spec: ProposedSpec, candidates: 1 | 2) => {
+  const approveSpec = async (spec: ProposedSpec, candidates: 1 | 2, retryOf: string | null = null) => {
     if (!client || app.demo) return;
     const chatId = activeChatId ?? randomId("chat");
-    const key = `${chatId}:${spec.title}:${spec.version}`;
+    const key = `${chatId}:${spec.title}:${spec.version}:${retryOf ?? ""}`;
     if (approvedSpecsRef.current.has(key)) return;
     approvedSpecsRef.current.add(key);
 
@@ -1171,7 +1176,8 @@ export function ChatWorkspace() {
             ) : (
               <>
                 {mergedTurns.map((turn, turnIndex) => {
-                  const hasLaunchedAfter = mergedTurns.slice(turnIndex + 1).some((t) => Boolean(t.launched_work_item));
+                  const launchedAfter = mergedTurns.slice(turnIndex + 1).filter((t) => t.launched_work_item).at(-1)?.launched_work_item ?? null;
+                  const stoppedLaunch = launchedAfter && state?.open_items.some((i) => i.id === launchedAfter && isStoppedStatus(i.status)) ? launchedAfter : null;
                   const openItem: WorkItemDoc | null = turn.launched_work_item
                     ? state?.open_items.find((i) => i.id === turn.launched_work_item) ?? null
                     : null;
@@ -1239,10 +1245,12 @@ export function ChatWorkspace() {
                           )}
                           {turn.proposed_spec && (
                             <SpecCard
+                              key={stoppedLaunch ?? "first"}
                               spec={turn.proposed_spec}
                               disabled={app.demo}
-                              alreadyApproved={hasLaunchedAfter}
-                              onApprove={(c) => approveSpec(turn.proposed_spec!, c)}
+                              alreadyApproved={Boolean(launchedAfter) && !stoppedLaunch}
+                              lastRunStopped={Boolean(stoppedLaunch)}
+                              onApprove={(c) => approveSpec(turn.proposed_spec!, c, stoppedLaunch)}
                             />
                           )}
                           {turn.proposed_definition_edit && (

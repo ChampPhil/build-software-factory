@@ -115,10 +115,10 @@
     },
     "sandbox": {
       "type": "object",
-      "required": ["image_cache", "open_network", "amendments_auto_merge"],
+      "required": ["open_network", "amendments_auto_merge"],
       "additionalProperties": false,
       "properties": {
-        "image_cache": { "type": "boolean" },
+        "image_cache": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
         "open_network": { "type": "boolean" },
         "amendments_auto_merge": { "type": "boolean" }
       }
