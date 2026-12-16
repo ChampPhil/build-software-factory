@@ -1,6 +1,6 @@
 import { officialUpgradeFiles, type ChangedFile } from "./official-files.js";
 import { readTrustedFactoryRepo } from "./schedule.js";
-import type { Pipeline, WorkItemDoc } from "@bsf/shared";
+import { CLEAR_CHECK, type Pipeline, type WorkItemDoc } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { checkDiffPolicy, loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
 import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
@@ -92,7 +92,7 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
 async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string): Promise<void> {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
-      name: "Factory-Clear", head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
+      name: CLEAR_CHECK, head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
       completed_at: new Date().toISOString(), output: { title: ok ? "Factory-Clear passed" : "Factory-Clear failed", summary },
     });
   } catch { /* ignore */ }

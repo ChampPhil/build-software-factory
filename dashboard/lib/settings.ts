@@ -1,5 +1,7 @@
 import { parse as parseYaml, parseDocument, isMap, isScalar } from "yaml";
 import catalogue from "./settings.json";
+import factorySchema from "../../schema/factory.json";
+import commonSchema from "../../schema/_common.json";
 
 /**
  * The settings a person can change on the Factory page.
@@ -24,10 +26,72 @@ export interface Setting {
   readonly help: string;
 }
 
-export const SETTINGS: readonly Setting[] = (catalogue as { settings: Setting[] }).settings;
+/** The part of the factory's schema (`schema/factory.json`) that bounds one value. */
+interface SchemaRule {
+  readonly type?: string;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly minLength?: number;
+  readonly enum?: readonly unknown[];
+  readonly $ref?: string;
+}
+
+/**
+ * The rule the schema sets for a dotted path in factory.yaml (for example
+ * `budget.monthly_usd`), following a `$ref` into `_common.json`. Null when the
+ * schema says nothing there. This is the one place a value's range is written
+ * down: the runner rejects a file by it, so the dashboard asks the same thing.
+ */
+export function schemaRule(path: string): SchemaRule | null {
+  let node: unknown = factorySchema;
+  for (const key of path.split(".")) {
+    const props = (node as { properties?: Record<string, unknown> } | null)?.properties;
+    node = props?.[key];
+    if (node === undefined) return null;
+  }
+  const rule = node as SchemaRule;
+  if (rule.$ref !== undefined) {
+    const name = /\$defs\/(\w+)$/.exec(rule.$ref)?.[1];
+    const def = name === undefined ? undefined : (commonSchema as { $defs: Record<string, SchemaRule> }).$defs[name];
+    return def ?? null;
+  }
+  return rule;
+}
+
+/** A catalogue entry with its range filled in from the schema. A range the schema sets is never repeated in settings.json. */
+function withSchemaRange(s: Setting): Setting {
+  if (s.kind === "cron_hour") return s;
+  const rule = schemaRule(s.path);
+  if (rule === null) return s;
+  const min = rule.minimum === undefined ? s.min : s.min === undefined ? rule.minimum : Math.max(s.min, rule.minimum);
+  const max = rule.maximum === undefined ? s.max : s.max === undefined ? rule.maximum : Math.min(s.max, rule.maximum);
+  return { ...s, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
+}
+
+export const SETTINGS: readonly Setting[] = (catalogue as { settings: Setting[] }).settings.map(withSchemaRange);
+
+/**
+ * Whether a value the file would hold breaks the schema. Run on the finished
+ * file's values just before a pull request is opened, so a value the factory
+ * would refuse to start with never reaches the repository.
+ */
+export function schemaProblem(s: Setting, value: unknown): string | null {
+  const rule = schemaRule(s.path);
+  if (rule === null) return null;
+  if (rule.type === "boolean" && typeof value !== "boolean") return `${s.label} must be on or off.`;
+  if (rule.type === "string" && (typeof value !== "string" || (rule.minLength !== undefined && value.length < rule.minLength))) return `${s.label} cannot be empty.`;
+  if (rule.type === "number" || rule.type === "integer") {
+    if (typeof value !== "number" || !Number.isFinite(value)) return `${s.label} must be a number.`;
+    if (rule.type === "integer" && !Number.isInteger(value)) return `${s.label} must be a whole number.`;
+    if (rule.minimum !== undefined && value < rule.minimum) return `${s.label} must be at least ${rule.minimum}.`;
+    if (rule.maximum !== undefined && value > rule.maximum) return `${s.label} must be at most ${rule.maximum}.`;
+  }
+  if (rule.enum !== undefined && !rule.enum.includes(value)) return `${s.label} is not one of the allowed values.`;
+  return null;
+}
 export const FACTORY_YAML = ".factory/definition/factory.yaml";
 export const GARDEN_WORKFLOW = ".github/workflows/factory-schedule.yml";
-export const SETTINGS_LABEL = "factory:settings";
+export { SETTINGS_LABEL } from "@bsf/shared";
 
 export type SettingValue = number | boolean | string | null;
 export type SettingChanges = Readonly<Record<string, number | boolean | string>>;
@@ -75,7 +139,7 @@ export function validateChanges(changes: SettingChanges): readonly SettingsProbl
   for (const [id, v] of Object.entries(changes)) {
     const s = settingById(id);
     if (s === undefined) { out.push({ id, message: `${id} is not a setting that can be changed here.` }); continue; }
-    const p = problemWith(s, v);
+    const p = problemWith(s, v) ?? (s.kind === "cron_hour" ? null : schemaProblem(s, v));
     if (p !== null) out.push({ id, message: p });
   }
   return out;

@@ -190,164 +190,80 @@ export function sampleFactory(
   const run = (n: number): string => `run-${String(n).padStart(4, "0")}`;
   const filter = dateFilterTalk(now, elapsed);
 
-  const daily = Array.from({ length: 21 }, (_, i) => {
-    const n = 20 - i;
-    return { date: dayOf(n), runs: 1 + ((i * 3) % 4), merged: (i * 2) % 3, spend_usd: Number((0.55 + ((i * 7) % 10) / 9).toFixed(2)), actions_minutes: 40 + ((i * 11) % 30) };
+  const gatesOf = (verifier: "pass" | "fail" | "skip" | "blocked" = "pass") => ({ static: "pass", formal: "pass", prose: "pass", verifier });
+  const attempt = (n: number, cost: number, sec: number, verdict: "pass" | "fail" | "skip" | "blocked", breakdown: string, media: readonly Record<string, unknown>[] = []) => ({
+    attempt: n, builder_report: "Done.", builder_complete: true, gates: gatesOf(verdict), verifier_verdict: verdict,
+    verifier_breakdown: breakdown, media, trajectories: {}, cost_usd: cost, duration_sec: sec,
   });
-
-  type Step = { role: string; model: string; attempt?: number; duration_sec: number; cost_usd: number; exit: string; tokens: { in: number; out: number; cached?: number } };
-  const step = (role: string, model: string, duration_sec: number, cost_usd: number, exit = "ok", attempt = 1): Step =>
-    ({ role, model, attempt, duration_sec, cost_usd, exit, tokens: { in: Math.round(cost_usd * 160_000), out: Math.round(cost_usd * 14_000), cached: Math.round(cost_usd * 90_000) } });
-  const product = (builderCost: number, exit = "ok"): Step[] => [
-    step("triage", "claude-haiku-5-5", 38, 0.02),
-    step("spec", "claude-opus-5-5", 214, 0.71),
-    step("builder", "claude-sonnet-5-5", 862, builderCost, exit),
-    step("verifier", "claude-sonnet-5-5", 305, 0.33),
+  const runDoc = (id: string, work_item: string, pipeline: string, outcome: string, hoursAgo: number, minutes: number, cost: number, pr: number | null, attempts: readonly Record<string, unknown>[], verifier = "pass") => ({
+    schema: "run/2", id, work_item, pipeline, pr, issue: null, head_sha: SHA, actions_run_id: 4100,
+    started_at: at(hoursAgo * HOUR), ended_at: at(hoursAgo * HOUR - minutes * MIN), duration_sec: minutes * 60, cost_usd: cost,
+    outcome, gates: gatesOf(verifier as "pass"), attempts, sandbox_edits: [],
+  });
+  const exportProof = [
+    { name: "export.webm", kind: "video", path: "wi-0146/export.webm", role: "verifier", caption: "A person exports March's invoices and opens the file." },
+    { name: "invoices-phone.png", kind: "image", path: "wi-0146/invoices-phone.png", role: "verifier", caption: "The invoices page on a phone shows the Export button under the filters." },
+    { name: "notes.md", kind: "text", path: "wi-0146/notes.md", role: "verifier", caption: "What was tried, step by step." },
   ];
-  const runDoc = (id: string, work_item: string, pipeline: string, outcome: string, hoursAgo: number, minutes: number, steps: Step[], extra: Record<string, unknown> = {}) => ({
-    schema: "run/1", id, work_item, pipeline,
-    actor: { kind: "agent", harness: "claude-code" },
-    started_at: at(hoursAgo * HOUR), ended_at: at(hoursAgo * HOUR - minutes * MIN), duration_sec: minutes * 60,
-    outcome, steps,
-    gates: [
-      { gate: "static", attempt: 1, commit: "4c1d9e2", result: "pass", coverage: { diff_pct: 92, total_pct: 86 } },
-      { gate: "verification", attempt: 1, commit: "4c1d9e2", result: "pass" },
-    ],
-    cost_usd: Number(steps.reduce((n, s) => n + s.cost_usd, 0).toFixed(2)),
-    ...extra,
-  });
-
   const runs = [
-    runDoc(run(31), "wi-0146", "product_work", "draft_pr", 3, 31, product(1.42), { pr: 59, artifacts: { stored: [{ kind: "clip", path: "wi-0146/export.webm", caption: "Exporting March's invoices and opening the file" }] } }),
-    runDoc(run(30), "wi-0140", "product_work", "merged", 9, 26, product(1.18), { pr: 57 }),
-    runDoc(run(29), "wi-0139", "gardening", "merged", 20, 12, [step("builder", "claude-sonnet-5-5", 520, 0.41), step("verifier", "claude-haiku-5-5", 140, 0.06)], { pr: 56 }),
-    runDoc(run(28), "wi-0147", "product_work", "escalated", 26, 58, [
-      ...product(1.05),
-      step("builder", "claude-sonnet-5-5", 610, 0.88, "ok", 2),
-      step("verifier", "claude-sonnet-5-5", 290, 0.31, "error", 2),
-    ], {
-      escalated: true,
-      gates: [
-        { gate: "static", attempt: 1, commit: "9b2e1f0", result: "pass" },
-        { gate: "verification", attempt: 1, commit: "9b2e1f0", result: "fail", failures: [{ rule: "session-survives-resume", message: "WebKit signed out after the tab slept for 40 minutes" }] },
-        { gate: "static", attempt: 2, commit: "2d7a6c3", result: "pass" },
-        { gate: "verification", attempt: 2, commit: "2d7a6c3", result: "fail", failures: [{ rule: "session-survives-resume", message: "Same: the cookie is gone on resume in the sandbox WebKit" }] },
-      ],
-    }),
-    runDoc(run(27), "wi-0138", "hardening", "merged", 44, 19, [step("triage", "claude-haiku-5-5", 30, 0.02), step("hardener", "claude-sonnet-5-5", 700, 0.94), step("verifier", "claude-haiku-5-5", 160, 0.07)], { pr: 55 }),
-    runDoc(run(26), "wi-0137", "product_work", "duplicate", 52, 1, [step("triage", "claude-haiku-5-5", 41, 0.02)], { gates: [] }),
-    runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("garden", "claude-haiku-5-5", 330, 0.22)], { gates: [] }),
+    runDoc(run(31), "wi-0146", "product_work", "passed", 3, 31, 3.1, 59, [attempt(1, 3.1, 1860, "pass", "PASS March exports to a file that opens in a spreadsheet\nPASS Each amount keeps its own currency", exportProof)]),
+    runDoc(run(30), "wi-0140", "product_work", "passed", 9, 26, 2.6, 57, [attempt(1, 2.6, 1560, "pass", "PASS The receipt shows the order total")]),
+    runDoc(run(29), "wi-0139", "gardening", "passed", 20, 12, 0.5, 56, [attempt(1, 0.5, 720, "pass", "PASS Behaviour is unchanged")]),
+    runDoc(run(28), "wi-0147", "product_work", "failed", 26, 58, 3.4, null, [
+      attempt(1, 1.7, 1700, "fail", "FAIL The session survives a tab that slept for 40 minutes: WebKit signed out"),
+      attempt(2, 1.7, 1700, "fail", "FAIL The session survives a tab that slept for 40 minutes: the cookie is gone on resume"),
+    ], "fail"),
+    runDoc(run(27), "wi-0138", "hardening", "passed", 44, 19, 1.0, 55, [attempt(1, 1.0, 1140, "pass", "PASS Rounding outside the helper is flagged")]),
+    runDoc(run(26), "wi-0137", "product_work", "cancelled", 52, 1, 0.02, null, []),
+    runDoc(run(25), "wi-0136", "gardening", "passed", 68, 6, 0.22, null, [attempt(1, 0.22, 360, "skip", "")], "skip"),
   ];
-  const kept = (role: string, minutesAgo: number, spent: number, lines: readonly { kind: string; text: string; tool?: string }[]) => ({
-    schema: "activity/1", actions_run: 4100, role, attempt: 1, work_item: "wi-0146", check_id: 9002,
-    run_url: "https://github.com/demo/storefront/actions/runs/4100",
-    started_at: at(minutesAgo * MIN), ended_at: at((minutesAgo - lines.length) * MIN), finished: "success", spent_usd: spent,
-    lines: lines.map((l, i) => ({ ...l, at: at((minutesAgo - i) * MIN + 20_000) })),
-  });
-  const activity = {
-    "activity/4100/builder-1.json": kept("builder", 205, 1.42, DEMO_FEED),
-    "activity/4100/verifier-1.json": kept("verifier", 188, 0.33, [
-      { kind: "phase", text: "Sandbox: ready (full)" },
-      { kind: "tool", tool: "mcp__playwright__browser_navigate", text: "Browser: navigate" },
-      { kind: "say", text: "Exporting March and opening the file to check every amount keeps its currency." },
-      { kind: "result", text: "tests: 44 passed" },
-      { kind: "done", text: "Finished" },
-    ]),
-  };
-  Object.assign(runs[0]!, { activity: Object.keys(activity) });
   const runDocs = Object.fromEntries(runs.map((r) => [`runs/${r.id}.json`, r]));
 
-  const workItem = (id: string, pipeline: string, title: string, status: string, ageMs: number, extra: Record<string, unknown> = {}): [string, unknown] => [
-    `work-items/${id}.json`,
-    {
-      id, created_at: at(ageMs), pipeline, title, body: null, status, pr: null, parent: null,
-      source: { kind: "issue", ref: null, actor: "maya" }, ...extra,
-    },
+  const item = (id: string, pipeline: string, title: string, status: string, ageMs: number, extra: Record<string, unknown> = {}) => ({
+    schema: "work-item/2", id, pipeline, status, title, issue: null, pr: null, branch: `factory/${id}`,
+    spec_markdown: "", spec_version: 1, agreed_at: at(ageMs), attempts: 1, spent_usd: 0.5,
+    blocked_reason: null, waiting: null, created_at: at(ageMs), updated_at: at(ageMs / 2), ...extra,
+  });
+  const items = [
+    item("wi-0143", "product_work", "Let customers filter order history by date", "in_conversation", 26 * HOUR, { issue: 42 }),
+    item("wi-0146", "product_work", "Export invoices to CSV", "in_review", 5 * HOUR, { issue: 45, pr: 59 }),
+    item("wi-0145", "product_work", "Add a dark mode toggle", "running", 40 * MIN, { issue: 44, attempts: 2 }),
+    item("wi-0147", "product_work", "Keep shoppers signed in after Safari sleeps", "escalated", 28 * HOUR, { issue: 46, blocked_reason: "Safari's sleep behaviour cannot be checked in the sandbox." }),
+    item("wi-0148", "product_work", "Add Apple Pay at checkout", "waiting_trust", 7 * HOUR, { issue: 47 }),
+    item("wi-0149", "gardening", "Rename cartTotal to subtotal everywhere", "queued_to_merge", 9 * HOUR, { pr: 60 }),
+    item("wi-0150", "product_work", "Add a billing summary page", "in_review", 3 * HOUR, { issue: 49, pr: 62, waiting: "The builder is fixing what was found. This is attempt 2 of 3." }),
+    item("wi-0151", "product_work", "Let shoppers change their email on the settings page", "in_review", 2 * HOUR, { issue: 50, pr: 63 }),
+    item("wi-0152", "product_work", "Show last month's total on the dashboard", "in_review", 4 * HOUR, { issue: 51, pr: 64, waiting: "A repair to the sandbox. The change is checked again once it is merged." }),
+    item("wi-0144", "gardening", "Remove unused helpers in the cart module", "queued", 5 * HOUR),
+    item("wi-0140", "product_work", "Show the order total on the receipt", "merged", 30 * HOUR, { issue: 41, pr: 57 }),
+    item("wi-0139", "gardening", "Split the 600-line checkout component", "merged", 22 * HOUR, { pr: 56 }),
+    item("wi-0138", "hardening", "A lint rule for rounding money outside the helper", "merged", 46 * HOUR, { pr: 55 }),
+    item("wi-0137", "product_work", "Filter orders by date", "dropped", 52 * HOUR, { issue: 43 }),
+    item("wi-0136", "gardening", "Tidy the search module", "dropped", 68 * HOUR),
   ];
-  const cos = (reason: string, ageMs: number) => ({ routing: { by: "chief_of_staff", reason, at: at(ageMs) } });
+  const openItems = items.filter((i) => !["merged", "dropped", "escalated_closed"].includes(i.status));
+  const summary = (r: (typeof runs)[number]) => ({
+    id: r.id, work_item: r.work_item, pipeline: r.pipeline, title: items.find((i) => i.id === r.work_item)?.title ?? r.work_item,
+    pr: r.pr, outcome: r.outcome, cost_usd: r.cost_usd, duration_sec: r.duration_sec, started_at: r.started_at, ended_at: r.ended_at, gates: r.gates,
+  });
+  const passedRuns = runs.filter((r) => r.outcome === "passed");
 
   const data: Record<string, unknown> = {
-    "env/wait.json": {
-      names: [
-        { name: "USER", where: "src/config.ts:12", decision: "missing", client: false },
-        { name: "CLERK_SECRET_KEY", where: "src/auth.ts:4", decision: "replace", client: false },
-        { name: "TMPDIR", where: "src/config.ts:40", decision: "ignore", client: false },
-      ],
-      dynamic: ["src/load-config.ts"],
-      sign_in: ["clerk"],
-      queue: [{ workflow: "factory-run.yml", inputs: {} }],
-      waiting: 2,
-    },
-    // Proof for the request that is in review: a phone picture, a recording and a document, and one promise held and one nobody could check.
-    "reports/wi-0146/verifier.json": {
-      role: "verifier", attempt: 1, media_prefix: "wi-0146", stored_at: at(4 * HOUR),
-      report: {
-        summary: ["Adds an Export to CSV button on the invoices page."],
-        answers: [
-          { promise: "March exports to a file that opens in a spreadsheet", answer: "holds", seen: "directly", evidence: "Exported March and opened the file; 14 rows." },
-          { promise: "A month with no invoices exports a file with only the header row", answer: "not_checked", reason_kind: "tried_and_blocked", seen: "tests", evidence: "", why: "I tried an empty month, but the sandbox has no empty month to open; the unit test covers it." },
-          { promise: "The file downloads in under a second for a year of invoices", answer: "not_checked", reason_kind: "not_possible_here", why: "The sandbox has no timer for a real download, so the speed cannot be measured here." },
-          { promise: "A person with a read-only role cannot export", answer: "not_checked", reason_kind: "not_tried", why: "I did not try it." },
-          { promise: "Exporting twice in a row gives the same file", answer: "not_checked", why: "Nothing was said about why." },
-        ],
-        problems: [],
-      },
-    },
-    "reports/wi-0146/manifest.json": {
-      schema: "evidence-manifest/1", media_prefix: "wi-0146",
-      artifacts: [
-        { id: "export-recording", kind: "recording", file: "export.webm", poster: "export.gif", commit: null, check: null, observed: "informational", line: "A person exports March's invoices and opens the file.", role: "verifier" },
-        { id: "phone-invoices", kind: "screenshot", file: "invoices-phone.png", commit: null, check: null, observed: "holds", route: "/invoices", viewport: "390x844", line: "The invoices page on a phone shows the Export button under the filters.", role: "verifier" },
-        { id: "notes", kind: "report", file: "notes.md", commit: null, check: null, observed: "informational", line: "What was tried, step by step.", role: "verifier" },
-      ],
-    },
-    "index.json": {
-      schema: "index/1",
-      updated_at: at(4 * MIN),
-      factory: { runner: "0.9.2", harness: "claude-code", setup_completed_at: at(21 * DAY) },
-      metrics: {
-        window_days: 30, runs: 42, merged: 31, escalated: 3, automation_rate: 0.84, revert_rate: 0.032,
-        cycle_time_p50_sec: 1860, cycle_time_p90_sec: 5400, human_interactions_per_pr: 0.4,
-        spend_usd: 21.4, budget_usd: 35, actions_minutes: 1180, actions_minutes_limit: 2000,
-        by_pipeline: {
-          product_work: { runs: 24, merged: 17, spend_usd: 15.2, actions_minutes: 760, revert_rate: 0.04 },
-          gardening: { runs: 14, merged: 11, spend_usd: 4.1, actions_minutes: 300, revert_rate: 0 },
-          hardening: { runs: 4, merged: 3, spend_usd: 2.1, actions_minutes: 120, revert_rate: 0 },
-        },
-      },
-      daily,
-      recent_runs: runs.map((r) => r.id),
-      guardrails: { rules: 12, baselined: 9, coverage_floor_pct: 78, proposals_pending: 2 },
-      health: { gardening_schedule_active: true, last_review: at(2 * DAY), lock_files_current: true, sandbox_profile: "docker", enforcement: "branch_protection" },
-    },
-    "ledger.json": {
-      schema: "ledger/1",
+    "state.json": {
+      schema: "state/1",
       updated_at: at(MIN),
-      open: [
-        { work_item: "wi-0143", pipeline: "product_work", status: "in_conversation", created_at: at(26 * HOUR), source_ref: "#42" },
-        { work_item: "wi-0146", pipeline: "product_work", status: "in_review", created_at: at(5 * HOUR), source_ref: "#45", pr: 59 },
-        { work_item: "wi-0145", pipeline: "product_work", status: "running", created_at: at(40 * MIN), source_ref: "#44", priority: "high" },
-        { work_item: "wi-0147", pipeline: "product_work", status: "escalated", created_at: at(28 * HOUR), source_ref: "#46" },
-        { work_item: "wi-0148", pipeline: "product_work", status: "waiting_trust", created_at: at(7 * HOUR), source_ref: "#47" },
-        { work_item: "wi-0149", pipeline: "gardening", status: "queued_to_merge", created_at: at(9 * HOUR), pr: 60 },
-        { work_item: "wi-0144", pipeline: "gardening", status: "queued", created_at: at(5 * HOUR) },
-        { work_item: "wi-0150", pipeline: "product_work", status: "in_review", created_at: at(3 * HOUR), source_ref: "#49", pr: 62 },
-        { work_item: "wi-0151", pipeline: "product_work", status: "in_review", created_at: at(2 * HOUR), source_ref: "#50", pr: 63 },
-        { work_item: "wi-0152", pipeline: "product_work", status: "in_review", created_at: at(4 * HOUR), source_ref: "#51", pr: 64 },
-      ],
-      recent: [
-        { work_item: "wi-0140", status: "merged", merged_at: at(6 * HOUR), pr: 57 },
-        { work_item: "wi-0139", status: "merged", merged_at: at(19 * HOUR), pr: 56 },
-        { work_item: "wi-0138", status: "merged", merged_at: at(42 * HOUR), pr: 55 },
-        { work_item: "wi-0137", status: "duplicate" },
-        { work_item: "wi-0136", status: "rejected" },
-      ],
-      merge_queue: [{ pr: 60, eligible_at: at(-2 * HOUR), pipeline: "gardening", work_item: "wi-0149" }],
+      recent_chats: [],
+      open_items: openItems,
+      recent_runs: runs.map(summary),
+      merge_queue: [60],
+      warm_chat: null,
+      metrics: {
+        runs_30d: 42, merged_30d: 31, merged_without_edits_30d: 27, total_cost_usd_30d: 21.4,
+        avg_duration_sec_30d: passedRuns.reduce((n, r) => n + r.duration_sec, 0) / passedRuns.length,
+      },
     },
-    "standing-goals.json": {
-      schema: "standing-goals/1",
-      goals: [{ id: "g-1", text: "Harden checkout this month", lane: "hardening", by: "maya", at: at(4 * DAY), until: null }],
-    },
+    "budget.json": { schema: "budget/2", month: dayOf(0).slice(0, 7), spent_usd: { product_work: 15.2, gardening: 4.1, hardening: 2.1 }, inflight: [] },
+    ...Object.fromEntries(items.map((i) => [`items/${i.id}.json`, i])),
     "brainstorms/wi-0143.json": filter.record,
     "brainstorms/wi-0146.json": {
       schema: "brainstorm/1",
@@ -362,72 +278,7 @@ export function sampleFactory(
       agreed: { version: 1, by: "maya", at: at(5 * HOUR - 4 * MIN) },
       spent_usd: 0.024,
     },
-    "reviews/2026-review-0003.json": {
-      schema: "review/1",
-      id: "review-0003",
-      window: { from: at(9 * DAY), to: at(2 * DAY), runs: 18 },
-      scores: [
-        { run: run(30), criterion: "Tests match the behaviour asked for", score: 4.4 },
-        { run: run(30), criterion: "The change stays in scope", score: 4.7 },
-        { run: run(29), criterion: "Proof shows the change working", score: 3.9 },
-        { run: run(28), criterion: "Asked before guessing", score: 4.2 },
-      ],
-      problems: [{ title: "Prices rounded differently in cart and receipt", runs: [run(28), run(30)], route: "hardening", work_item: "wi-0138", pr: 55 }],
-      unrouted: [{ run: run(28), tag: "verification", reason: "Safari-only bugs can't be checked in the sandbox.", detail: "The sandbox WebKit is not Safari." }],
-    },
-    "garden/audit.json": {
-      schema: "garden-audit/1",
-      commit: SHA,
-      list_version: "35dfa2260d2eacad",
-      files_behind: 1,
-      files: { "src/cart.ts": { hash: "a1", list_version: "1cfec2486a313768" }, "src/search.ts": { hash: "b2", list_version: "1cfec2486a313768" }, "src/receipt.ts": { hash: "c3", list_version: "a022942ffe7fb10f" } },
-      parts: { Cart: SHA, Checkout: SHA },
-    },
     ...runDocs,
-    ...activity,
-    ...Object.fromEntries([
-      workItem("wi-0143", "product_work", "Let customers filter order history by date", "in_conversation", 26 * HOUR, {
-        source: { kind: "issue", ref: "#42", actor: "maya" },
-        goal: "A customer can narrow order history to a date range", success_check: "Pick last 30 days and only those orders show",
-        ...cos("A new capability on an existing page.", 26 * HOUR),
-      }),
-      workItem("wi-0146", "product_work", "Export invoices to CSV", "in_review", 5 * HOUR, {
-        source: { kind: "issue", ref: "#45", actor: "maya" }, pr: 59,
-        goal: "The accountant can reconcile a month without retyping", success_check: "March exports to a file that opens in a spreadsheet",
-        ...cos("A new feature with a visible result.", 5 * HOUR),
-      }),
-      workItem("wi-0145", "product_work", "Add a dark mode toggle", "running", 40 * MIN, {
-        source: { kind: "dashboard", ref: "#44", actor: "maya" }, routing: { by: "person", reason: "Started from the dashboard.", at: at(40 * MIN) },
-      }),
-      workItem("wi-0147", "product_work", "Keep shoppers signed in after Safari sleeps", "escalated", 28 * HOUR, {
-        source: { kind: "issue", ref: "#46", actor: "devon" }, ...cos("A bug report about sign-in.", 28 * HOUR),
-      }),
-      workItem("wi-0148", "product_work", "Add Apple Pay at checkout", "waiting_trust", 7 * HOUR, {
-        source: { kind: "issue", ref: "#47", actor: "kai-ext" },
-      }),
-      workItem("wi-0149", "gardening", "Rename cartTotal to subtotal everywhere", "queued_to_merge", 9 * HOUR, {
-        source: { kind: "schedule", ref: null, actor: "factory" }, pr: 60,
-      }),
-      workItem("wi-0150", "product_work", "Add a billing summary page", "in_review", 3 * HOUR, {
-        source: { kind: "issue", ref: "#49", actor: "maya" }, pr: 62,
-        waiting: { state: "retry", for: "The builder is fixing what was found. This is attempt 2 of 3.", ends_when: "The builder pushes a new version and the checks run again on it.", since: at(6 * MIN), acting: true },
-      }),
-      workItem("wi-0151", "product_work", "Let shoppers change their email on the settings page", "in_review", 2 * HOUR, {
-        source: { kind: "issue", ref: "#50", actor: "maya" }, pr: 63,
-      }),
-      workItem("wi-0152", "product_work", "Show last month's total on the dashboard", "in_review", 4 * HOUR, {
-        source: { kind: "issue", ref: "#51", actor: "devon" }, pr: 64,
-        waiting: { state: "wait_sandbox", for: "A repair to the sandbox. The sandbox could not check this change, and that is not the change's fault.", ends_when: "The repair is merged. The change is then checked again by itself.", since: at(50 * MIN) },
-      }),
-      workItem("wi-0144", "gardening", "Remove unused helpers in the cart module", "queued", 5 * HOUR, {
-        source: { kind: "schedule", ref: null, actor: "factory" },
-      }),
-      workItem("wi-0140", "product_work", "Show the order total on the receipt", "merged", 30 * HOUR, { source: { kind: "issue", ref: "#41", actor: "maya" }, pr: 57 }),
-      workItem("wi-0139", "gardening", "Split the 600-line checkout component", "merged", 22 * HOUR, { source: { kind: "schedule", ref: null, actor: "factory" }, pr: 56 }),
-      workItem("wi-0138", "hardening", "A lint rule for rounding money outside the helper", "merged", 46 * HOUR, { source: { kind: "review", ref: null, actor: "factory" }, pr: 55 }),
-      workItem("wi-0137", "product_work", "Filter orders by date", "duplicate", 52 * HOUR, { source: { kind: "issue", ref: "#43", actor: "devon" }, parent: "wi-0143" }),
-      workItem("wi-0136", "gardening", "Tidy the search module", "rejected", 68 * HOUR, { source: { kind: "schedule", ref: null, actor: "factory" } }),
-    ]),
   };
 
   const comments: Record<string, unknown> = {
@@ -456,7 +307,6 @@ export function sampleFactory(
   data[`live/${run(32)}.json`] = liveRunDoc;
 
   const dirs: Record<string, readonly string[]> = {
-    reviews: ["2026-review-0003.json"],
     runs: runs.map((r) => `${r.id}.json`),
     live: [`${run(32)}.json`],
   };
@@ -660,17 +510,16 @@ export function demoLiveCheck(now: number): unknown {
 
 function checkRuns(_sha = SHA): unknown {
   return {
-    total_count: 4,
+    total_count: 3,
     check_runs: [
-      { id: 1, name: "factory/static", status: "completed", conclusion: "success", output: { title: "Types, lint and 12 guardrails pass" } },
-      { id: 2, name: "factory/verification", status: "completed", conclusion: "success", output: { title: "Driven in the sandbox; recording attached" } },
-      { id: 3, name: "factory/policy", status: "completed", conclusion: "success", output: { title: "No protected files touched" } },
+      { id: 1, name: "Factory-Clear", status: "completed", conclusion: "success", output: { title: "Types, lint, 12 guardrails and the sandbox check pass" } },
+      { id: 3, name: "policy", status: "completed", conclusion: "success", output: { title: "No protected files touched" } },
       { id: 4, name: "ci / test", status: "completed", conclusion: "success", output: { title: "418 tests passed" } },
     ],
   };
 }
 
-const WORKFLOWS = ["audit", "budget-settle", "conflicts", "drop", "garden", "gates", "intake", "merge", "policy", "recompile", "review", "rollup", "run", "sync"];
+const WORKFLOWS = ["chat", "work", "check", "schedule"];
 function workflows(): unknown {
   return {
     total_count: WORKFLOWS.length,
@@ -684,20 +533,13 @@ function workflowRuns(now: number): unknown {
     created_at: at(ago), updated_at: at(ago - MIN), html_url: `https://github.com/${DEMO_REPO}/actions/runs/${id}`, event: "workflow_dispatch",
   });
   return {
-    total_count: 12,
+    total_count: 5,
     workflow_runs: [
-      r(9012, "run", null, 18 * MIN, "in_progress"),
-      r(9011, "gates", "success", 3 * HOUR),
-      r(9010, "policy", "success", 3 * HOUR),
-      r(9009, "sync", "failure", 4 * HOUR),
-      r(9008, "merge", "success", 6 * HOUR),
-      r(9007, "garden", "success", 18 * HOUR),
-      r(9006, "intake", "success", 26 * HOUR),
-      r(9005, "review", "success", 2 * DAY),
-      r(9004, "rollup", "success", 2 * DAY),
-      r(9003, "audit", "success", 3 * DAY),
-      r(9002, "conflicts", "success", 3 * DAY),
-      r(9001, "recompile", "success", 9 * DAY),
+      r(9012, "work", null, 18 * MIN, "in_progress"),
+      r(9011, "check", "success", 3 * HOUR),
+      r(9010, "chat", "success", 5 * HOUR),
+      r(9009, "work", "failure", 26 * HOUR),
+      r(9008, "schedule", "success", 18 * HOUR),
     ],
   };
 }

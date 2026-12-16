@@ -2,10 +2,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import { GitHubClient, decodeBase64 } from "../lib/github.js";
+import { CLEAR_CHECK, POLICY_CHECK } from "@bsf/shared";
 import { applySettingsChange } from "../lib/apply-settings.js";
+import { SETTINGS, schemaRule } from "../lib/settings.js";
 
 const template = readFileSync(new URL("../../templates/definition/factory.yaml", import.meta.url), "utf8");
 const garden = readFileSync(new URL("../../templates/workflows/factory-schedule.yml", import.meta.url), "utf8");
+const ok = (name: string, at = "2026-11-22T20:00:30Z") => ({ name, status: "completed", conclusion: "success", completed_at: at });
+const both = [ok(POLICY_CHECK), ok(CLEAR_CHECK)];
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
 interface Call { method: string; path: string; body: unknown }
@@ -40,7 +44,7 @@ function fakeGitHub(opts: {
     if (method === "GET" && path.endsWith("/pulls/12")) return json({ updated_at: "2026-11-22T20:00:10Z" });
     if (method === "GET" && path.includes("/check-runs")) {
       polls += 1;
-      const rows = opts.checks?.(polls) ?? [{ name: "factory/policy", status: "completed", conclusion: "success", completed_at: "2026-11-22T20:00:30Z" }];
+      const rows = opts.checks?.(polls) ?? both;
       return json({ check_runs: rows });
     }
     if (method === "PUT" && path.endsWith("/merge")) return json({ merged: true }, opts.mergeStatus ?? 200);
@@ -110,15 +114,37 @@ describe("changing a setting from the dashboard", () => {
     expect(models["builder"]).toBe("gpt-5.3-codex");
   });
 
-  it("ignores a check that finished before the label, and merges on the one after", async () => {
-    const stale = { name: "factory/policy", status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:05Z" };
-    const real = { name: "factory/policy", status: "completed", conclusion: "success", completed_at: "2026-11-22T20:00:40Z" };
-    const { client } = fakeGitHub({ checks: (n) => (n === 1 ? [stale] : n === 2 ? [stale, { name: "factory/policy", status: "in_progress", conclusion: null, completed_at: null }] : [stale, real]) });
+  it("ignores a check that finished before the label, and merges on the ones after", async () => {
+    const stale = { name: POLICY_CHECK, status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:05Z" };
+    const real = ok(POLICY_CHECK, "2026-11-22T20:00:40Z");
+    const { client } = fakeGitHub({
+      checks: (n) => (n === 1 ? [stale] : n === 2 ? [stale, { name: POLICY_CHECK, status: "in_progress", conclusion: null, completed_at: null }] : [stale, real, ok(CLEAR_CHECK)]),
+    });
     expect((await applySettingsChange(client, { monthly_budget: 50 }, fast)).status).toBe("applied");
   });
 
-  it("leaves the PR open and says why when the check fails", async () => {
-    const { client, calls } = fakeGitHub({ checks: () => [{ name: "factory/policy", status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:30Z" }] });
+  it("waits for the checks that really exist: the policy job and Factory-Clear, never a check nothing posts", async () => {
+    // The old name this code waited for; no workflow or runner has ever posted it.
+    const phantom = ok("factory/policy");
+    const only = fakeGitHub({ checks: () => [phantom] });
+    expect(await applySettingsChange(only.client, { monthly_budget: 50 }, { ...fast, waitMs: 0 })).toMatchObject({ status: "open" });
+    expect(only.calls.some((c) => c.path.endsWith("/merge"))).toBe(false);
+
+    // Policy alone is not enough: Factory-Clear must pass too.
+    const policyOnly = fakeGitHub({ checks: () => [ok(POLICY_CHECK)] });
+    expect(await applySettingsChange(policyOnly.client, { monthly_budget: 50 }, { ...fast, waitMs: 0 })).toMatchObject({ status: "open" });
+    expect(policyOnly.calls.some((c) => c.path.endsWith("/merge"))).toBe(false);
+  });
+
+  it("names the check that failed, and does not merge", async () => {
+    const { client, calls } = fakeGitHub({ checks: () => [ok(POLICY_CHECK), { name: CLEAR_CHECK, status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:31Z" }] });
+    const r = await applySettingsChange(client, { monthly_budget: 50 }, fast);
+    expect(r).toMatchObject({ status: "open", pr: 12, reason: expect.stringContaining(CLEAR_CHECK) });
+    expect(calls.some((c) => c.path.endsWith("/merge"))).toBe(false);
+  });
+
+  it("leaves the PR open and says why when the policy check fails", async () => {
+    const { client, calls } = fakeGitHub({ checks: () => [{ name: POLICY_CHECK, status: "completed", conclusion: "failure", completed_at: "2026-11-22T20:00:30Z" }] });
     const r = await applySettingsChange(client, { monthly_budget: 50 }, fast);
     expect(r).toMatchObject({ status: "open", pr: 12 });
     expect(calls.some((c) => c.path.endsWith("/merge"))).toBe(false);
@@ -132,6 +158,24 @@ describe("changing a setting from the dashboard", () => {
 
     const blocked = fakeGitHub({ mergeStatus: 405 });
     expect(await applySettingsChange(blocked.client, { monthly_budget: 50 }, fast)).toMatchObject({ status: "open", reason: expect.stringMatching(/review or the merge queue/) });
+  });
+
+  it("takes every range from the factory's own schema, so a value the schema refuses is never saved", async () => {
+    const grace = SETTINGS.find((x) => x.id === "product_work_hard_stop_pct")!;
+    expect([grace.min, grace.max]).toEqual([100, 200]);
+    const a = fakeGitHub();
+    const r = await applySettingsChange(a.client, { product_work_hard_stop_pct: 201 }, fast);
+    expect(r).toMatchObject({ status: "refused", problems: [{ id: "product_work_hard_stop_pct", message: expect.stringMatching(/at most 200/) }] });
+    expect(a.calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
+  it("never offers a range wider than the schema allows, for any setting", () => {
+    for (const s of SETTINGS) {
+      const rule = schemaRule(s.path);
+      if (s.kind === "cron_hour" || rule === null) continue;
+      if (rule.minimum !== undefined && s.min !== undefined) expect(s.min, s.id).toBeGreaterThanOrEqual(rule.minimum);
+      if (rule.maximum !== undefined) expect(s.max, s.id).toBeLessThanOrEqual(rule.maximum);
+    }
   });
 
   it("opens nothing when a value is refused, or nothing would change", async () => {

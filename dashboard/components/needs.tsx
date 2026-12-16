@@ -457,7 +457,7 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
           type="button"
           onClick={() => void (async () => {
             const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
-            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
+            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. The factory stops working on it, and closes its pull request if it has one, in about a minute.", `dropped:${id}`);
           })()}
         >
           Drop it
@@ -513,7 +513,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
           type="button"
           onClick={() => void (async () => {
             const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
-            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
+            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. The factory stops working on it, and closes its pull request if it has one, in about a minute.", `dropped:${id}`);
           })()}
         >
           Drop it
@@ -580,38 +580,9 @@ function GuardrailCard({ g }: { g: Extract<Need, { kind: "guardrail" }>["guardra
       {g.rule !== "" && <Short className="small" text={g.rule} />}
       {g.why !== "" && <Short className="muted small" text={g.why} />}
       <div className="acts">
-        <button className="btn" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "accept"), "Accepted. The factory turns it on in a change for you to review.", `guardrail-decided:${g.id}`)}>
+        <button className="btn" type="button" onClick={() => void act(() => client.turnOnGuardrail(g.id), "Asked the Chief of Staff to turn it on. It opens a change for you to review.", `guardrail-decided:${g.id}`)}>
           Turn it on
         </button>
-        <button className="btn quiet" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "reject"), "Noted. It won't be proposed again.", `guardrail-decided:${g.id}`)}>
-          Not a guardrail
-        </button>
-      </div>
-    </article>
-  );
-}
-
-/**
- * The one block on the waiting list.
- *
- * count: how many settings have no decision. Zero hides the block.
- */
-export function SettingsBlock({ count }: { count: number }) {
-  if (count <= 0) return null;
-  const word = count === 1 ? "setting is" : "settings are";
-  return (
-    <article className="item ask">
-      <div className="head">
-        <div className="where">
-          <span className="tag you">Your answer moves this on</span>
-        </div>
-        <h3>{count} {word} waiting</h3>
-      </div>
-      <div className="body">
-        <p>A factory job is paused until each one is used, faked, or ignored. The queued work starts on its own once the list is clear.</p>
-        <div className="acts">
-          <Link className="btn" href="/env/">Open the settings screen</Link>
-        </div>
       </div>
     </article>
   );

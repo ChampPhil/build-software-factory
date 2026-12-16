@@ -3,7 +3,7 @@
 The factory enforces its rules with its own gates, and uses GitHub's branch protection on top wherever the user's plan allows it.
 
 1. **Trust at intake.** Only events from trusted people start agent work: authors whose association is owner, member or collaborator with write access. Trust belongs to people, never integrations: issues created by an integration's bot account (Linear, Sentry) wait for a one-click accept like any outside issue. Anything untrusted waits until a trusted person adds the `factory:accept` label, and comments from untrusted authors are stripped from prompts. Untrusted events never reach a job that holds secrets.
-2. **Policy from main.** On a PR, GitHub runs the workflow files from the PR itself, so a PR (a fork's above all) could rewrite `factory-gates.yml` to always pass. The `factory/policy` check closes this: it runs on `pull_request_target`, which always uses main's copy of the workflow, loads `policy.yaml` from main, and fails any PR that touches workflow or definition files until a trusted human approves. It is a required check. GitHub's own fix, required workflows through rulesets, is only on Enterprise Cloud, so the factory doesn't rely on it. Its rules use Palantir policy-bot's YAML vocabulary, so teams that know policy-bot can read them; policy-bot itself isn't used because it needs a hosted server.
+2. **Policy from main.** On a PR, GitHub runs the workflow files from the PR itself, so a PR (a fork's above all) could rewrite `factory-check.yml` to always pass. The `policy` check closes this: it runs on `pull_request_target`, which always uses main's copy of the workflow, loads `policy.yaml` from main, and fails any PR that touches workflow or definition files until a trusted human approves. It is a required check. GitHub's own fix, required workflows through rulesets, is only on Enterprise Cloud, so the factory doesn't rely on it. Its rules use Palantir policy-bot's YAML vocabulary, so teams that know policy-bot can read them; policy-bot itself isn't used because it needs a hosted server.
 3. **Path policy per pipeline.** Product work and gardening may change code and tests; hardening may also change guardrail paths; only a PR approved by a trusted human may change `.factory/definition/`. Any pipeline may lower baseline counts and raise the coverage floor. A factory PR may modify or delete existing test files only if its spec declared them.
 4. **Weakening check.** Removing or loosening a rule, raising a baseline, lowering the coverage floor or adding a skip without a reason fails the gate unless a trusted human approves.
 5. **The App can't touch workflows, and the agent can't write to GitHub.** No `workflows` permission, so gate files can only change through a human's own push; each job's token is down-scoped, and agents write only through gh-aw safe outputs after threat detection.
@@ -83,10 +83,10 @@ transcript.
 
 ## 3. The policy check cannot be rewritten by the pull request it checks
 
-**Checked:** `templates/workflows/factory-policy.yml`.
+**Checked:** `templates/workflows/factory-check.yml`.
 
 On `pull_request`, GitHub runs the workflow files **from the pull request**, so
-a PR — a fork's above all — could rewrite `factory-gates.yml` to pass
+a PR — a fork's above all — could rewrite `factory-check.yml` to pass
 unconditionally. The policy check closes this:
 
 - it runs on `pull_request_target`, which always uses main's copy;
@@ -106,8 +106,8 @@ and the secrets its text references.
 
 | Workflow | Triggers | Secrets |
 | --- | --- | --- |
-| `factory-gates.yml` | `pull_request`, `merge_group` | `FACTORY_SANDBOX_ENV` only (test-mode values for the sandbox; never given to a fork) |
-| `factory-policy.yml` | `pull_request_target`, `pull_request_review` | App key |
+| `factory-check.yml` | `pull_request`, `merge_group` | `FACTORY_SANDBOX_ENV` only (test-mode values for the sandbox; never given to a fork) |
+| `factory-check.yml` | `pull_request_target`, `pull_request_review` | App key |
 | `factory-merge.yml` | `pull_request_target` | App key |
 
 The gates see the PR's code and hold nothing. The two that hold the App key

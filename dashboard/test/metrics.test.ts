@@ -9,7 +9,6 @@ import type { IndexFile, LedgerFile, LiveFile, RunFile, BaselinesFile, CoverageF
 const index = (over: Partial<IndexFile["metrics"]> = {}): IndexFile => ({
   schema: "index/1",
   updated_at: "2026-11-19T12:00:00Z",
-  factory: { runner: "v0.1.0", harness: "claude-code" },
   metrics: { window_days: 30, runs: 0, ...over },
 });
 

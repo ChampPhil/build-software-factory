@@ -1,3 +1,4 @@
+import { CLEAR_CHECK } from "@bsf/shared";
 import type { GuardrailEntry } from "./guardrails";
 import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, RunFile, Blocked, RepoBlock } from "./types";
 import { heldByRepo } from "./blocked";
@@ -50,10 +51,6 @@ export const STATUS: Readonly<Record<string, string>> = {
 };
 export const statusName = (s: string): string => STATUS[s] ?? s.replace(/_/g, " ");
 
-/** The v2 combined check name, and legacy v1 check names. */
-export const V2_REQUIRED_CHECK = "Factory-Clear";
-export const REQUIRED_CHECKS: readonly string[] = ["factory/gates", "factory/verification"];
-
 export interface CheckLike {
   readonly name: string;
   readonly status: string;
@@ -62,8 +59,7 @@ export interface CheckLike {
 
 /**
  * The one place that decides what an in-review pull request is called.
- * "Ready to merge" only when it is not a draft and the required checks
- * succeeded (`Factory-Clear` on v2, or both `factory/gates` and `factory/verification` on v1).
+ * "Ready to merge" only when it is not a draft and the factory's combined check succeeded.
  */
 export function statusLabel(
   item: { readonly status: string },
@@ -73,18 +69,9 @@ export function statusLabel(
   if (item.status !== "in_review" && item.status !== "pr_open") return statusName(item.status);
   if (pull == null || checks == null) return item.status === "pr_open" ? "PR open" : "In review";
   if (pull.draft) return "In review: still a draft";
-  const v2 = checks.find((x) => x.name === V2_REQUIRED_CHECK);
-  if (v2 !== undefined) {
-    if (v2.status !== "completed") return `In review: waiting on ${V2_REQUIRED_CHECK}`;
-    if (v2.conclusion !== "success") return `In review: ${V2_REQUIRED_CHECK} (${(v2.conclusion ?? "no result").replace(/_/g, " ")})`;
-    return "Ready to merge";
-  }
-  for (const name of REQUIRED_CHECKS) {
-    const c = checks.find((x) => x.name === name);
-    if (c === undefined) return `In review: waiting on ${name}`;
-    if (c.status !== "completed") return `In review: waiting on ${name}`;
-    if (c.conclusion !== "success") return `In review: waiting on ${name} (${(c.conclusion ?? "no result").replace(/_/g, " ")})`;
-  }
+  const clear = checks.find((x) => x.name === CLEAR_CHECK);
+  if (clear === undefined || clear.status !== "completed") return `In review: waiting on ${CLEAR_CHECK}`;
+  if (clear.conclusion !== "success") return `In review: ${CLEAR_CHECK} (${(clear.conclusion ?? "no result").replace(/_/g, " ")})`;
   return "Ready to merge";
 }
 

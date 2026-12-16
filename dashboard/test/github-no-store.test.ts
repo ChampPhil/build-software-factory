@@ -9,11 +9,10 @@ import { GitHubClient } from "../lib/github.js";
 
 // Methods that change something (or are plumbing), so they are not reads.
 const NOT_READS = new Set([
-  "constructor", "send", "decideGuardrail", "removeGuardrail", "dispatchIntake", "moveRequest", "addStandingGoal",
-  "removeStandingGoal", "createIssue", "approvePull", "requestChanges", "comment", "addLabels", "mergePull",
+  "constructor", "send", "turnOnGuardrail", "removeGuardrail", "createIssue", "approvePull", "requestChanges", "comment", "addLabels", "mergePull",
   "setIssueState", "removeLabel", "rerunFailedJobs", "dropRequests", "retryRequest", "runWorkflowNow", "closePull",
   "createReviewComment", "cancelWorkflowRun", "putActionsSecret", "dispatchWorkflow", "writeInboxEnvelope",
-  "uploadMediaFiles", "dispatchFactoryChat", "dispatchFactoryWork", "sendV2Action", "rateLimit", "repo", "request",
+  "uploadMediaFiles", "dispatchFactoryChat", "dispatchFactoryWork", "askChiefOfStaff", "rateLimit", "repo", "request",
 ]);
 
 // How to call each read. Every other method on the client must be listed above or here.

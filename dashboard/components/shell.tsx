@@ -11,15 +11,16 @@ import { repoBarLabel } from "@/lib/repo-label";
 import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
-import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIndex, useIssues, useLedger, useLive, useLiveStreams, useRepoBlock, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
+import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIssues, useLive, useLiveStreams, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
-import type { Blocked, LiveFile } from "@/lib/types";
+import type { Blocked, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
+import { indexFromState, ledgerFromState } from "@/lib/from-state";
+import { readSettings } from "@/lib/settings";
 import { blockedIndicator } from "@/lib/blocked";
 import { oppositeKey, runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
 import type { PendingRequest } from "@/lib/request";
-import { ACCOUNT_SETTINGS } from "@/lib/blocked";
 import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
@@ -277,8 +278,6 @@ function SignedIn({
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
-  const index = useIndex(client, version);
-  const ledger = useLedger(client, true, version);
   const factoryState = useFactoryState(client, version);
   const liveRaw = useLive(client, version);
   const liveStreams = useLiveStreams(client, version);
@@ -287,6 +286,20 @@ function SignedIn({
   const guardrails = useGuardrails(client);
   const settings = useFactorySettings(client);
   const installed = settings.state === "ready" ? settings.data !== null : null;
+  // The queue and the figures are worked out from `state.json`, the one record the factory keeps of its work.
+  const monthlyBudget = useMemo(() => {
+    const yaml = settings.state === "ready" ? settings.data : null;
+    const v = yaml === null ? null : readSettings(yaml)["monthly_budget"];
+    return typeof v === "number" ? v : null;
+  }, [settings]);
+  const ledger = useMemo<Loaded<LedgerFile | null>>(
+    () => (factoryState.state === "ready" ? { state: "ready", data: ledgerFromState(factoryState.data), at: factoryState.at } : factoryState),
+    [factoryState],
+  );
+  const index = useMemo<Loaded<IndexFile | null>>(
+    () => (factoryState.state === "ready" ? { state: "ready", data: indexFromState(factoryState.data, monthlyBudget), at: factoryState.at } : factoryState),
+    [factoryState, monthlyBudget],
+  );
 
   const pendingKey = `bsf.pending.${session.repo}`;
   const [rawPending, setRawPending] = useState<readonly PendingRequest[]>(() => {
@@ -510,11 +523,8 @@ function SignedIn({
   const openDocs = useWorkItems(client, openIds);
   const blocks: Record<string, Blocked> = {};
   if (openDocs.state === "ready") for (const [id, d] of Object.entries(openDocs.data)) if (d.blocked !== undefined) blocks[id] = d.blocked;
-  const repoBlockRaw = useRepoBlock(client, version);
-  const repoBlock = repoBlockRaw.state === "ready" ? repoBlockRaw.data : null;
   const needsList = needsFrom({
     blocks,
-    repoBlock,
     ledger: ledgerData,
     pulls: pulls.state === "ready" ? pulls.data : [],
     issues: issues.state === "ready" ? issues.data : [],
@@ -571,20 +581,6 @@ function SignedIn({
           Skip to the page
         </a>
         <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} guardrailNeeds={guardrailNeeds} blocked={blockedCount} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onSignOut={onSignOut} onUseRepo={onSwitch} />
-        {repoBlock !== null && (
-          <div className="notes">
-            <p className="note" role="status">
-              <span>
-                <b>{repoBlock.reason.replace(/[.\s]+$/, "")}.</b> Nothing new starts until it is fixed. {repoBlock.action.replace(/[.\s]+$/, "")}.
-              </span>
-              {repoBlock.who === "account" && (
-                <a className="btn small" href={ACCOUNT_SETTINGS} target="_blank" rel="noreferrer">
-                  Open GitHub billing
-                </a>
-              )}
-            </p>
-          </div>
-        )}
         {(demo || linkRepo !== null) && (
           <div className="notes">
             {demo && (

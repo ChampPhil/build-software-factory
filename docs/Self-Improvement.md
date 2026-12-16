@@ -26,7 +26,7 @@ Every agent and human action that reaches the repo is recorded, from three sourc
 | Source | Captured how | Lands as |
 | --- | --- | --- |
 | **Factory runs** | The runner writes step reports, gate attempts and artifacts during the run | `runs/…json`, `media/`, workflow artifacts |
-| **Human PRs** | `factory-gates` runs the deterministic gates on every human PR, and `factory-rollup` records it with `actor.kind: human` (commits, diff size, review comments, gate results) | `runs/…json` |
+| **Human PRs** | `factory-check` runs the deterministic gates on every human PR, and `factory-rollup` records it with `actor.kind: human` (commits, diff size, review comments, gate results) | `runs/…json` |
 | **Local agent sessions** | Each harness's end-of-session hook (installed at setup, committed to the repo) redacts the transcript and pushes it with the branch name, only for developers who opted in and only to a private data store | `sessions/…jsonl`, linked to the PR built on that branch |
 
 - **Human corrections** are extracted from all three: review comments on factory PRs, pushes by humans onto factory branches, and pushback in local sessions.

@@ -5,7 +5,7 @@ const run = (id: number, name: string, status: string, conclusion: string | null
 
 describe("a pull request's checks, as a person reads them", () => {
   it("lists one line per check, the newest run", () => {
-    const g = groupChecks([run(1, "factory/policy", "in_progress", null), run(5, "factory/policy", "completed", "success")]);
+    const g = groupChecks([run(1, "policy", "in_progress", null), run(5, "policy", "completed", "success")]);
     expect(g.applicable.map((c) => c.id)).toEqual([5]);
     expect(g.running).toEqual([]);
   });
@@ -17,8 +17,8 @@ describe("a pull request's checks, as a person reads them", () => {
   });
 
   it("tells a check waiting on a person apart from a failure", () => {
-    const g = groupChecks([run(1, "factory/policy", "completed", "action_required")]);
+    const g = groupChecks([run(1, "policy", "completed", "action_required")]);
     expect(g.failing).toEqual([]);
-    expect(g.waitingOnYou.map((c) => c.name)).toEqual(["factory/policy"]);
+    expect(g.waitingOnYou.map((c) => c.name)).toEqual(["policy"]);
   });
 });

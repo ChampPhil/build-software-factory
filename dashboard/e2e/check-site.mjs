@@ -617,7 +617,7 @@ try {
       if (p.startsWith("pulls") || p.startsWith("issues")) return json(route, []);
       if (p.startsWith("actions/workflows")) return json(route, { total_count: 0, workflows: [] });
       if (p.startsWith("actions/runs")) return json(route, { total_count: 0, workflow_runs: [] });
-      if (p === `commits/${SHA81}/check-runs`) return json(route, { total_count: 1, check_runs: [{ id: 9, name: "factory/policy", status: "completed", conclusion: "action_required", output: { title: "It adds a secret" } }] });
+      if (p === `commits/${SHA81}/check-runs`) return json(route, { total_count: 1, check_runs: [{ id: 9, name: "policy", status: "completed", conclusion: "action_required", output: { title: "It adds a secret" } }] });
       if (p.includes("check-runs")) return json(route, { total_count: 2, check_runs: [
         { id: 1, name: "factory/gates", status: "completed", conclusion: "success", output: { title: "Passed" } },
         { id: 2, name: "factory/hardening", status: "completed", conclusion: "neutral", output: { title: "Not applicable to product work" } },

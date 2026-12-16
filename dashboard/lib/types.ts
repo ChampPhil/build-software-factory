@@ -21,11 +21,6 @@ export type RequestKindName = "feature" | "bug" | "harden" | "tidy";
 export interface IndexFile {
   readonly schema: string;
   readonly updated_at: string;
-  readonly factory: {
-    readonly runner: string;
-    readonly harness: Harness;
-    readonly setup_completed_at?: string;
-  };
   readonly metrics: {
     readonly window_days: number;
     readonly runs: number;
@@ -47,19 +42,6 @@ export interface IndexFile {
   };
   readonly daily?: readonly DailyPoint[];
   readonly recent_runs?: readonly string[];
-  readonly guardrails?: {
-    readonly rules?: number;
-    readonly baselined?: number;
-    readonly coverage_floor_pct?: number;
-    readonly proposals_pending?: number;
-  };
-  readonly health?: {
-    readonly gardening_schedule_active?: boolean;
-    readonly last_review?: string;
-    readonly lock_files_current?: boolean;
-    readonly sandbox_profile?: string;
-    readonly enforcement?: "branch_protection" | "audit";
-  };
 }
 
 export interface HardeningBreaker {
@@ -307,35 +289,6 @@ export interface CoverageFile {
   readonly skips: { readonly count: number; readonly cap: number };
 }
 
-/** A scheduled review, as the runner writes it. */
-export interface ReviewFile {
-  readonly schema: "review/1";
-  readonly id: string;
-  readonly window: { readonly from: string; readonly to: string; readonly runs: number };
-  readonly scores: readonly {
-    readonly run: string;
-    readonly criterion: string;
-    readonly score: number;
-    readonly tags?: readonly string[];
-    readonly note?: string;
-  }[];
-  readonly problems: readonly {
-    readonly title: string;
-    readonly runs: readonly string[];
-    readonly route: "hardening";
-    readonly work_item?: string;
-    readonly change?: string;
-    readonly pr?: number;
-  }[];
-  /** Failures the review saw but did not file work for: found in a hardening run. */
-  readonly unrouted?: readonly {
-    readonly run: string;
-    readonly tag: string;
-    readonly reason: string;
-    readonly detail?: string;
-  }[];
-}
-
 /** A role's report as the runner stores it: which files it kept, and where. */
 export interface StoredRoleReport {
   readonly role: string;
@@ -374,27 +327,10 @@ export interface WorkItemDoc {
   readonly requeues?: number;
   readonly last_error?: string | null;
   readonly triage_reason?: string | null;
-  readonly routing?: RoutingDoc;
   readonly blocked?: Blocked;
   /** Why the factory parked this request, what ends the wait, and since when (written when it decides). */
   readonly waiting?: { readonly state: string; readonly for: string; readonly ends_when: string; readonly since: string; readonly acting?: true };
   readonly build_anyway?: boolean;
   /** Evidence runs the item's findings came from; never its own runs. */
   readonly found_in?: readonly string[];
-}
-
-/** Who chose a request's pipeline, and why. */
-export interface RoutingDoc {
-  readonly by: "chief_of_staff" | "table" | "person";
-  readonly reason: string;
-  readonly at: string;
-  readonly from?: string;
-  readonly pending?: boolean;
-  readonly overrides?: readonly { readonly by: string; readonly at: string; readonly from: string; readonly to: string }[];
-}
-
-/** The standing goals file on the data ref. */
-export interface StandingGoalsFile {
-  readonly schema: string;
-  readonly goals: readonly { readonly id: string; readonly text: string; readonly lane: string | null; readonly by: string; readonly at: string; readonly until: string | null }[];
 }

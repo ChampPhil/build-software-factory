@@ -67,7 +67,7 @@ existing_ci:
 
 ## Policy (`policy.yaml`)
 
-The policy says who can start work and which paths each pipeline may change; `factory-gates` always reads it from main.
+The policy says who can start work and which paths each pipeline may change; `factory-check` always reads it from main.
 
 ```yaml
 schema: policy/1
@@ -101,7 +101,7 @@ protected_files:                  # passed to each role workflow's gh-aw safe ou
 ```
 
 - `guardrails:tighten` means the PR may add rules or tighten them; any change detected under `weakening.detects` still needs a trusted human.
-- A PR touching a path its pipeline may not change fails the `factory/policy` check with the list of offending files. That check runs from main's copy of its workflow (`pull_request_target`) and reads only file lists, reviews and labels, so a PR can't change what judges it; any PR touching `protected` or `definition` paths fails it until a trusted human approves.
+- A PR touching a path its pipeline may not change fails the `policy` check with the list of offending files. That check runs from main's copy of its workflow (`pull_request_target`) and reads only file lists, reviews and labels, so a PR can't change what judges it; any PR touching `protected` or `definition` paths fails it until a trusted human approves.
 - **Baselines and coverage are one-way for everyone:** any pipeline may lower a count in `baselines.json` or raise `floor_pct` in `coverage.json`; the opposite direction is a weakening.
 - **Test edits are ordinary code.** A PR that skips or deletes a test shows it in its diff, and the verifier judges it against "the existing tests still run" like any other change. (`tests.declared_edits` and a spec's `tests_changed` stay in the schema so older files load; nothing reads them.)
 - **Rule packs** (`rulepack/1`, `/rules/<language>.yaml`) are the one format setup reads rather than writes. Each rule names the tool it configures, the config fragment that turns it on, and **two examples: one the rule must reject and one it must accept.** Phase 3 installs a rule only after running the tool against both, because a rule that fires on both blocks correct code, a rule that fires on neither is decoration, and neither is visible from reading the config. A tool also carries a `base_config` — parser, source type, declared globals — without which a rule like `no-undef` fires on `module` in a CommonJS repo and would block every correct file.
