@@ -14,11 +14,11 @@ All executable machinery lives in the standalone zero-dependency npm CLI (`npx b
 ## Communication Style (Always Follow)
 
 - Talk to the user in **short, plain, everyday English** — easy to read once on a phone or laptop and immediately understand.
-- **Never** expose internal schema names, phase numbers, or plumbing jargon (`sandbox/2`, `guardrails/2`, `factory/3`, `refs/factory/data`, `memex`, `Phase 3`) to the user. Name things by what the person sees and gets (e.g., "the test environment", "the code rules", "learning from your local coding sessions").
-- **Batch your questions into at most 2 human checkpoints:**
-  - **Checkpoint 1 (after silent prep):** Summarize what you found, propose the starter code rules, and ask all setup decisions in **one** concise numbered message.
-  - **Checkpoint 2 (only if a browser click is needed):** Tell the user the exact browser action needed (e.g., authorizing their coding harness or clicking "Create GitHub App") and **wait** until it completes.
-- **Zero-caveat rule:** Never open the setup PR or tell the user "the factory is installed" with missing credentials, an unproved test environment, or empty code rules.
+- **Never** expose internal schema names, phase numbers, or plumbing jargon (`sandbox/2`, `guardrails/2`, `factory/3`, `refs/factory/data`, `memex`, `Phase 3`) to the user after the opening pitch. Name things by what the person sees and gets (e.g., "the test environment", "the code rules", "learning from your local coding sessions").
+- **Front-load ALL human interaction into the first ~2 minutes.** Full setup takes 30–60 minutes; collect every decision and complete every browser click (harness sign-in, GitHub App creation) right up front while the user is at the keyboard, then tell them they can walk away and run autonomously to completion with zero further interruptions.
+- **Use your harness's native question tool** (`AskUserQuestion`, `AskQuestion`, etc.) when asking upfront decisions or waiting on a browser click so the turn blocks cleanly and clickable links are never lost in collapsed tool output.
+- **Zero-caveat rule:** Never open the setup PR or tell the user "the factory is installed" with missing credentials, an unproved test environment, or empty/token code rules.
+- **Never resurrect old `.factory/` files from git history** on a fresh install. Always inspect the current codebase fresh.
 
 ---
 
@@ -31,39 +31,64 @@ Check **only** for `.factory/definition/factory.yaml` in the repository root. Ne
   2. Hand it to their Cloud Factory Dashboard (`https://buildsoftwarefactory.com`),
   3. Upgrade or repair the factory (see `references/repair.md`), or
   4. Uninstall the factory (see `references/uninstalling.md`).
-- **If it does not exist:** Run the full 6-phase setup below, reading each reference file before executing that phase.
+- **If it does not exist:** Deliver **Your First Message (The Pitch)** below before touching any files.
 
 ---
 
-## 2. Full 6-Phase Setup Flow
+## 2. Your First Message (The Pitch)
 
-Run Phases 1–3 silently first so you come to the user with real findings and real starter code rules in **Checkpoint 1**, then finish Phases 4–6 cleanly after they approve.
+When the user asks about or initiates a fresh factory setup, your first message is **only the pitch below** — no checklist of chores, no phase names, no secrets, no "what I need from you". Open with the two sentences, then the bullets, then the multi-harness paragraph, and end with the exact final question line:
 
-| Phase | Reference | What you do |
+> A software factory fully automates coding, from the start of a change to the end, and runs that work on sandboxed cloud agents. It is an open, adaptable infrastructure stack defined in code, and it supercharges how much gets built while supercharging the quality of the code.
+>
+> These are the ways it works:
+>
+> - **Product work.** You talk through what you want with your Chief of Staff on the dashboard (or on an issue). It drafts a clear plan and nothing is built until you approve. Then the cloud agents run, and when they are done you review the high-level verification artifacts.
+> - **Scheduled gardening.** Every couple of days the factory reviews the codebase for tech debt, antipatterns, and design choices that should not take root. If they have, it refactors them out. Bad code is like weeds: left alone it grows quickly, and later agents copy it.
+> - **Factory hardening.** A problem class gets removed for good: an automatic code check, a formal proof, an end-to-end runtime contract, or a concise engineering practice. You can start that by telling your Chief of Staff what you want prevented. Every couple of days the factory also hardens itself from corrections you left on pull requests and, if you turn it on, from your local coding sessions across 21+ tools (Claude Code, Codex, Antigravity, Cursor, and more).
+> - **User-triggered factory improvement.** Tell your Chief of Staff how you want the factory itself to change. Simple definition tweaks happen right away, and deeper changes open a pull request for you to review.
+> - **Automatic merge conflict resolution.** When the main branch moves under an open factory pull request, the factory rebuilds that change on the latest code and opens a fresh pull request, so you are not left untangling the conflict.
+> - **A free factory engineer dashboard.** https://buildsoftwarefactory.com is where you chat with your Chief of Staff, watch what the factory is doing, check spend, and change its settings. It is free.
+>
+> The factory connects directly to the coding harness you already use (Claude Code, Codex, GitHub Copilot, or Antigravity) using your existing subscription — or any of 16+ API-key providers — with zero lock-in.
+>
+> Would you like to set up your autonomous software factory?
+
+Do not add a word after that final question. Wait for them to say yes.
+
+---
+
+## 3. Front-Loaded 3-Stage Setup Flow (After They Say Yes)
+
+### Stage A — 30-Second Lightweight Intake (Read-Only, No Heavy Builds Yet)
+1. Run `npx --yes build-software-factory init` to create `factory/install` off the default branch and unpack `.factory/bin/`, templates, prompts, and workflows.
+2. Follow the **Lightweight Intake** section of `references/phase-1-assess.md` (~30 seconds total: peek at manifests/stack, run `./.factory/bin/bsf connect --detect`, check `gh variable list` / `gh secret list`, and run `npx --yes build-software-factory env-screen --list-only`).
+
+### Stage B — ONE Upfront Human Interaction (Minutes 1–2, While User Is at Keyboard)
+1. In **one** short plain-English message (using your native question tool if available), explain that setup takes about 30–60 minutes total with only ~2 minutes of input right now and the rest running automatically, and ask **every** decision up front:
+   - **Coding harness:** detected native harness (`claude-code`, `codex`, `copilot`, `antigravity` with self-hosted vs `GEMINI_API_KEY` choice) or any of the 16+ API-key providers.
+   - **Local learning hook:** yes/no.
+   - **Test-only secrets (only if `.env*` found):** show grouped variable **names only** (never values), confirm which are safe test-mode keys and which to exclude (e.g., paid or production keys).
+   - **GitHub App (only if missing):** let them know the 1-click creator will open right after they reply.
+   - **Monthly budget (API-key plans only):** skip entirely for flat-rate subscriptions.
+   - **Autonomous mode & cleanup PRs (default: Recommended):** confirm running straight through without interrupting them, and opening small green per-rule cleanup PRs (auto-merged when CI passes) if bringing existing code to zero violations touches > 20 files — leaving a tiny, clean final setup PR. (Offer the override to pause for rule review or keep everything in one PR without auto-merging.)
+2. As soon as they reply, immediately execute `references/phase-5-connect.md` (run `bsf connect`, `setup-app` if missing, `env-screen --upload` if approved, `init-data-refs`, and `local-hook` if approved) **right now while they are still at the keyboard** so any browser click completes and is verified on GitHub immediately.
+3. Once credentials are verified, tell the user plainly: *"Everything that needs you is done — you can walk away now. I'll message you once the setup PR is open and green."*
+
+### Stage C — Uninterrupted Autonomous Build (Walk-Away Execution)
+Run all remaining phases end-to-end without stopping (unless the user explicitly asked to review rules mid-way or an unexpected hard blocker requires a decision):
+
+| Step | Reference | What you do |
 | --- | --- | --- |
-| **0. Install files** | *(below)* | Run `npx --yes build-software-factory init` to create `factory/install` and unpack `.factory/bin/`, templates, prompts, and workflows. |
-| **1. Assess** | `references/phase-1-assess.md` | Survey languages, tooling, CI, dominant patterns, real external integrations, and past local corrections across 21+ harnesses. |
-| **2. Sandbox** | `references/phase-2-sandbox.md` | Write `.factory/sandbox/sandbox.json` and `how-to-verify.md`. Prove it for real locally — or on the target GitHub Actions runner if the local machine cannot run the declared environment. |
-| **3. Guardrails** | `references/phase-3-guardrails.md` | Draft and prove a real starter set across **all 4 kinds** (`static`, `formal` with seeded-violation proof, `runtime`, `prose`). Never leave `guardrails.yaml` empty. |
-| **→ Checkpoint 1** | *(one batched message)* | Present your plain-English summary + proposed starter rules and ask all needed choices in one message (harness, starter rules, local learning hook, test-only secrets if any, budget for API plans only). |
-| **4. Comply** | `references/phase-4-comply.md` | Bring the codebase into compliance with all approved rules **before** switching on, in clean commit(s) separate from the factory installation commit. |
-| **5. Connect** | `references/phase-5-connect.md` | Initialize hidden data/media refs (`init-data-refs`), connect the chosen harness (`bsf connect`), create the GitHub App if missing (`setup-app`), upload test-only secrets if needed (`env-screen`), and install the local learning hook if approved. |
-| **→ Checkpoint 2** | *(only if browser auth needed)* | Wait until any browser click (harness sign-in or GitHub App creation) finishes and is verified on GitHub. |
-| **6. Verify & Switch On** | `references/phase-6-verify-and-switch-on.md` | Pass the hard readiness gate (`bsf doctor --verify-remote` + `bsf check-local` + active guardrails check), open the setup PR, and hand off the Dashboard link. |
-
-### Phase 0 — Install the Factory Files
-
-Run from the repository root:
-
-```bash
-npx --yes build-software-factory init
-```
-
-This checks Node 22+ and `gh auth status`, creates the `factory/install` branch off the default branch, and copies `.factory/bin/bsf`, `.factory/definition/factory.yaml`, `.factory/guardrails/guardrails.yaml`, `.factory/prompts/`, and `.github/workflows/factory-*.yml`.
+| **Deep Assess** | `references/phase-1-assess.md` | Full codebase survey, dominant patterns, tooling gaps, and 21+ harness correction mining. |
+| **Universal Sandbox & Proof** | `references/phase-2-sandbox.md` | Write `sandbox.json` + `how-to-verify.md`. Prove locally (fail-fast ~5s probe on local engines) or on the declared target GitHub Actions runner. |
+| **Abundant 4-Kind Guardrails** | `references/phase-3-guardrails.md` | Aim for the stars: abundant `static` boundary/pattern scripts + multiple `formal` invariant proofs (each proven with a seeded violation) + repo-agnostic `runtime` behavioral contracts + minimal `prose`. |
+| **Comply to Zero** | `references/phase-4-comply.md` | Fix all 4 kinds to zero before switching on (separate commits in setup PR if ≤ 20 files; small green auto-merged per-rule PRs if > 20 files and approved). |
+| **Hard Gate & Switch On** | `references/phase-6-verify-and-switch-on.md` | Pass `bsf doctor --verify-remote` + `bsf check-local` + active guardrails check (zero caveats), open the clean setup PR, and deliver the plain-English closing handoff + Dashboard link. |
 
 ---
 
-## 3. Maintenance & Removal References
+## 4. Maintenance & Removal References
 
 - **Upgrade or repair an existing factory:** read `references/repair.md`.
 - **Completely uninstall a factory (local + GitHub):** read `references/uninstalling.md`.

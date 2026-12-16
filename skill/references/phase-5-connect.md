@@ -1,22 +1,10 @@
-# Phase 5 — Connect and Instrument
+# Phase 5 — Connect and Instrument (Upfront, Minutes 1–2)
 
-Wire up the repository's hidden data store, coding harness, GitHub App, safe test-only secrets, budget (API plans only), and local learning hook.
-
----
-
-## 1. Initialize Hidden Data & Media Refs
-
-Create `refs/factory/data` (with an initial valid `state/1` `state.json`) and `refs/factory/media` so the Dashboard loads cleanly immediately on first visit:
-
-```bash
-npx --yes build-software-factory init-data-refs --repo <owner>/<name>
-```
-
-*(Idempotent: if the refs already exist, it leaves existing records untouched.)*
+Run this **immediately after the user answers the single upfront question** while they are still at the keyboard — never 45 minutes later after they have walked away.
 
 ---
 
-## 2. Connect the User's Coding Harness
+## 1. Connect the User's Coding Harness
 
 Always pass **explicit non-interactive flags** so commands never hang waiting for interactive TTY prompts:
 
@@ -46,29 +34,25 @@ Always pass **explicit non-interactive flags** so commands never hang waiting fo
   ./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"
   ```
 
-### Human Checkpoint 2 (Only If Browser Sign-In Is Needed)
-
-If the command requires the user to click **Authorize** in a browser window (such as Claude Code subscription sign-in) or click **Create GitHub App**:
-1. Tell the user clearly in plain English **before** or **when** the browser prompt opens what to click.
-2. **Wait until it completes and succeeds.** If it times out or exits non-zero, **do NOT move on or open the setup PR** — tell the user the exact one step needed and wait to re-run until `FACTORY_HARNESS_AUTH` is confirmed on GitHub.
+If browser authorization opens (such as Claude Code subscription sign-in), surface the instruction clearly in visible chat text (and use your native question tool if needed) and **wait until it completes and `FACTORY_HARNESS_AUTH` is verified on GitHub**. If it times out or exits non-zero, stop and retry right now while the user is still here — never move on with missing credentials.
 
 ---
 
-## 3. 1-Click GitHub App (Only If Missing)
+## 2. 1-Click GitHub App (Only If Missing)
 
 Check whether `FACTORY_APP_ID` (repo variable) and `FACTORY_APP_PRIVATE_KEY` (repo secret) are already set.
 - If **both already exist**, skip this step.
-- If **either is missing**, run:
+- If **either is missing**, run right now while the user is at the keyboard:
   ```bash
   npx --yes build-software-factory setup-app --repo <owner>/<name>
   ```
-  Wait until the user finishes clicking **Create GitHub App** and installing it on the repo, and both credentials are uploaded.
+  Wait until the user finishes clicking **Create GitHub App** and installing it on the repo, and both credentials are verified.
 
 ---
 
-## 4. Safe Test-Only Sandbox Secrets (Only If Needed)
+## 3. Safe Test-Only Sandbox Secrets (Only If Approved)
 
-If Phase 1/2 confirmed real test-mode third-party credentials are needed (and the user confirmed none of the listed key names are production keys):
+If the user approved uploading specific test-only `.env` keys (excluding any production or paid keys):
 
 ```bash
 npx --yes build-software-factory env-screen --upload --repo <owner>/<name> [--exclude KEY1,KEY2]
@@ -78,21 +62,24 @@ This strips comments/blank lines, blocks obvious live/production key patterns, a
 
 ---
 
-## 5. Monthly Budget (API-Key Plans Only)
+## 4. Initialize Hidden Data & Media Refs, Budget & Local Hook
 
-- **Flat-rate subscriptions** (`claude-code` OAuth, `codex` ChatGPT subscription, `copilot` credits, `antigravity` self-hosted): **skip** USD budget configuration.
-- **API-key plans:** update `budget.monthly_usd` in `.factory/definition/factory.yaml` to the cap the user approved in Checkpoint 1.
+These require no further human input:
 
----
+1. **Initialize hidden data & media refs (`state/1`):**
+   ```bash
+   npx --yes build-software-factory init-data-refs --repo <owner>/<name>
+   ```
+   *(Idempotent: leaves existing records untouched if already created.)*
+2. **Monthly budget (API-key plans only):**
+   - Skip completely for flat-rate subscriptions (`claude-code` OAuth, `codex` ChatGPT subscription, `copilot` credits, `antigravity` self-hosted).
+   - For API-key plans, set `budget.monthly_usd` in `.factory/definition/factory.yaml` to the cap the user approved.
+3. **Universal local learning hook (if approved):**
+   ```bash
+   ./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]
+   ```
 
-## 6. Universal Local Learning Hook (If Approved)
+Once all credentials are verified on GitHub, tell the user plainly:
+> *"Everything that needs you is done — you can walk away now. I'll message you once the setup PR is open and green."*
 
-If the user approved the local learning hook in Checkpoint 1, install it:
-
-```bash
-./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]
-```
-
-*(Works silently across 21+ local coding harnesses via `memex`, feeding recurring corrections back to the Cloud Factory.)*
-
-Commit any `factory.yaml` updates cleanly to `factory/install`, then proceed to `references/phase-6-verify-and-switch-on.md`.
+Then proceed straight into **Part 2 (Deep Assessment)** of `references/phase-1-assess.md` and run Phases 2, 3, 4, and 6 autonomously.

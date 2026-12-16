@@ -20,10 +20,10 @@ Run all three checks:
    ./.factory/bin/bsf check-local
    ```
    *(If the local machine cannot run the declared target runner environment or services, confirm your Phase 2 cloud-runner proof on `factory/install` is green for the latest commit.)*
-3. **Active guardrails check:**
-   Confirm `.factory/guardrails/guardrails.yaml` has active rules covering the repo (unless the user explicitly opted out) and `.factory/guardrails/GUARDRAILS.md` is freshly synced.
+3. **Abundant active guardrails check:**
+   Confirm `.factory/guardrails/guardrails.yaml` has a real, active suite covering static checks, seeded formal proofs, runtime behavioral contracts, and any remaining prose practices, and `.factory/guardrails/GUARDRAILS.md` is freshly synced.
 
-**Hard stop rule:** If **any** of the above fails, timed out, or is missing, **DO NOT open the setup PR and DO NOT claim the factory is installed.** Tell the user in plain English the exact one thing that is blocking completion and wait until it is resolved and `bsf doctor --verify-remote` exits `0`.
+**Hard stop rule:** If **any** of the above fails, timed out, or is missing, **DO NOT open the setup PR and DO NOT claim the factory is installed.** Diagnose and fix the root cause (or report the exact blocker if it requires user action) and wait until `bsf doctor --verify-remote` exits `0`.
 
 ---
 
@@ -32,16 +32,20 @@ Run all three checks:
 Push `factory/install` and open a clean pull request to the default branch using `gh pr create`.
 
 Write the PR description in **short, plain, everyday English**:
-- **What is set up:** test environment, coding harness, active code rules (brief plain-English list), local learning hook status, and any minimal tooling added.
-- **Compliance fixes:** summarize any pre-existing violations fixed to bring the codebase to zero (and clearly note any observable behavior change if a rule required one).
-- **Verified:** state plainly what ran and passed (local checks, seeded formal invariant proof, cloud-runner proof if used, and remote GitHub credential verification).
-- **Next step:** merge the PR, then open the Dashboard.
+- **What is set up:** test environment, coding harness, summary of the active code rules (automatic checks, formal proofs, end-to-end runtime contracts, review rules), local learning hook status, and any minimal tooling added.
+- **Compliance fixes:** summarize any pre-existing violations fixed to bring the codebase to zero (listing any small per-rule cleanup PRs already merged cleanly, and clearly noting any observable behavior change if a rule required one).
+- **Verified:** state plainly what ran and passed (sandbox proof locally or on the target cloud runner, seeded formal invariant proofs, static/runtime checks, and remote GitHub credential verification).
+- **Next step:** merge this PR, then open the Dashboard.
 
 ---
 
-## 3. Closing Handoff
+## 3. Plain-English Closing Handoff
 
-Give the user:
-1. The clickable setup **PR link**,
-2. Their clickable **Dashboard link**: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`, and
-3. A short, plain-English note that once they merge the PR, they can open the Dashboard and start chatting with their Chief of Staff immediately.
+Deliver a crisp closing message in plain English covering:
+1. The clickable setup **PR link** (and note that merging it switches the factory on).
+2. Their clickable **Dashboard link**: `https://buildsoftwarefactory.com/?repo=<owner>/<name>` — where they can chat with their Chief of Staff, watch runs, check spend, and adjust settings.
+3. What happens automatically once merged:
+   - Scheduled gardening checks the codebase every couple of days and cleans up drift.
+   - Scheduled hardening turns recurring PR and local corrections into permanent code rules.
+   - **Nothing joins `main` without your approval** — every auto-merge switch starts off on the Dashboard's Factory page.
+4. *"Nothing else is waiting on you."*

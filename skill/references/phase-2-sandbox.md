@@ -26,17 +26,17 @@ Follow `sandbox/2` strictly (all required fields must be present):
 
 ## 2. Write `.factory/sandbox/how-to-verify.md`
 
-Write a concise, concrete guide telling the Blind Verifier how to prove a real change in this specific repository:
-- How to start or invoke the built artifact (browser URL, CLI command, API endpoint, library test harness, etc.).
-- What real user journeys or invariants to exercise end-to-end.
-- What evidence to capture (screenshots, CLI transcripts, HTTP responses, test output, or diagrams).
-- **Never** invent web/browser steps for a non-web repo.
+Write a concise, concrete, **100% repo-agnostic** guide telling the Blind Verifier how to prove a real change in this specific repository:
+- How to build, start, or invoke the artifact (CLI command, library test harness, API endpoint, background worker, mobile/desktop binary, or browser URL).
+- What real end-to-end **behavioral contracts** to exercise (input → real processing/state change → observable output).
+- What evidence to capture (CLI transcripts, HTTP/API responses, DB/state assertions, test output, diagrams, or screenshots when the repo has a visual UI).
+- **Never** assume the repo is a web app or invent browser/UI steps for a non-web repo.
 
 ---
 
 ## 3. Prove the Sandbox for Real (Zero Caveats)
 
-Validate the schema and run the sandbox locally first:
+Validate the schema and run the sandbox locally first — using a **fast ~5-second liveness probe** for any required local service engine (such as Docker) so an unresponsive daemon fails fast instead of stalling setup:
 
 ```bash
 ./.factory/bin/bsf doctor
@@ -48,14 +48,15 @@ If any check fails, diagnose and fix the recipe or test setup immediately — do
 
 ### Repo-Agnostic Cloud-Runner Proof (When Local Cannot Run Target Environment)
 
-Sometimes the local machine cannot faithfully execute the repository's declared target runner environment or services — for example:
+Whenever the local machine cannot faithfully execute the repository's declared target runner environment or services — for example:
 - OS mismatch between the local machine and `runs_on` (e.g., Windows/macOS laptop configuring a Linux runner, or Linux machine configuring a macOS/Windows runner),
-- A required runtime, container engine, or system service declared in `sandbox.json` is unavailable on the local machine, or
-- A local port or already-running local service conflicts with the sandbox's throwaway service.
+- A required runtime, container engine, or system service declared in `sandbox.json` is unavailable or unresponsive on the local machine, or
+- A local port or already-running local service conflicts with the sandbox's throwaway service,
 
-When that happens, **do NOT shrug and leave a caveat ("it failed locally, hope it passes in CI")**:
+**do NOT shrug and leave a caveat ("it failed locally, hope it passes in CI")**:
 1. Commit the draft sandbox recipe on `factory/install` and push the branch.
-2. Run a real verification on the declared target GitHub Actions runner (via `factory-check.yml` / workflow run on `factory/install` or a draft check run) so the target runner actually executes `bsf sandbox setup` and `bsf sandbox checks`.
-3. Inspect the real cloud-runner output and iterate until every check passes green on the target runner.
+2. Run a real verification on the declared target GitHub Actions runner (`factory-check.yml` / workflow run on `factory/install`) so the target runner actually executes `bsf sandbox setup` and `bsf sandbox checks`.
+3. **Repeated-failure circuit breaker:** if two consecutive proofs fail with the same error fingerprint, stop pushing blind tweaks — download/read the full error log and the failing source/config file, diagnose the real root cause, and fix it before retrying.
+4. Iterate until every check passes green on the target runner.
 
 Only proceed to `references/phase-3-guardrails.md` once the sandbox is proved.

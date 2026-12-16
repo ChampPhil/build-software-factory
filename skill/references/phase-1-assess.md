@@ -1,65 +1,56 @@
 # Phase 1 — Assess the Repository
 
-Build a complete, honest picture of the repository before writing any sandbox recipe or code rules. You are looking for **what is already good and worth preserving**, not just what is missing.
+Assessment runs in two parts so the user never waits 15+ minutes before their upfront questions:
+1. **Lightweight Intake (~30 seconds, before asking the user):** fast read-only checks needed to ask the upfront questions.
+2. **Deep Assessment (after the user walks away):** thorough architectural and pattern survey to drive Phases 2–4.
 
-Do this silently before Checkpoint 1 so you can speak from direct evidence.
+**Rule:** Never resurrect old `.factory/` files from git history on a fresh install. Always inspect the current codebase fresh.
 
 ---
 
-## 1. Inventory What Exists
+## Part 1 — Lightweight Intake (~30 Seconds, Read-Only)
 
-Inspect the repository directly (manifests, build files, CI workflows, source tree, docs):
+Do **not** run full builds or full test suites here (Phase 2 will run them for real once).
 
-- **Languages, frameworks, runtimes, and package managers** (and whether this is a single project or a monorepo with multiple apps/packages).
-- **How it builds, tests, lints, formats, and typechecks:** read `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `Makefile`, `Dockerfile`, devcontainers, and existing `.github/workflows/*.yml`.
-- **Existing CI workflows and required checks:** note what already runs on pull requests. **Do not rewrite or break the team's existing CI workflows.**
-- **Folder layout and boundaries:** notice how features, packages, or layers are organized, and which modules import which.
-- **Dominant patterns worth enforcing:** for recurring concerns (HTTP/API calls, database access, error handling, logging, configuration loading, state management), look at what most of the codebase actually does — not just what aspirational docs say.
+1. **Peek at top-level manifests** (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `Makefile`, `Dockerfile`, `.github/workflows/`) to identify the primary language(s) and runtime(s) in seconds.
+2. **Detect the user's coding harness and existing GitHub setup:**
+   ```bash
+   ./.factory/bin/bsf connect --detect
+   gh variable list
+   gh secret list
+   ```
+   Record whether `FACTORY_APP_ID`, `FACTORY_APP_PRIVATE_KEY`, and `FACTORY_HARNESS_AUTH` already exist.
+3. **Screen local `.env*` files safely (names only, never values):**
+   ```bash
+   npx --yes build-software-factory env-screen --list-only
+   ```
+   Record grouped variable names and any flagged live/production keys so you can confirm them in the upfront question.
+
+Return to `SKILL.md` Stage B to ask the **one upfront question** and finish all browser sign-ins immediately.
+
+---
+
+## Part 2 — Deep Assessment (Autonomous, After User Walks Away)
+
+Now build a complete, honest picture of the repository — looking for **what is already good and worth preserving**, not just what is missing.
+
+### 1. Inventory What Exists
+- **Languages, frameworks, runtimes, and package managers** (single project or monorepo with multiple apps/packages).
+- **Build, test, lint, format, and typecheck commands** across every app/package, plus existing `.github/workflows/*.yml` required checks. **Do not rewrite or break the team's existing CI workflows.**
+- **Folder layout and module boundaries:** how features, services, packages, or adapters are organized, and which modules should never import which.
+- **Dominant patterns worth enforcing:** for every recurring concern (HTTP/API calls, LLM/model calls, database access, config loading, error handling, logging, state management, serialization, auth), inspect what most of the codebase actually does — not just aspirational docs.
 - **Existing engineering conventions:** read `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `.cursorrules`, `CONVENTIONS.md`, or similar files for explicit do/don't rules.
 
----
-
-## 2. Spot Tooling Gaps & External Dependencies
-
-- **Missing baseline tooling:** if the repository has no linter, formatter, or test runner at all, note it clearly. An empty check suite lets bad changes pass unchallenged. In Phase 3 you will propose adding the smallest standard toolchain for the repo's language (and note that transparently in Checkpoint 1).
+### 2. Spot Tooling Gaps & External Dependencies
+- **Missing baseline tooling:** if the repository has no linter, formatter, or test runner at all, note it so Phase 3 installs the smallest standard toolchain for its language.
 - **External services and third-party integrations:**
-  - Distinguish between **throwaway local services** that can run inside the test environment (e.g., an ephemeral local database or cache container with fake test credentials) and **real third-party services** that require a real test-mode credential (e.g., Stripe test mode, auth provider test tenant, transactional email sandbox).
-  - **No fake-pass stubs:** a fake key that only lets a server boot without exercising real behavior does not count as verification.
-  - Check local `.env*` files safely without ever printing secret values:
-    ```bash
-    npx --yes build-software-factory env-screen --list-only
-    ```
-    This prints grouped variable **names only** and flags any likely live/production keys.
+  - Separate **throwaway local services** (ephemeral local DB/cache/queue with fake test credentials) from **real third-party integrations** requiring real test-mode credentials.
+  - **No fake-pass stubs:** a fake key that only lets a server boot without exercising real behavior does not count.
+- **Fail fast on local service probes:** if you check whether a local container/service engine (such as Docker) is responsive, use a ~5-second timeout instead of hanging.
 
----
+### 3. Mine Past Local Corrections (21+ Harnesses)
+Check past local coding sessions for this checkout across all 21+ harnesses via `memex` (if installed locally) and recent git revert/fixup history for repeated user corrections ("no, don't do X", "always use Y instead", "never touch Z"):
+- Promote to an active guardrail when the correction is actionable, specific, scoped, and repeated (or confirmed).
+- Record uncertain one-offs as `status: proposed` so the user can promote or dismiss them later on the Dashboard.
 
-## 3. Mine Past Local Corrections (21+ Harnesses)
-
-Check if the user has past local coding sessions for this checkout (Claude Code, Codex, Antigravity/Gemini, Cursor, Windsurf, Copilot, OpenCode, Cline, Zed, Aider, etc.) via `memex` if installed locally, or check recent git history for revert/fixup patterns.
-
-Look for repeated user corrections ("no, don't do X", "always use Y instead", "never touch Z"):
-- A correction only becomes a proposed **active** code rule if it is:
-  1. **Actionable** (tells an agent what to do or not do),
-  2. **Specific** (a tool or reviewer can clearly tell pass from fail),
-  3. **Scoped** (clear which files/paths it applies to), and
-  4. **Repeated** (happened more than once) or confirmed by the user in Checkpoint 1.
-- One-off or uncertain observations can be noted as `status: proposed` so the user can promote or dismiss them later on the Dashboard.
-
----
-
-## 4. Detect Harness & Existing GitHub Setup
-
-Run these quick read-only checks so Checkpoint 1 only asks what is genuinely undecided:
-
-```bash
-./.factory/bin/bsf connect --detect
-gh variable list
-gh secret list
-```
-
-Record:
-- Which coding harness the user is currently running (`claude-code`, `codex`, `copilot`, `antigravity`, or none/other).
-- Whether `FACTORY_APP_ID` (repo variable) and `FACTORY_APP_PRIVATE_KEY` (repo secret) already exist.
-- Whether `FACTORY_HARNESS_AUTH` already exists.
-
-When done, proceed silently to `references/phase-2-sandbox.md`.
+Proceed directly to `references/phase-2-sandbox.md`.
