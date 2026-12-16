@@ -27,10 +27,13 @@ export interface GuardrailEntry {
   readonly rule: string;
   readonly why: string;
   readonly origin: string;
-  readonly status: "active" | "proposed";
+  readonly status: "active" | "proposed" | "disabled";
   readonly scope: readonly string[];
   /** The tool's own rule name, for a rule checked on every change. It ties the entry to its old cases. */
   readonly toolRule: string | null;
+  /** v2 static/formal/runtime check command or check description, when present. */
+  readonly command?: string | null;
+  readonly check?: string | null;
 }
 
 /** The four kinds in the order the page lists them: a heading and a line saying what each one does, by its effect. */
@@ -70,6 +73,13 @@ export function parseGuardrailList(source: string | null): readonly GuardrailEnt
     if (kind === undefined || id === "") continue;
     const tool = e["tool"];
     const toolRule = typeof tool === "object" && tool !== null ? text((tool as Record<string, unknown>)["rule"]) : "";
+    const rawStatus = e["status"];
+    const status: GuardrailEntry["status"] =
+      rawStatus === "proposed" ? "proposed" : rawStatus === "disabled" ? "disabled" : "active";
+    const paths = strings(e["paths"]);
+    const scope = paths.length > 0 ? paths : strings(e["scope"]);
+    const command = text(e["command"]);
+    const check = text(e["check"]);
     out.push({
       id,
       kind,
@@ -77,9 +87,11 @@ export function parseGuardrailList(source: string | null): readonly GuardrailEnt
       rule: text(e["rule"]),
       why: text(e["why"]),
       origin: text(e["origin"]),
-      status: e["status"] === "proposed" ? "proposed" : "active",
-      scope: strings(e["scope"]),
+      status,
+      scope,
       toolRule: toolRule === "" ? null : toolRule,
+      ...(command !== "" ? { command } : {}),
+      ...(check !== "" ? { check } : {}),
     });
   }
   return out;

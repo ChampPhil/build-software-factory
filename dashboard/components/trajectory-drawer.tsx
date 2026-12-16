@@ -50,10 +50,43 @@ export function TrajectoryDrawer({
     setFilter("all");
     void (async () => {
       try {
-        const blob = await client.mediaFile(path, "refs/factory/media");
+        let blob = await client.mediaFile(path, "refs/factory/media");
+        // If attempt-1 isn't there or a later attempt exists, check the run record or higher attempt numbers.
+        const runMatch = /^runs\/([^/]+)\/trajectories\/(.+)$/.exec(path);
+        if (runMatch) {
+          const runId = runMatch[1];
+          const runDoc = await client.fileFromRef<{ attempts?: readonly { trajectory_path?: string }[]; trajectories?: readonly string[] }>(`runs/${runId}.json`).catch(() => null);
+          const candidatePaths: string[] = [];
+          if (Array.isArray(runDoc?.attempts)) {
+            for (let i = runDoc.attempts.length - 1; i >= 0; i--) {
+              const tp = runDoc.attempts[i]?.trajectory_path;
+              if (typeof tp === "string" && tp.trim() !== "") candidatePaths.push(tp);
+            }
+          }
+          if (Array.isArray(runDoc?.trajectories)) {
+            for (let i = runDoc.trajectories.length - 1; i >= 0; i--) {
+              const tp = runDoc.trajectories[i];
+              if (typeof tp === "string" && tp.trim() !== "") candidatePaths.push(tp);
+            }
+          }
+          if (!blob) {
+            candidatePaths.push(
+              `runs/${runId}/trajectories/builder-attempt-3.jsonl.gz`,
+              `runs/${runId}/trajectories/builder-attempt-2.jsonl.gz`,
+            );
+          }
+          for (const cand of candidatePaths) {
+            if (cand === path && blob) break;
+            const found = await client.mediaFile(cand, "refs/factory/media").catch(() => null);
+            if (found) {
+              blob = found;
+              break;
+            }
+          }
+        }
         if (!alive) return;
         if (!blob) {
-          setError("No trajectory archive found for this run yet.");
+          setError("No step-by-step log was saved for this run yet.");
           setEvents([]);
           return;
         }
@@ -112,7 +145,7 @@ export function TrajectoryDrawer({
       <aside className="xray-drawer" onClick={(e) => e.stopPropagation()}>
         <header className="xray-head">
           <div className="xray-head-info">
-            <div className="xray-kicker">Run X-Ray Trajectory</div>
+            <div className="xray-kicker">Step-by-step run log</div>
             <h3>{title}</h3>
           </div>
           <button type="button" className="chat-icon-btn" onClick={onClose} aria-label="Close trajectory drawer">

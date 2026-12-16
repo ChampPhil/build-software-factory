@@ -6,7 +6,7 @@ import { useBudget, useFactoryState, useRecentStepRecords, useRunFiles, useWorkI
 import { budgetRunsOutDay, cycleStats, failedAttempts, hardeningOutcomes, headlineSpend, paceSentence,minutesFromSteps, oneTimeSetupUsd, totalFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentTotalFromSteps } from "@/lib/spend";
 import { projectToMonthEnd, budgetUse } from "@/lib/metrics";
 import { readSettings } from "@/lib/settings";
-import { day, dur, outcomeName, pct, pipeName, plural, titleOf, usd } from "@/lib/view";
+import { day, dur, formatCost, outcomeName, outcomeTone, pct, pipeName, plural, titleOf, usd } from "@/lib/view";
 import type { DailyPoint } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, BreakerNote, Loading, Problem } from "@/components/ui";
@@ -18,10 +18,14 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
 const MIN_MERGES_FOR_RATE = 5;
 
 export default function Spend() {
-  const { client, index, settings, installed, version } = useApp();
+  const { client, index, settings, installed, version, factoryState: sharedState, liveStreams } = useApp();
   useTitle("Spend");
-  const factoryState = useFactoryState(client, version);
+  const localFactoryState = useFactoryState(sharedState ? null : client, version);
+  const factoryState = sharedState ?? localFactoryState;
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
+  const activeStreams = liveStreams?.state === "ready"
+    ? liveStreams.data.filter((d) => d.kind === "work")
+    : [];
   const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const budgetFile = useBudget(client);
   const runs = useRunFiles(client, ids.slice(0, 60));
@@ -33,25 +37,73 @@ export default function Spend() {
   if (index.state === "loading" && factoryState.state === "loading") return <Page><Loading what="the figures" /></Page>;
   if (index.state === "error" && stateDoc === null) return <Page><Problem error={index.error} retry={index.retry} /></Page>;
   const data = index.state === "ready" ? index.data : null;
-  if (data === null && stateDoc !== null) {
+  if (stateDoc !== null) {
     const sm = stateDoc.metrics;
-    const recentByCost = [...stateDoc.recent_runs].sort((a, b) => b.cost_usd - a.cost_usd).slice(0, 10);
-    const allSubscription = stateDoc.recent_runs.length > 0 && stateDoc.recent_runs.every((r) => r.billing_mode === "subscription" || r.billing_mode === "credits");
-    const formatRunCost = (r: (typeof recentByCost)[number]): string => {
-      if (r.billing_mode === "subscription") return "Included in sub";
-      if (r.billing_mode === "credits") return "Copilot credits";
-      return usd(r.cost_usd);
-    };
+    const settingsText = settings.state === "ready" ? (settings.data ?? "") : "";
+    const configuredBilling: "subscription" | "credits" | "api_key" =
+      /\bauth:\s*["']?subscription["']?/m.test(settingsText)
+        ? "subscription"
+        : /\bdriver:\s*["']?copilot["']?/m.test(settingsText) && !/\bauth:\s*["']?api_key["']?/m.test(settingsText)
+          ? "credits"
+          : "api_key";
+    const openById = new Map(stateDoc.open_items.map((item) => [item.id, item]));
+    const liveRows = activeStreams
+      .filter((d) => !stateDoc.recent_runs.some((r) => r.id === d.id))
+      .map((d) => {
+        const wi = d.work_item ?? d.id;
+        return {
+          id: d.id,
+          work_item: wi,
+          pipeline: openById.get(wi)?.pipeline ?? "product_work",
+          title: openById.get(wi)?.title ?? wi,
+          pr: openById.get(wi)?.pr ?? null,
+          outcome: "running" as const,
+          cost_usd: d.spent_usd,
+          harness_driver: undefined as string | undefined,
+          billing_mode: configuredBilling,
+        };
+      });
+    const allRunRows = [...liveRows, ...stateDoc.recent_runs];
+    const recentByCost = [...allRunRows].sort((a, b) => b.cost_usd - a.cost_usd).slice(0, 10);
+    const liveSpent = liveRows.reduce((sum, r) => sum + r.cost_usd, 0);
+    const combinedCost = Math.round((sm.total_cost_usd_30d + liveSpent) * 100) / 100;
+    const totalRuns = sm.runs_30d + liveRows.length;
+    const allSubscription =
+      configuredBilling === "subscription" ||
+      (allRunRows.length > 0 && allRunRows.every((r) => r.billing_mode === "subscription"));
+    const allCredits =
+      configuredBilling === "credits" ||
+      (allRunRows.length > 0 && allRunRows.every((r) => r.billing_mode === "credits"));
+    const heroBilling = allSubscription ? "subscription" : allCredits ? "credits" : "api_key";
+    const avgLabel = sm.runs_30d > 0 && sm.avg_duration_sec_30d > 0 ? ` · avg ${dur(sm.avg_duration_sec_30d)}` : "";
     return (
       <Page money>
         <section className="money-hero">
           <div>
             <div className="big">
-              {allSubscription && sm.total_cost_usd_30d === 0 ? "Included" : usd(sm.total_cost_usd_30d)}
-              <small>{allSubscription && sm.total_cost_usd_30d === 0 ? "covered by your connected harness subscription" : "spent in the last 30 days"}</small>
+              {heroBilling === "subscription"
+                ? "Included"
+                : heroBilling === "credits"
+                  ? "Copilot credits"
+                  : usd(combinedCost)}
+              <small>
+                {heroBilling === "subscription"
+                  ? combinedCost > 0
+                    ? `covered by your subscription · ~${usd(combinedCost)} API-equivalent in the last 30 days`
+                    : "covered by your connected harness subscription"
+                  : heroBilling === "credits"
+                    ? combinedCost > 0
+                      ? `covered by Copilot credits · ~${usd(combinedCost)} API-equivalent in the last 30 days`
+                      : "covered by your Copilot credits"
+                    : "spent in the last 30 days"}
+              </small>
             </div>
             <p className="hero-line">
-              {plural(sm.runs_30d, "run")} · {plural(sm.merged_30d, "merged PR")} · avg {dur(sm.avg_duration_sec_30d)}
+              {plural(totalRuns, "run")}
+              {liveRows.length > 0 ? ` (${liveRows.length} active)` : ""}
+              {" · "}
+              {plural(sm.merged_30d, "merged PR")}
+              {avgLabel}
             </p>
           </div>
         </section>
@@ -65,14 +117,20 @@ export default function Spend() {
                 <span role="columnheader">Outcome</span>
                 <span role="columnheader" className="r">Cost</span>
               </div>
-              {recentByCost.map((r) => (
-                <Link key={r.id} className="tr" role="row" href={`/runs/?id=${encodeURIComponent(r.id)}`}>
-                  <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}{r.harness_driver ? ` · ${r.harness_driver}` : ""}</small></span>
-                  <span role="cell">{pipeName(r.pipeline)}</span>
-                  <span role="cell"><span className={`badge ${r.outcome === "passed" ? "done" : r.outcome === "blocked" ? "you" : "stop"}`}>{outcomeName(r.outcome)}</span></span>
-                  <span role="cell" className="r nw">{formatRunCost(r)}</span>
-                </Link>
-              ))}
+              {recentByCost.map((r) => {
+                const href = r.outcome === "running"
+                  ? `/request/?id=${encodeURIComponent(r.work_item)}&tab=runs`
+                  : `/runs/?id=${encodeURIComponent(r.id)}`;
+                const rowBilling = r.billing_mode ?? configuredBilling;
+                return (
+                  <Link key={r.id} className="tr" role="row" href={href}>
+                    <span role="cell" className="t"><b>{r.title}</b><small>{r.pr ? `PR #${r.pr}` : r.id}{r.harness_driver ? ` · ${r.harness_driver}` : ""}</small></span>
+                    <span role="cell">{pipeName(r.pipeline)}</span>
+                    <span role="cell"><span className={`badge ${outcomeTone(r.outcome)}`}>{outcomeName(r.outcome)}</span></span>
+                    <span role="cell" className="r nw">{formatCost(r.cost_usd, rowBilling, { compact: true })}</span>
+                  </Link>
+                );
+              })}
             </div>
           </>
         )}

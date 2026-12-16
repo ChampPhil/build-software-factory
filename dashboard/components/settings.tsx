@@ -223,26 +223,32 @@ export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement:
 
 /** After saving on an audit repository: a Merge button once the pull request is a non-draft with factory/gates green, else the pending check. */
 function MergeIt({ pr, onDone }: { pr: number; onDone: () => void }) {
-  const { client, act, version } = useApp();
+  const { client, act, version, held } = useApp();
   const pull = usePull(client, pr, version);
   const sha = pull.state === "ready" && pull.data !== null ? pull.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
   if (pull.state !== "ready" || pull.data === null || checks.state !== "ready") return null;
-  // A settings change has no verification step: factory/gates is the check that matters.
-  const gates = checks.data.find((c) => c.name === "factory/gates");
+  // A settings change has no verification step: Factory-Clear (v2) or factory/gates (v1) is the check that matters.
+  const gates = checks.data.find((c) => c.name === "Factory-Clear") ?? checks.data.find((c) => c.name === "factory/gates");
+  const checkName = gates?.name ?? "Factory-Clear";
   const label = pull.data.draft
     ? "In review: still a draft"
     : gates === undefined || gates.status !== "completed"
-      ? "In review: waiting on factory/gates"
+      ? `In review: waiting on ${checkName}`
       : gates.conclusion === "success"
         ? "Ready to merge"
-        : "In review: waiting on factory/gates (" + (gates.conclusion ?? "no result") + ")";
+        : `In review: waiting on ${checkName} (${gates.conclusion ?? "no result"})`;
   if (label !== "Ready to merge") return <> {label.replace("In review: ", "Not yet: ")}.</>;
   return (
     <>
       {" "}
-      <button className="btn small go" type="button" onClick={() => void act(() => client.mergePull(pr, "squash"), "Merged. The setting takes effect now.", `pr-gone:${pr}`).then((ok) => ok && onDone())}>
-        Merge it
+      <button
+        className="btn small go"
+        type="button"
+        disabled={held(`pr-gone:${pr}`)}
+        onClick={() => void act(() => client.mergePull(pr, "squash"), "Merged. The setting takes effect now.", `pr-gone:${pr}`).then((ok) => ok && onDone())}
+      >
+        {held(`pr-gone:${pr}`) ? "Merging…" : "Merge it"}
       </button>
     </>
   );
@@ -318,7 +324,7 @@ export function Goals({ file }: { file: StandingGoalsFile | null }) {
 
 /** For a change there is no control for yet. The words go to the factory as a request; nobody is pointed at a file. */
 export function AskFactory() {
-  const { client, act, compose } = useApp();
+  const { client, act, compose, held } = useApp();
   const [text, setText] = useState("");
   const [about, setAbout] = useState<"settings" | "product" | null>(null);
   if (about === null) {
@@ -340,13 +346,13 @@ export function AskFactory() {
         const words = text.trim();
         if (words === "") return;
         const first = words.split("\n")[0]!.slice(0, 70);
-        void act(() => client.createIssue(`[Settings] ${first}`, `### What should change?\n\n${words}`, ["factory:ask"]), "Sent. The factory answers on the issue.").then((ok) => ok && setText(""));
+        void act(() => client.createIssue(`[Settings] ${first}`, `### What should change?\n\n${words}`, ["factory:ask"]), "Sent. The factory answers on the issue.", "ask-factory").then((ok) => ok && setText(""));
       }}
     >
       <textarea className="field" rows={3} value={text} maxLength={2000} aria-label="What should change" placeholder="For example: use a cheaper model for triage" onChange={(e) => setText(e.target.value)} />
       <div className="acts">
-        <button className="btn" type="submit" disabled={text.trim() === ""}>
-          Ask the factory
+        <button className="btn" type="submit" disabled={text.trim() === "" || held("ask-factory")}>
+          {held("ask-factory") ? "Sending…" : "Ask the factory"}
         </button>
       </div>
     </form>

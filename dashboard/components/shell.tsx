@@ -11,7 +11,7 @@ import { repoBarLabel } from "@/lib/repo-label";
 import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
-import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, useRepoBlock, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
+import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIndex, useIssues, useLedger, useLive, useLiveStreams, useRepoBlock, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { Blocked, LiveFile } from "@/lib/types";
@@ -279,7 +279,9 @@ function SignedIn({
 
   const index = useIndex(client, version);
   const ledger = useLedger(client, true, version);
+  const factoryState = useFactoryState(client, version);
   const liveRaw = useLive(client, version);
+  const liveStreams = useLiveStreams(client, version);
   const pulls = usePulls(client, version);
   const issues = useIssues(client, version);
   const guardrails = useGuardrails(client);
@@ -305,7 +307,9 @@ function SignedIn({
   const recordSentRequest = useCallback(
     (req: PendingRequest) => {
       setRawPending((prev) => {
-        const next = [req, ...prev.filter((p) => p.issue !== req.issue)].slice(0, 10);
+        const keyOf = (p: PendingRequest) => (p.issue > 0 ? `issue:${p.issue}` : `title:${p.title.trim().toLowerCase()}`);
+        const reqKey = keyOf(req);
+        const next = [req, ...prev.filter((p) => keyOf(p) !== reqKey)].slice(0, 10);
         try {
           window.sessionStorage.setItem(pendingKey, JSON.stringify(next));
         } catch {
@@ -317,18 +321,30 @@ function SignedIn({
     [pendingKey],
   );
 
-  // Drop optimistic pending entries once `ledger.open` records their `#issue` or after 15 minutes.
+  // Drop optimistic pending entries once `ledger.open` or v2 `state.open_items` records them, or after 15 minutes.
   const pendingRequests = useMemo(() => {
     const cutoff = Date.now() - 15 * 60_000;
-    const known = new Set<number>();
+    const knownIssues = new Set<number>();
+    const knownTitles = new Set<string>();
     if (ledger.state === "ready" && ledger.data !== null) {
       for (const o of ledger.data.open) {
         const n = issueOf(o.source_ref);
-        if (n !== null) known.add(n);
+        if (n !== null) knownIssues.add(n);
       }
     }
-    return rawPending.filter((p) => !known.has(p.issue) && (Date.parse(p.created_at) || 0) > cutoff);
-  }, [rawPending, ledger]);
+    if (factoryState.state === "ready" && factoryState.data !== null) {
+      for (const item of factoryState.data.open_items) {
+        if (item.issue !== null) knownIssues.add(item.issue);
+        knownTitles.add(item.title.trim().toLowerCase());
+      }
+    }
+    return rawPending.filter((p) => {
+      if ((Date.parse(p.created_at) || 0) <= cutoff) return false;
+      if (p.issue > 0 && knownIssues.has(p.issue)) return false;
+      if (p.issue === 0 && knownTitles.has(p.title.trim().toLowerCase())) return false;
+      return true;
+    });
+  }, [rawPending, ledger, factoryState]);
 
   const { toast, ask, layer } = useTalkBack();
   const [palette, setPalette] = useState(false);
@@ -436,17 +452,53 @@ function SignedIn({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // What is really going. A live file an older runner never deleted is dropped here, once, for every page.
+  // What is really going. Merge v2 `liveStreams` (`refs/factory/live/*`) with settled v1 live files so every page agrees.
   const ledgerData = ledger.state === "ready" ? ledger.data : null;
-  const finishedRunIds = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const stateData = factoryState.state === "ready" ? factoryState.data : null;
+  const finishedRunIds = [
+    ...(index.state === "ready" ? (index.data?.recent_runs ?? []) : []),
+    ...(stateData?.recent_runs.filter((r) => r.outcome !== "running").map((r) => r.id) ?? []),
+  ];
   const settled = useMemo(
     () => (liveRaw.state === "ready" && ledger.state !== "loading" && index.state !== "loading" ? settleLive({ live: liveRaw.data, finishedRunIds, ledger: ledgerData }) : null),
-    // `finishedRunIds` and `ledgerData` are derived from `index` and `ledger`, which are listed.
+    // `finishedRunIds` and `ledgerData` are derived from `index`, `ledger`, and `factoryState`, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveRaw, ledger, index],
+    [liveRaw, ledger, index, factoryState],
   );
+  const v2LiveFiles = useMemo<readonly LiveFile[]>(() => {
+    if (liveStreams.state !== "ready") return [];
+    const out: LiveFile[] = [];
+    for (const d of liveStreams.data) {
+      if (d.kind !== "work") continue;
+      const wi = d.work_item ?? d.id;
+      out.push({
+        schema: "live/1",
+        work_item: wi,
+        run: d.id,
+        pipeline: "product_work",
+        step: d.stage,
+        attempt: d.attempt,
+        max_attempts: d.max_attempts,
+        started_at: d.updated_at,
+        updated_at: d.updated_at,
+        cost_usd: d.spent_usd,
+        spent_usd: d.spent_usd,
+      } as unknown as LiveFile);
+    }
+    return out;
+  }, [liveStreams]);
+  const mergedActiveLive = useMemo<readonly LiveFile[]>(() => {
+    const byWi = new Map<string, LiveFile>();
+    for (const f of settled?.active ?? []) byWi.set(f.work_item, f);
+    for (const f of v2LiveFiles) byWi.set(f.work_item, f);
+    return [...byWi.values()];
+  }, [settled, v2LiveFiles]);
   const live: Loaded<readonly LiveFile[]> =
-    liveRaw.state === "error" ? liveRaw : liveRaw.state === "ready" && settled !== null ? { state: "ready", data: settled.active, at: liveRaw.at } : { state: "loading" };
+    liveRaw.state === "error" && liveStreams.state !== "ready"
+      ? liveRaw
+      : (liveRaw.state === "ready" && settled !== null) || liveStreams.state === "ready"
+        ? { state: "ready", data: mergedActiveLive, at: liveStreams.state === "ready" ? liveStreams.at : liveRaw.state === "ready" ? liveRaw.at : new Date() }
+        : { state: "loading" };
 
   // Drafts the factory may have given up on: their verifier report says whether the checks failed.
   const draftNumbers = new Set(pulls.state === "ready" ? pulls.data.filter((p) => p.draft).map((p) => p.number) : []);
@@ -472,12 +524,28 @@ function SignedIn({
   });
   // A question the person just answered leaves the list at once; the hold keeps it out until the factory confirms.
   const acted = (wi: string): boolean => [`answered:${wi}`, `dropped:${wi}`, `retry:${wi}`].some((k) => k in held);
-  const needsShown = needsList.filter((n) => !("item" in n && n.item !== null && n.item !== undefined && acted(n.item.work_item)));
-  const needs = needsShown.length;
-  const signals = signalsFrom(needsShown, settled?.active ?? []);
-  useAttentionSignals(needsShown.map(needSignal), (settled?.active ?? []).map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
+  const needsShown = needsList.filter((n) => {
+    if ("item" in n && n.item !== null && n.item !== undefined && acted(n.item.work_item)) return false;
+    if (n.kind === "guardrail" && `guardrail:${n.guardrail.id}` in held) return false;
+    return true;
+  });
+  const guardrailNeeds = needsShown.filter((n) => n.kind === "guardrail").length;
+  const countedRequestIds = new Set<string>(
+    needsShown
+      .filter((n) => n.kind !== "guardrail")
+      .map((n) => ("item" in n && n.item ? n.item.work_item : n.kind === "review" ? `pr:${n.pull.number}` : "")),
+  );
+  const v2BlockedOrReview = (stateData?.open_items ?? []).filter(
+    (item) => (item.status === "blocked" || item.status === "pr_open") && !countedRequestIds.has(item.id) && !acted(item.id),
+  );
+  const needs = needsShown.filter((n) => n.kind !== "guardrail").length + v2BlockedOrReview.length;
+  const blockedCount =
+    needsShown.filter((n) => n.kind === "blocked").length +
+    v2BlockedOrReview.filter((item) => item.status === "blocked").length;
+  const signals = signalsFrom(needsShown, mergedActiveLive);
+  useAttentionSignals(needsShown.map(needSignal), mergedActiveLive.map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
   const ready =
-    [index, ledger, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
+    [index, ledger, factoryState, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
 
   if (client === null) {
     return (
@@ -491,7 +559,7 @@ function SignedIn({
   }
 
   const app: App = {
-    repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
+    repo: session.repo, demo, client, version, bump, index, ledger, factoryState, liveStreams, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
     toast, act, held: (key) => key in held, heldAll: held, ask, compose: (draft) => router.push(draft?.title ? `/?new=1&prefill=${encodeURIComponent(draft.title)}` : "/?new=1"),
     pendingRequests, recordSentRequest,
   };
@@ -502,7 +570,7 @@ function SignedIn({
         <a className="skip" href="#content">
           Skip to the page
         </a>
-        <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} blocked={needsShown.filter((n) => n.kind === "blocked").length} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onSignOut={onSignOut} onUseRepo={onSwitch} />
+        <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} guardrailNeeds={guardrailNeeds} blocked={blockedCount} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onSignOut={onSignOut} onUseRepo={onSwitch} />
         {repoBlock !== null && (
           <div className="notes">
             <p className="note" role="status">
@@ -579,11 +647,12 @@ function BuildStamp() {
 }
 
 function TopBar({
-  repo, repos, needs, blocked, demo, repoNote, onPalette, onSignOut, onUseRepo,
+  repo, repos, needs, guardrailNeeds, blocked, demo, repoNote, onPalette, onSignOut, onUseRepo,
 }: {
   repo: string;
   repos: readonly string[];
   needs: number;
+  guardrailNeeds: number;
   /** How many requests the factory is holding. */
   blocked: number;
   demo: boolean;
@@ -639,7 +708,7 @@ function TopBar({
   return (
     <header className="top">
       <div className="top-in">
-        <Link className="repo" href="/" aria-label={`${repo}, the briefing`}>
+        <Link className="repo" href="/" aria-label={`${repo}, Chief of Staff`}>
           <Mark />
           <span>
             <span className="repo-name" title={name}>{shownName}</span>
@@ -655,12 +724,17 @@ function TopBar({
                   {needs}
                 </span>
               )}
+              {n.href === "/guardrails/" && guardrailNeeds > 0 && (
+                <span className="count" aria-label={`${guardrailNeeds} proposed guardrails`}>
+                  {guardrailNeeds}
+                </span>
+              )}
             </Link>
           ))}
         </nav>
         <span className="gap" />
         {blockedIndicator(blocked) !== null && (
-          <Link className="blocked-flag" href="/requests/#blocked" title="Open Requests, where each block says what clears it">
+          <Link className="blocked-flag" href="/requests/?filter=needs" title="Open Requests, where each block says what clears it">
             {blockedIndicator(blocked)}
           </Link>
         )}

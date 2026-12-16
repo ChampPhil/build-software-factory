@@ -9,6 +9,7 @@ import { GUARD_KINDS, auditSummary, groupByKind, oldCasesFor, oldCasesTotal, ori
 import type { ReviewFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, EmptyState, Loading, Problem } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /**
@@ -17,11 +18,18 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
  * checked. Below that, the factory's review of its own recent work.
  */
 export default function Guardrails() {
-  const { client, guardrails, act, installed, compose, demo, index, held, version } = useApp();
-  const factoryState = useFactoryState(client, version);
+  const { client, guardrails, act, installed, compose, demo, index, held, version, factoryState: sharedState } = useApp();
+  useTitle("Guardrails");
+  const localFactoryState = useFactoryState(sharedState ? null : client, version);
+  const factoryState = sharedState ?? localFactoryState;
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const improvement = useImprovement(client);
-  const recent = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const recent = [
+    ...new Set([
+      ...(stateDoc?.recent_runs.map((r) => r.id) ?? []),
+      ...(index.state === "ready" ? (index.data?.recent_runs ?? []) : []),
+    ]),
+  ];
   const runFiles = useRunFiles(client, recent.slice(0, 60));
 
   if (guardrails.state === "loading") return <Page><Loading what="the guardrails" /></Page>;
@@ -29,7 +37,9 @@ export default function Guardrails() {
   const { list, baselines, coverage, audit } = guardrails.data;
   const nothing = list === null && baselines === null && coverage === null;
   const waiting = proposedOf(list ?? []).filter((g) => !held(`guardrail-decided:${g.id}`));
-  const groups = groupByKind(list ?? []);
+  const groups = groupByKind(list ?? [])
+    .map((g) => ({ ...g, items: g.items.filter((e) => !held(`guardrail-decided:${e.id}`)) }))
+    .filter((g) => g.items.length > 0);
   const inForce = groups.reduce((n, g) => n + g.items.length, 0);
   const oldRules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
   const oldLeft = oldCasesTotal(baselines);
@@ -162,8 +172,19 @@ export default function Guardrails() {
             )}
             {latest !== undefined && <Review review={latest} onAsk={(title) => compose({ title, details: "", goal: "", kind: "harden" })} />}
             <div className="acts">
-              <button className="btn small" type="button" onClick={() => void act(() => client.runWorkflowNow("factory-review.yml"), "The review is running. It shows here when it finishes.")}>
-                Run a review now
+              <button
+                className="btn small"
+                type="button"
+                disabled={held("run-review")}
+                onClick={() =>
+                  void act(
+                    () => client.runWorkflowNow(stateDoc !== null ? "factory-schedule.yml" : "factory-review.yml"),
+                    "The review is running. It shows here when it finishes.",
+                    "run-review",
+                  )
+                }
+              >
+                {held("run-review") ? "Starting…" : "Run a review now"}
               </button>
               {demo && <span className="muted small">In the demo this is refused, like every change.</span>}
             </div>

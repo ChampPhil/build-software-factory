@@ -355,7 +355,7 @@ export function SignIn({
         <ol className="how dark">
           <li><b>It asks.</b> What it needs, together when the questions are independent, until it can say back what it&rsquo;s about to build.</li>
           <li><b>It builds and proves.</b> In your own GitHub Actions, inside the budget you set.</li>
-          <li><b>You merge.</b> From the briefing, with the proof beside the button.</li>
+          <li><b>You merge.</b> Right from Chief of Staff, with the proof beside the button.</li>
         </ol>
         <small>
           Open source, Apache 2.0. <Out href="https://github.com/ChampPhil/build-software-factory">Read the code</Out>

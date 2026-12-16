@@ -6,7 +6,7 @@ import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
-import { clock, dur, pathFor, pipeName, since, stepName, usd, outcomeName, stationName } from "@/lib/view";
+import { clock, dur, formatCost, pathFor, pipeName, since, stepName, usd, outcomeName, stationName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 import { LiveFeed, useNow } from "@/components/live-feed";
 import { heartbeatState, nowWording, phaseTimes } from "@/lib/phase";
@@ -22,15 +22,28 @@ import { useApp } from "@/components/app";
  */
 const model = (m: string | undefined): string => (recordedModel(m) ?? "").replace(/^claude-/, "");
 
-/** Each step and each gate attempt, in the order they happened. */
+/** Each step and each gate attempt, in the order they happened. Supports both v1 and v2 run shapes. */
 export function StepsAndGates({ run }: { run: RunFile }) {
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const rawGates = (run as unknown as { gates?: unknown }).gates;
+  const v1Gates = Array.isArray(rawGates) ? (rawGates as RunFile["gates"]) : [];
+  const v2Gates =
+    !Array.isArray(rawGates) && rawGates !== null && typeof rawGates === "object"
+      ? (Object.entries(rawGates as Record<string, unknown>).filter(([, v]) => typeof v === "string") as [string, string][])
+      : [];
+  const v2GateLabel: Record<string, string> = {
+    static: "Static checks",
+    formal: "Formal proofs",
+    prose: "Code rules",
+    verifier: "Independent verifier",
+  };
   return (
     <>
-      {run.steps.length === 0 ? (
-        <p className="muted small">This run recorded no steps.</p>
+      {steps.length === 0 ? (
+        v2Gates.length === 0 ? <p className="muted small">This run recorded no steps.</p> : null
       ) : (
         <ol className="steps-tl">
-          {run.steps.map((s, i) => (
+          {steps.map((s, i) => (
             <li className={s.exit ?? "ok"} key={i}>
               <span className="rung" aria-hidden="true" />
               <b>
@@ -49,9 +62,22 @@ export function StepsAndGates({ run }: { run: RunFile }) {
           ))}
         </ol>
       )}
-      {run.gates.length > 0 && (
+      {v2Gates.length > 0 && (
         <div className="gates">
-          {run.gates.map((g, i) => (
+          {v2Gates.map(([name, result]) => (
+            <div className={`gate ${result === "skip" ? "skipped" : result}`} key={name}>
+              {result === "pass" ? <Check /> : result === "fail" ? <Cross /> : <Pending />}
+              <span>
+                <b>{v2GateLabel[name] ?? name}</b>
+                {result === "skip" ? ", skipped" : result === "pass" ? ", passed" : result === "fail" ? ", failed" : `, ${result}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {v1Gates.length > 0 && (
+        <div className="gates">
+          {v1Gates.map((g, i) => (
             <div className={`gate ${g.result}`} key={i}>
               {g.result === "pass" ? <Check /> : g.result === "fail" ? <Cross /> : <Pending />}
               <span>
@@ -120,7 +146,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
           {run.pr != null ? `, PR #${run.pr}` : ""}
         </span>
         <span className="m">
-          {clock(run.started_at)}, {dur(run.duration_sec)}, {usd(run.cost_usd)}
+          {clock(run.started_at)}{dur(run.duration_sec) ? `, ${dur(run.duration_sec)}` : ""}, {formatCost(run.cost_usd, (run as unknown as { billing_mode?: string }).billing_mode)}
         </span>
       </summary>
       <StepsAndGates run={run} />

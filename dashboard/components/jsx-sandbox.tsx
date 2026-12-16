@@ -147,10 +147,25 @@ export function JsxSandbox({ code, title }: { readonly code: string; readonly ti
     return () => window.removeEventListener("message", onMessage);
   }, [widgetId]);
 
+  const [themeEpoch, setThemeEpoch] = useState(0);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const bump = () => setThemeEpoch((n) => n + 1);
+    const obs = new MutationObserver(bump);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    mq?.addEventListener("change", bump);
+    return () => {
+      obs.disconnect();
+      mq?.removeEventListener("change", bump);
+    };
+  }, []);
+
   const srcDoc = useMemo(() => {
     if (!runtimeJs) return null;
+    void themeEpoch;
     return buildSandboxSrcDoc({ id: widgetId, code, runtimeJs, themeVars: readThemeVars() });
-  }, [widgetId, code, runtimeJs]);
+  }, [widgetId, code, runtimeJs, themeEpoch]);
 
   const copy = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {

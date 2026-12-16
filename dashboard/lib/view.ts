@@ -25,6 +25,7 @@ export const PIPE: Readonly<Record<string, string>> = {
 export const pipeName = (p: string | null | undefined): string => (p == null ? "Unknown" : (PIPE[p] ?? p.replace(/_/g, " ")));
 
 export const STATUS: Readonly<Record<string, string>> = {
+  proposed: "Proposed",
   starting: "Picking this up",
   queued: "Queued",
   running: "Running",
@@ -39,6 +40,7 @@ export const STATUS: Readonly<Record<string, string>> = {
   escalated: "Stuck, needs you",
   duplicate: "Duplicate",
   rejected: "Turned down",
+  dropped: "Dropped",
   waiting_trust: "Waiting for your OK",
   needs_info: "Question for you",
   in_conversation: "Talking it through",
@@ -48,7 +50,8 @@ export const STATUS: Readonly<Record<string, string>> = {
 };
 export const statusName = (s: string): string => STATUS[s] ?? s.replace(/_/g, " ");
 
-/** The checks a pull request needs before it is ready to merge. */
+/** The v2 combined check name, and legacy v1 check names. */
+export const V2_REQUIRED_CHECK = "Factory-Clear";
 export const REQUIRED_CHECKS: readonly string[] = ["factory/gates", "factory/verification"];
 
 export interface CheckLike {
@@ -59,17 +62,23 @@ export interface CheckLike {
 
 /**
  * The one place that decides what an in-review pull request is called.
- * "Ready to merge" only when it is not a draft and both required checks
- * succeeded; otherwise it names the check it is waiting on.
+ * "Ready to merge" only when it is not a draft and the required checks
+ * succeeded (`Factory-Clear` on v2, or both `factory/gates` and `factory/verification` on v1).
  */
 export function statusLabel(
   item: { readonly status: string },
   pull: { readonly draft: boolean } | null | undefined,
   checks: readonly CheckLike[] | null | undefined,
 ): string {
-  if (item.status !== "in_review") return statusName(item.status);
-  if (pull == null || checks == null) return "In review";
+  if (item.status !== "in_review" && item.status !== "pr_open") return statusName(item.status);
+  if (pull == null || checks == null) return item.status === "pr_open" ? "PR open" : "In review";
   if (pull.draft) return "In review: still a draft";
+  const v2 = checks.find((x) => x.name === V2_REQUIRED_CHECK);
+  if (v2 !== undefined) {
+    if (v2.status !== "completed") return `In review: waiting on ${V2_REQUIRED_CHECK}`;
+    if (v2.conclusion !== "success") return `In review: ${V2_REQUIRED_CHECK} (${(v2.conclusion ?? "no result").replace(/_/g, " ")})`;
+    return "Ready to merge";
+  }
   for (const name of REQUIRED_CHECKS) {
     const c = checks.find((x) => x.name === name);
     if (c === undefined) return `In review: waiting on ${name}`;
@@ -119,8 +128,8 @@ export function toneOf(status: string): Tone {
   }
 }
 
-export const OPEN_STATUSES: readonly string[] = ["starting", "queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"];
-export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_conversation", "in_review", "escalated", "waiting_trust"];
+export const OPEN_STATUSES: readonly string[] = ["proposed", "starting", "queued", "running", "in_review", "pr_open", "blocked", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"];
+export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_conversation", "in_review", "pr_open", "blocked", "escalated", "waiting_trust"];
 
 /**
  * How long a run may go without finishing before the dashboard stops calling it "running" and asks a
@@ -128,7 +137,7 @@ export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_conversation
  * is deliberately generous: three hours. The runner's own reaper uses six.
  */
 export const STALL_MS = 3 * 3_600_000;
-export const CLOSED_STATUSES: readonly string[] = ["duplicate", "rejected", "closed"];
+export const CLOSED_STATUSES: readonly string[] = ["duplicate", "rejected", "dropped", "closed"];
 
 export const OUTCOME: Readonly<Record<string, string>> = {
   running: "Running",
@@ -182,6 +191,10 @@ export const stepName = (s: string): string => STEP[s] ?? s;
 
 /** What each factory workflow is called to a person; the file names are for the runner. */
 const WORKFLOW: Readonly<Record<string, string>> = {
+  chat: "Chief of Staff",
+  work: "Build a request",
+  check: "Check pull request",
+  schedule: "Scheduled maintenance",
   audit: "Audit",
   conflicts: "Fix conflicts",
   drop: "Drop a request",
@@ -312,6 +325,11 @@ export function titleOf(doc: WorkItemDoc | null | undefined, issue: IssueSummary
  * `ledger.json`, open ones from the ledger, and recently finished ones. The ledger's own fields win
  * over the work item file because the ledger is rewritten on every transition.
  */
+function docIssueNumber(doc: WorkItemDoc | null | undefined): number | null {
+  const v = (doc as unknown as { issue?: unknown } | null | undefined)?.issue;
+  return typeof v === "number" ? v : null;
+}
+
 export function requestsFrom(
   ledger: LedgerFile | null,
   docs: Readonly<Record<string, WorkItemDoc>>,
@@ -323,11 +341,12 @@ export function requestsFrom(
   if (ledger !== null) {
     for (const o of ledger.open) {
       const doc = docs[o.work_item];
-      const n = issueOf(o.source_ref ?? doc?.source.ref);
+      const n = issueOf(o.source_ref ?? doc?.source?.ref) ?? docIssueNumber(doc);
       if (n !== null) knownIssues.add(n);
     }
     for (const r of ledger.recent) {
-      const n = issueOf(docs[r.work_item]?.source.ref);
+      const doc = docs[r.work_item];
+      const n = issueOf(doc?.source?.ref) ?? docIssueNumber(doc);
       if (n !== null) knownIssues.add(n);
     }
   }
@@ -357,7 +376,7 @@ export function requestsFrom(
   for (const o of ledger.open) {
     seen.add(o.work_item);
     const doc = docs[o.work_item] ?? null;
-    const issue = issueOf(o.source_ref ?? doc?.source.ref);
+    const issue = issueOf(o.source_ref ?? doc?.source?.ref) ?? docIssueNumber(doc);
     const issueObj = issue === null ? undefined : byIssue.get(issue);
     const rk = o.request_kind ?? doc?.request_kind ?? inferKindFromTitle(doc?.title ?? issueObj?.title ?? "");
     const rq = o.requeues ?? doc?.requeues;
@@ -383,7 +402,7 @@ export function requestsFrom(
     if (seen.has(r.work_item)) continue;
     seen.add(r.work_item);
     const doc = docs[r.work_item] ?? null;
-    const issue = issueOf(doc?.source.ref);
+    const issue = issueOf(doc?.source?.ref) ?? docIssueNumber(doc);
     const issueObj = issue === null ? undefined : byIssue.get(issue);
     const rk = doc?.request_kind ?? inferKindFromTitle(doc?.title ?? issueObj?.title ?? "");
     out.push({
@@ -411,7 +430,7 @@ export function requestIds(ledger: LedgerFile | null, cap = 40): readonly string
   return [...new Set(ids)].slice(0, cap);
 }
 
-const ORDER = ["starting", "needs_info", "in_conversation", "escalated", "in_review", "waiting_trust", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "closed"];
+const ORDER = ["starting", "needs_info", "in_conversation", "blocked", "escalated", "in_review", "pr_open", "waiting_trust", "proposed", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "dropped", "closed"];
 export function sortRequests(list: readonly Request[]): readonly Request[] {
   const rank = (s: string): number => {
     const i = ORDER.indexOf(s);
@@ -601,7 +620,7 @@ function span(s: number): string {
 
 /** "3 min", "1 h 20 min": for how long something took. */
 export function dur(sec: number | null | undefined): string {
-  if (sec == null || !Number.isFinite(sec)) return "";
+  if (sec == null || !Number.isFinite(sec) || sec <= 0) return "";
   if (sec < 60) return `${Math.max(1, Math.round(sec))} s`;
   const m = Math.round(sec / 60);
   if (m < 60) return `${m} min`;
@@ -613,7 +632,7 @@ export function dur(sec: number | null | undefined): string {
 export function since(iso: string | null | undefined, now: Date = new Date()): string {
   if (iso == null) return "";
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : dur(Math.max(0, (now.getTime() - t) / 1000));
+  return Number.isNaN(t) ? "" : dur(Math.max(1, (now.getTime() - t) / 1000));
 }
 
 export function usd(n: number | null | undefined): string {
@@ -621,6 +640,29 @@ export function usd(n: number | null | undefined): string {
   // Money was spent: it must not read as nothing.
   if (n > 0 && n < 0.005) return "under $0.01";
   return n >= 100 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toFixed(2)}`;
+}
+
+export type BillingMode = "api_key" | "subscription" | "credits";
+
+/**
+ * Formats a run or live cost consistently across Chat, Runs, Spend, and Request views.
+ * For subscription harnesses, shows "Included" plus the API-equivalent estimate when > $0.
+ */
+export function formatCost(
+  costUsd: number | null | undefined,
+  billingMode?: BillingMode | string | null,
+  opts?: { readonly compact?: boolean },
+): string {
+  const n = typeof costUsd === "number" && Number.isFinite(costUsd) ? costUsd : 0;
+  if (billingMode === "subscription") {
+    if (n > 0) return opts?.compact ? `Included (~${usd(n)})` : `Included · ~${usd(n)} est.`;
+    return "Included";
+  }
+  if (billingMode === "credits") {
+    if (n > 0) return opts?.compact ? `Credits (~${usd(n)})` : `Copilot credits · ~${usd(n)} est.`;
+    return "Copilot credits";
+  }
+  return usd(n);
 }
 
 export function pct(n: number | null | undefined, digits = 0): string {

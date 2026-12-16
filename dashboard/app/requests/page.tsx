@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFactoryState, useWorkItems } from "@/lib/data";
-import { PIPE, REQUEST_FILTERS, ago, pipeName, requestIds, requestsFrom, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
+import { OPEN_STATUSES, PIPE, REQUEST_FILTERS, ago, pipeName, requestIds, requestsFrom, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
 import { useApp } from "@/components/app";
 import { PhaseLine } from "@/components/run-view";
 import { Badge, Loading, Problem, Skel } from "@/components/ui";
@@ -20,6 +20,7 @@ export default function Requests() {
   const docs = useWorkItems(client, requestIds(L, 60));
   const legacyAll = requestsFrom(L, docs.state === "ready" ? docs.data : {}, issues.state === "ready" ? issues.data : [], pendingRequests);
   const legacyIds = new Set(legacyAll.map((r) => r.id));
+  const legacyIssues = new Set(legacyAll.map((r) => r.issue).filter((n): n is number => n !== null && n > 0));
   const stateSourceById = new Map(
     (stateDoc?.open_items ?? []).map((item) => [
       item.id,
@@ -27,7 +28,7 @@ export default function Requests() {
     ]),
   );
   const stateItems = (stateDoc?.open_items ?? [])
-    .filter((item) => !legacyIds.has(item.id))
+    .filter((item) => !legacyIds.has(item.id) && (item.issue === null || !legacyIssues.has(item.issue)))
     .map((item) => ({
       id: item.id,
       title: item.title,
@@ -38,14 +39,22 @@ export default function Requests() {
       priority: "normal" as const,
       created_at: item.created_at,
       merged_at: null as string | null,
-      open: true,
+      open: OPEN_STATUSES.includes(item.status),
       ...(item.blocked_reason
         ? { blocked: { kind: "person" as const, who: "you" as const, reason: item.blocked_reason, action: "Review in chat or PR", since: item.updated_at, ref: null } }
         : {}),
       doc: null,
     }));
-  const all = [...legacyAll, ...stateItems];
+  const stateTitles = new Set(stateItems.map((s) => s.title.trim().toLowerCase()));
+  const dedupedLegacy = legacyAll.filter(
+    (r) => !(r.pending !== undefined && r.issue === 0 && stateTitles.has(r.title.trim().toLowerCase())),
+  );
+  const all = [...dedupedLegacy, ...stateItems];
   const [filter, setFilter] = useState<RequestFilter>("open");
+  useEffect(() => {
+    const qf = new URLSearchParams(window.location.search).get("filter");
+    if (qf && REQUEST_FILTERS.some((f) => f.id === qf)) setFilter(qf as RequestFilter);
+  }, []);
   const [pipe, setPipe] = useState("all");
   const [q, setQ] = useState("");
   // Titles come from the work item files; until they land a row would show a raw id, so rows draw as grey bars.

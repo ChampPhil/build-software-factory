@@ -590,6 +590,12 @@ export function useWorkItems(client: GitHubClient | null, ids: readonly string[]
   return usePolled(load, 60_000, [client?.repo, key]);
 }
 
+/** Active v2 live stream documents (`refs/factory/live/*`), polled every 5 seconds. */
+export function useLiveStreams(client: GitHubClient | null, version = 0): Loaded<readonly LiveDoc[]> {
+  const load = client === null ? null : () => client.listLiveStreams();
+  return usePolled(load, 5_000, [client?.repo, version]);
+}
+
 /** Run files for a set of ids, in the order given. */
 export function useRunFiles(client: GitHubClient | null, ids: readonly string[]): Loaded<readonly RunFile[]> {
   const key = ids.join(",");
@@ -614,7 +620,7 @@ export function useRecentStepRecords(client: GitHubClient | null, limit = 60): L
     client === null
       ? null
       : async () => {
-          const dirs = await client.listFromRef("steps").catch(() => [] as readonly string[]);
+          const dirs = await client.listDirsFromRef("steps").catch(() => [] as readonly string[]);
           const ids = [...dirs].filter((d) => /^\d+$/.test(d)).sort((a, b) => Number(b) - Number(a)).slice(0, limit);
           const perRun = await Promise.all(
             ids.map(async (id) => {
