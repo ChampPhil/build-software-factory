@@ -17,7 +17,7 @@ Follow `sandbox/2` strictly (all required fields must be present):
 - `env`: list of `{ name, why, value? | secret? }`.
   - Use literal safe test values (`value`) for throwaway local services (e.g., local test DB URL).
   - Use `secret` references (drawn from `FACTORY_SANDBOX_ENV`) only for real test-mode third-party credentials. Never put production keys here.
-- `egress`: allowlisted hostnames the sandbox is permitted to reach during `setup` or verification (e.g., package registries, test API hosts). Keep it tight.
+- `egress` *(optional, informational)*: hostnames the repo is known to call (package registries, test API hosts). Nothing enforces it: the test machine can reach the internet. Leave it out or `[]` if unsure; never present it as a network limit.
 - `cache_inputs`: lockfiles/manifests that key dependency caches (e.g., `["package-lock.json"]`, `["pyproject.toml", "uv.lock"]`, `["Cargo.lock"]`).
 - `caches`: directories to cache across runs (e.g., `["node_modules"]`, `[".venv"]`, `["target"]`).
 - `seed` *(optional)*: command to seed test fixtures/data after services start.

@@ -3,7 +3,7 @@
   "$id": "https://build-software-factory.dev/schema/sandbox.json",
   "title": "Universal sandbox recipe (sandbox/2)",
   "type": "object",
-  "required": ["schema", "runs_on", "setup", "services", "daemons", "checks", "env", "egress", "cache_inputs", "caches"],
+  "required": ["schema", "runs_on", "setup", "services", "daemons", "checks", "env", "cache_inputs", "caches"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "sandbox/2" },
@@ -80,6 +80,7 @@
       }
     },
     "egress": {
+      "description": "Informational only. Nothing enforces it: the test machine can reach the internet. Optional, and accepted so existing files stay valid.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },

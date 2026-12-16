@@ -67,13 +67,6 @@
       "help": "Off: a person approves a pull request rebuilt after main moved."
     },
     {
-      "id": "sandbox_open_network",
-      "path": "sandbox.open_network",
-      "kind": "boolean",
-      "label": "Open network for the app's browser",
-      "help": "On: the browser that clicks through your app runs outside the agent's firewall and can reach any site the app calls, so no host list has to be learned. The agent's own commands stay firewalled and the browser never holds a secret. Off: every host the app calls must be listed in the sandbox."
-    },
-    {
       "id": "sandbox_amendments_auto_merge",
       "path": "sandbox.amendments_auto_merge",
       "kind": "boolean",

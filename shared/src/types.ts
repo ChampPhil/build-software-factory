@@ -60,7 +60,6 @@ export interface FactoryConfig {
     readonly hardening_review_hours: number;
   };
   readonly sandbox: {
-    readonly open_network: boolean;
     readonly amendments_auto_merge: boolean;
   };
   readonly data: {

@@ -490,7 +490,7 @@ function createFixtureRepo(rootDir: string, opts?: { withDaemon?: boolean }): { 
       files_per_tidy_pr: 5,
       hardening_review_hours: 24,
     },
-    sandbox: { open_network: false, amendments_auto_merge: false },
+    sandbox: { amendments_auto_merge: false },
     data: { location: "same_repo", sessions: "auto" },
   };
   writeFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), YAML.stringify(factoryCfg), "utf8");

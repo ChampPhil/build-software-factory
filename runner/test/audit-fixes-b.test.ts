@@ -221,7 +221,7 @@ function fixtureRepo(overrides: { maxAttempts?: number; auth?: "subscription" | 
       conflict: { auto_merge: false },
     },
     limits: { chat_thread_usd: 5, chat_warm_minutes: 1, max_attempts: overrides.maxAttempts ?? 1, max_revisions: 1, step_time_budget_sec: 60, concurrency: { max_runs: 1 }, files_per_tidy_pr: 5, hardening_review_hours: 24 },
-    sandbox: { open_network: false, amendments_auto_merge: false },
+    sandbox: { amendments_auto_merge: false },
     data: { location: "same_repo", sessions: "never" },
   };
   writeFileSync(join(repoDir, ".factory/definition/factory.yaml"), YAML.stringify(cfg));
