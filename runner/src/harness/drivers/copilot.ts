@@ -29,6 +29,7 @@ export const copilotDriver: HarnessDriver = {
       "-p", combinedPrompt,
       "--model", opts.model,
       "--output-format", "json",
+      "--silent",
       "--max-ai-credits", String(maxCredits),
       ...(opts.readOnly ? [] : ["--allow-all-tools"]),
     ];

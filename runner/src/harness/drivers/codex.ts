@@ -41,7 +41,8 @@ export const codexDriver: HarnessDriver = {
         "exec",
         "--json",
         "--model", opts.model,
-        ...(opts.readOnly ? ["--sandbox", "read-only"] : ["--full-auto"]),
+        "--ask-for-approval", "never",
+        "--sandbox", opts.readOnly ? "read-only" : "workspace-write",
         "-",
       ];
 
