@@ -1,9 +1,44 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { SandboxCheck, SandboxDaemon, SandboxEditRecord, SandboxRecipe, SandboxService } from "@bsf/shared";
 import { assertValid } from "../lib/schema.js";
 import { redactValues } from "../lib/redact.js";
+
+/** Runs docker, and on failure says what docker said rather than only which command failed. */
+function docker(args: readonly string[], env: NodeJS.ProcessEnv, secrets: readonly string[]): void {
+  try {
+    execFileSync("docker", [...args], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", env });
+  } catch (err) {
+    const raw = (err as { stderr?: unknown }).stderr;
+    const stderr = typeof raw === "string" ? raw.trim() : "";
+    throw new Error(redactValues(stderr || (err instanceof Error ? err.message : String(err)), secrets).slice(-500));
+  }
+}
+
+/**
+ * Downloads a service image. A machine can come with a registry login that has stopped working,
+ * which makes even a public image fail, so a failed download is tried once more with no login.
+ */
+export function pullImage(image: string, secrets: readonly string[] = []): void {
+  try {
+    docker(["image", "inspect", image], process.env, secrets);
+    return;
+  } catch { /* not downloaded yet */ }
+  try {
+    docker(["pull", "-q", image], process.env, secrets);
+  } catch {
+    const noLogin = mkdtempSync(join(tmpdir(), "bsf-docker-"));
+    try {
+      docker(["pull", "-q", image], { ...process.env, DOCKER_CONFIG: noLogin }, secrets);
+    } catch (err) {
+      throw new Error(`Could not download the "${image}" image. Docker said: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      rmSync(noLogin, { recursive: true, force: true });
+    }
+  }
+}
 
 const LIVE_KEY_PATTERNS: readonly RegExp[] = [
   /\bsk_live_[A-Za-z0-9]{16,}/,
@@ -244,7 +279,8 @@ export class SandboxSupervisor {
         }
       }
       args.push(svc.image);
-      execFileSync("docker", args, { stdio: "ignore", env: { ...process.env, ...passedByName } });
+      pullImage(svc.image, this.secretValues);
+      docker(args, { ...process.env, ...passedByName }, this.secretValues);
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
