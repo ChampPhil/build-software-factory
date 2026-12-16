@@ -16597,7 +16597,7 @@ function classifyHarnessError(driver, text) {
 var antigravityDriver = {
   id: "antigravity",
   binaryName: "agy",
-  installCommand: "npm install -g @google/antigravity-cli",
+  installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   async runSession(resolved, opts) {
     const isSelfHostedSub = resolved.auth === "self_hosted" || resolved.auth === "subscription";
     const allowEnv = { ...opts.extraEnv ?? {} };
@@ -16623,7 +16623,8 @@ ${opts.prompt}` : opts.prompt;
       "-p",
       combinedPrompt,
       "--output-format",
-      "json",
+      "stream-json",
+      ...opts.readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"],
       ...opts.model ? ["--model", opts.model] : []
     ];
     const out = await spawnJsonlHarness({
@@ -17599,7 +17600,10 @@ ${opts.prompt}
         "--json",
         "--model",
         opts.model,
-        ...opts.readOnly ? ["--sandbox", "read-only"] : ["--full-auto"],
+        "--ask-for-approval",
+        "never",
+        "--sandbox",
+        opts.readOnly ? "read-only" : "workspace-write",
         "-"
       ];
       const out = await spawnJsonlHarness({
@@ -17675,6 +17679,7 @@ ${opts.prompt}` : opts.prompt;
       opts.model,
       "--output-format",
       "json",
+      "--silent",
       "--max-ai-credits",
       String(maxCredits),
       ...opts.readOnly ? [] : ["--allow-all-tools"]

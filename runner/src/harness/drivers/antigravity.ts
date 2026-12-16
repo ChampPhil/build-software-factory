@@ -7,7 +7,7 @@ import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOpt
 export const antigravityDriver: HarnessDriver = {
   id: "antigravity",
   binaryName: "agy",
-  installCommand: "npm install -g @google/antigravity-cli",
+  installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
     const isSelfHostedSub = resolved.auth === "self_hosted" || resolved.auth === "subscription";
@@ -33,7 +33,8 @@ export const antigravityDriver: HarnessDriver = {
 
     const args = [
       "-p", combinedPrompt,
-      "--output-format", "json",
+      "--output-format", "stream-json",
+      ...(opts.readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]),
       ...(opts.model ? ["--model", opts.model] : []),
     ];
 
