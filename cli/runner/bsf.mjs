@@ -24248,7 +24248,8 @@ function readLocalCodexAuthB64(home = homedir2()) {
 }
 function generateClaudeSetupToken() {
   try {
-    const out = execFileSync7("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 12e4 });
+    stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)\u2026\n");
+    const out = execFileSync7("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 6e5 });
     const match2 = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(out);
     return match2 ? match2[0] : null;
   } catch {
@@ -24383,6 +24384,16 @@ async function runConnectCommand(opts) {
 `);
         secretValue = (await rl.question(`Paste your ${envVar}: `)).trim();
       }
+    }
+    if ((auth === "subscription" || auth === "api_key") && !secretValue) {
+      if (driver === "claude-code" && auth === "subscription") {
+        throw new Error(
+          "Claude Code authorization did not finish (no OAuth token was received). Make sure you click Authorize in the browser window when it opens, then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`."
+        );
+      }
+      throw new Error(
+        `Missing required credential for ${driver} (${auth}). No GitHub secret was uploaded and factory.yaml was not modified. Provide the credential and re-run \`./.factory/bin/bsf connect\`.`
+      );
     }
     const harnessConfig = {
       driver,
@@ -25554,6 +25565,21 @@ async function main() {
       if (staleModels.length > 0) {
         process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.
 `);
+      }
+      if (flags["verify-remote"] === true) {
+        const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+        const varsOut = execFileSync9("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const secretsOut = execFileSync9("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const missing = [];
+        if (!/^FACTORY_APP_ID\b/m.test(varsOut)) missing.push("variable FACTORY_APP_ID");
+        if (!/^FACTORY_APP_PRIVATE_KEY\b/m.test(secretsOut)) missing.push("secret FACTORY_APP_PRIVATE_KEY");
+        if (harness.auth === "subscription" || harness.auth === "api_key") {
+          const hasHarnessSecret = /^FACTORY_HARNESS_AUTH\b/m.test(secretsOut) || harness.driver === "claude-code" && /^ANTHROPIC_API_KEY\b/m.test(secretsOut);
+          if (!hasHarnessSecret) missing.push(`secret FACTORY_HARNESS_AUTH (required for ${harness.label})`);
+        }
+        if (missing.length > 0) {
+          throw new Error(`Factory is NOT ready \u2014 missing on GitHub (${repo}): ${missing.join(", ")}. Complete setup before opening the PR.`);
+        }
       }
       process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).
 `);

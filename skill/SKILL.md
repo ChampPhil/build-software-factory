@@ -58,4 +58,7 @@ Present a short, plain-English summary of what you found and ask **all needed de
    - If approved: `./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]`.
    - Only if `FACTORY_APP_ID` or `FACTORY_APP_PRIVATE_KEY` is missing: `npx --yes build-software-factory setup-app --repo <owner>/<name>`.
    - Only if test-only sandbox secrets were needed: upload them to `FACTORY_SANDBOX_ENV` via `gh secret set`.
-5. **Open the install PR** and hand the user the PR link plus their Dashboard link: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`.
+5. **Hard Readiness Gate (No Caveats Allowed):**
+   - Run `./.factory/bin/bsf doctor --verify-remote`.
+   - **NEVER open the setup PR or tell the user the factory is installed if `bsf doctor --verify-remote` fails or if a browser sign-in (such as Claude Code authorization or GitHub App creation) has not completed.** Stop, tell the user the exact one thing they need to click or run, and wait until `bsf doctor --verify-remote` passes with exit code `0`.
+6. **Open the install PR** and hand the user the PR link plus their Dashboard link: `https://buildsoftwarefactory.com/?repo=<owner>/<name>`.
