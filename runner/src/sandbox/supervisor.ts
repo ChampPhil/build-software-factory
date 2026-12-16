@@ -231,11 +231,20 @@ export class SandboxSupervisor {
       if (this.dockerNetwork) args.push("--network", this.dockerNetwork, "--network-alias", svc.name);
       else if (svc.port) args.push("-p", `127.0.0.1:${svc.port}:${svc.port}`);
       // Only what the recipe lists for this service; ${NAME} pulls in one named sandbox value.
+      // A secret never goes on the command line, where process lists and error messages show it:
+      // docker is given only its name and reads the value from its own environment.
+      const passedByName: Record<string, string> = {};
       for (const [k, v] of Object.entries(svc.env ?? {})) {
-        args.push("-e", `${k}=${v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => this.env[name] ?? whole)}`);
+        const value = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => this.env[name] ?? whole);
+        if (this.secretValues.some((s) => value.includes(s))) {
+          passedByName[k] = value;
+          args.push("-e", k);
+        } else {
+          args.push("-e", `${k}=${value}`);
+        }
       }
       args.push(svc.image);
-      execFileSync("docker", args, { stdio: "ignore" });
+      execFileSync("docker", args, { stdio: "ignore", env: { ...process.env, ...passedByName } });
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);

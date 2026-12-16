@@ -136,7 +136,32 @@ function findClaudeSessionFile(homeDir: string, sessionId: string): string | nul
   return null;
 }
 
+/**
+ * Why a Builder session produced nothing worth checking, or null when its work should go to the gates.
+ * A timeout never counts as finished; a non-zero exit only counts as a crash when nothing changed.
+ */
+function builderFailure(
+  out: { readonly timedOut: boolean; readonly exitCode: number; readonly stderr: string; readonly finalText: string },
+  changed: boolean,
+  timeBudgetSec: number,
+): string | null {
+  if (out.timedOut) return `Builder timed out after ${timeBudgetSec}s without finishing.`;
+  if (out.exitCode !== 0 && !changed) return `Builder exited with code ${out.exitCode}: ${(out.stderr || out.finalText || "no error output").slice(0, 600)}`;
+  return null;
+}
+
 export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
+  try {
+    return await superviseWorkItem(opts);
+  } catch (err) {
+    // Whatever stopped the run, including a check made before it started, the item must not stay "queued".
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 600).replace(/\.+$/, "");
+    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason }).catch(() => false);
+    throw err;
+  }
+}
+
+async function superviseWorkItem(opts: WorkRunOptions): Promise<RunDoc> {
   const startedAt = new Date();
   const runId = `run_${ulid()}`;
   const store = new FactoryStore(opts.gh);
@@ -150,16 +175,22 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
 
   const mode: RunMode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  // Dollar caps limit money actually billed. On a subscription or credits plan the recorded cost is
+  // only an estimate of what it would have been, so it must never stop a run.
+  const metered = harness.billingMode === "api";
   const budget = await store.readBudget(startedAt);
-  const allowanceUsd = budgetAllowance({
-    monthlyCapUsd: config.budget.monthly_usd,
-    monthlySpentUsd: budget.spent_usd,
-    perItemCapUsd: config.budget.per_item_usd,
-    itemSpentUsd: item.spent_usd,
-    hardStopPct: config.budget.product_work_hard_stop_pct,
-    pipeline: item.pipeline,
-  });
-  if (allowanceUsd <= 0.05) {
+  const allowanceUsd = metered
+    ? budgetAllowance({
+        monthlyCapUsd: config.budget.monthly_usd,
+        monthlySpentUsd: budget.spent_usd,
+        perItemCapUsd: config.budget.per_item_usd,
+        itemSpentUsd: item.spent_usd,
+        hardStopPct: config.budget.product_work_hard_stop_pct,
+        pipeline: item.pipeline,
+      })
+    : config.budget.per_item_usd;
+  if (metered && allowanceUsd <= 0.05) {
     throw new Error(`Budget cap reached ($${budget.spent_usd.toFixed(2)} / $${config.budget.monthly_usd.toFixed(2)}).`);
   }
 
@@ -179,7 +210,6 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     checkRunId = cr.id;
   } catch { /* non-fatal */ }
 
-  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const live = new LivePublisher({
     gh: opts.gh,
     id: runId,
@@ -350,6 +380,18 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
 
           const status = gitOut(wtDir, ["status", "--porcelain"]);
+          const failure = builderFailure(bOut, Boolean(status), config.limits.step_time_budget_sec);
+          if (failure) {
+            return {
+              outcome: {
+                candidate, sha: baseSha, worktreeDir: wtDir, changedFiles: [], diffStat: "", diffExcerpt: "",
+                deterministicPassed: false, gates: { static: "fail", formal: "skip", prose: "skip", verifier: "skip" },
+                failureSummary: failure, builderReport: bRes.report, builderComplete: false,
+                spentUsd: bOut.spentUsd, trajectoryPath: trajPath, sessionId: bOut.sessionId,
+              },
+              trajGz: bOut.trajectoryGz, media: bMedia, deliveredSteers: bOut.deliveredSteers,
+            };
+          }
           if (status) {
             gitOut(wtDir, ["add", "-A"]);
             gitOut(wtDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [candidate ${candidate}]`]);
@@ -504,7 +546,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
         omitThinking,
-        budgetFile: join(opts.repoDir, ".bsf-budget"),
+        ...(metered ? { budgetFile: join(opts.repoDir, ".bsf-budget") } : {}),
         resumeSessionId: builderSessionId,
         timeoutMs: config.limits.step_time_budget_sec * 1000,
         forbiddenSecrets,
@@ -549,10 +591,8 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       }
 
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
-      if (builderOut.timedOut || (builderOut.exitCode !== 0 && !statusOut)) {
-        const reason = builderOut.timedOut
-          ? `Builder timed out after ${config.limits.step_time_budget_sec}s without finishing.`
-          : `Builder exited with code ${builderOut.exitCode}: ${(builderOut.stderr || builderOut.finalText || "no error output").slice(0, 600)}`;
+      const reason = builderFailure(builderOut, Boolean(statusOut), config.limits.step_time_budget_sec);
+      if (reason) {
         feedbackForNextAttempt = reason;
         lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
         attempts.push({

@@ -110,7 +110,8 @@ export async function uploadCorrection(
         ...(cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {}),
         records: [
           ...(cur?.records ?? []),
-          { key: rec.key, at: rec.at, by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2000) },
+          // `at` is when it was said; hardening needs to know when it arrived, which can be much later.
+          { key: rec.key, at: rec.at, received_at: new Date().toISOString(), by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2000) },
         ].slice(-200),
       },
       result: undefined,
@@ -121,7 +122,7 @@ export async function uploadCorrection(
 
 export async function syncMemexCorrections(opts: {
   readonly repo: string; readonly repoPath: string; readonly force?: boolean; readonly home?: string;
-  readonly onCapture?: (record: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string }) => Promise<void>;
+  readonly onCapture: (record: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string }) => Promise<void>;
 }): Promise<MemexSyncResult> {
   const absRepo = resolve(opts.repoPath);
   const consents = readLocalConsents(opts.home);
@@ -146,6 +147,7 @@ export async function syncMemexCorrections(opts: {
 
   const watermarkMs = consent.lastSyncAt ? Date.parse(consent.lastSyncAt) : 0;
   let captured = 0;
+  let uploadFailed = false;
   for (const s of sessions.slice(0, 25)) {
     if (!s.id || (watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs)) continue;
     let detailRaw = "";
@@ -159,19 +161,21 @@ export async function syncMemexCorrections(opts: {
       const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
       if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
       const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      if (opts.onCapture) {
-        try {
-          await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
-        } catch {
-          // Do not markSent if upload failed; retry on next sync.
-          continue;
-        }
+      try {
+        await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+      } catch {
+        // Do not markSent if upload failed; retry on next sync.
+        uploadFailed = true;
+        continue;
       }
       markSent(res.key, undefined, { at: nowIso, title: firstLine, repo: opts.repo });
       captured++;
     }
   }
-  writeLocalConsents(consents.map((c) => (resolve(c.repoPath) === absRepo ? { ...c, lastSyncAt: new Date().toISOString() } : c)), opts.home);
+  // The watermark skips older sessions, so it only moves once everything before it was uploaded.
+  if (!uploadFailed) {
+    writeLocalConsents(consents.map((c) => (resolve(c.repoPath) === absRepo ? { ...c, lastSyncAt: new Date().toISOString() } : c)), opts.home);
+  }
   return { scannedSessions: sessions.length, captured };
 }
 
