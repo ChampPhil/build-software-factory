@@ -46,14 +46,14 @@ export async function runStaticGuardrails(
   list: GuardrailList,
   env?: Readonly<Record<string, string>>,
   secrets?: readonly string[],
-): Promise<{ readonly ok: boolean; readonly failures: readonly GuardrailRunFailure[] }> {
+): Promise<{ readonly ok: boolean; readonly ran: number; readonly failures: readonly GuardrailRunFailure[] }> {
   const matched = matchingGuardrails<StaticGuardrail>(list.guardrails, "static", changedFiles);
   const failures: GuardrailRunFailure[] = [];
   for (const g of matched) {
     const res = await runShellCommand(g.command, { cwd: repoDir, env: env ?? {}, secrets: secrets ?? [], timeoutMs: 300_000 });
     if (res.code !== 0) failures.push({ id: g.id, title: g.title, detail: (res.stderr || res.stdout).trim().slice(0, 2000) });
   }
-  return { ok: failures.length === 0, failures };
+  return { ok: failures.length === 0, ran: matched.length, failures };
 }
 
 export async function runFormalGuardrails(

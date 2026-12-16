@@ -9,7 +9,7 @@
     "schema": { "const": "policy/1" },
     "trust": {
       "type": "object",
-      "required": ["associations", "accept_label"],
+      "required": ["associations"],
       "additionalProperties": false,
       "properties": {
         "associations": {
@@ -17,8 +17,8 @@
           "items": { "type": "string", "enum": ["OWNER", "MEMBER", "COLLABORATOR"] },
           "minItems": 1
         },
-        "accept_label": { "type": "string", "minLength": 1 },
-        "require_write_access": { "type": "boolean" }
+        "accept_label": { "type": "string", "minLength": 1, "description": "No longer used. Accepted so existing settings files stay valid." },
+        "require_write_access": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     },
     "paths": {
@@ -59,7 +59,7 @@
             "enum": ["code", "tests", "guardrails:tighten", "guardrails", "definition", "prose"]
           }
         },
-        "requires": { "type": "string", "enum": ["trusted_human_approval"] }
+        "requires": { "type": "string", "enum": ["trusted_human_approval"], "description": "No longer used. Accepted so existing settings files stay valid." }
       }
     }
   }

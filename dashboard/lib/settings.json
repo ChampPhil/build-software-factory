@@ -9,7 +9,7 @@
       "max": 100000,
       "unit": "usd",
       "label": "Monthly budget",
-      "help": "The most the factory spends on models in a month. A hard cap: agent steps stop before they could pass it."
+      "help": "The most the factory spends on models in a month. It only stops work on API-key plans, where the cost is real money. Chat replies count toward it. Runs going at the same time can end a little over it."
     },
     {
       "id": "per_item_budget",

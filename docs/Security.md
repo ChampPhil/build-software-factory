@@ -2,7 +2,7 @@
 
 The factory enforces its rules with its own gates, and uses GitHub's branch protection on top wherever the user's plan allows it.
 
-1. **Trust at intake.** Only events from trusted people start agent work: authors whose association is owner, member or collaborator with write access. Trust belongs to people, never integrations: issues created by an integration's bot account (Linear, Sentry) wait for a one-click accept like any outside issue. Anything untrusted waits until a trusted person adds the `factory:accept` label, and comments from untrusted authors are stripped from prompts. Untrusted events never reach a job that holds secrets.
+1. **Trust at intake.** Only events from trusted people start agent work: authors whose association is owner, member or collaborator with write access. Trust belongs to people, never integrations: issues created by an integration's bot account (Linear, Sentry) start nothing, like any outside issue. Comments from untrusted authors are stripped from prompts. Untrusted events never reach a job that holds secrets.
 2. **Policy from main.** On a PR, GitHub runs the workflow files from the PR itself, so a PR (a fork's above all) could rewrite `factory-gates.yml` to always pass. The `factory/policy` check closes this: it runs on `pull_request_target`, which always uses main's copy of the workflow, loads `policy.yaml` from main, and fails any PR that touches workflow or definition files until a trusted human approves. It is a required check. GitHub's own fix, required workflows through rulesets, is only on Enterprise Cloud, so the factory doesn't rely on it. Its rules use Palantir policy-bot's YAML vocabulary, so teams that know policy-bot can read them; policy-bot itself isn't used because it needs a hosted server.
 3. **Path policy per pipeline.** Product work and gardening may change code and tests; hardening may also change guardrail paths; only a PR approved by a trusted human may change `.factory/definition/`. Any pipeline may lower baseline counts and raise the coverage floor. A factory PR may modify or delete existing test files only if its spec declared them.
 4. **Weakening check.** Removing or loosening a rule, raising a baseline, lowering the coverage floor or adding a skip without a reason fails the gate unless a trusted human approves.
@@ -54,11 +54,10 @@ Everything below is one of those two, or the blast radius if one happens.
 **Checked:** `runner/src/commands/intake.ts`, `intake.test.ts`.
 
 Only events from owners, members and collaborators with write access start
-agent work. Anything else becomes a work item in `waiting_trust` and starts
-nothing until a trusted person adds `factory:accept`.
+agent work. Anything else starts nothing.
 
 Trust belongs to people, not integrations. An issue filed by Linear's or
-Sentry's bot account waits for the same one-click accept, however its
+Sentry's bot account starts nothing, however its
 association reads — tested, because an integration's bot often *does* read as
 a member, and a factory that trusted it would let anyone who can file a Linear
 ticket start an agent.
@@ -232,7 +231,7 @@ Said plainly, because a review that lists only what it found is not a review.
   | --- | --- |
   | `contents: write` | Push factory branches and the data refs |
   | `pull_requests: write` | Open, review and merge factory PRs |
-  | `issues: write` | Comment on a work item, add `factory:accept` |
+  | `issues: write` | Comment on a work item |
   | `checks: write` | Report the gates as check runs |
   | `statuses: write` | The older commit-status API, where a repo uses it |
   | `actions: write` | Dispatch a workflow, cancel a run |

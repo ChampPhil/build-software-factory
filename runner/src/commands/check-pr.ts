@@ -7,6 +7,7 @@ import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { ulid } from "../lib/ids.js";
+import { dispatchOrQueue } from "../work/dispatch.js";
 
 const KNOWN_PIPELINES: ReadonlySet<string> = new Set(["product_work", "gardening", "hardening", "definition", "conflict"]);
 
@@ -98,11 +99,30 @@ async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary:
   } catch { /* ignore */ }
 }
 
-export async function handlePrReviewRevision(opts: { readonly gh: GitHub; readonly prNumber: number; readonly reviewer: string; readonly reviewBody: string; readonly defaultBranch: string }): Promise<{ readonly dispatched: boolean; readonly reason: string }> {
+export async function handlePrReviewRevision(opts: {
+  readonly gh: GitHub;
+  readonly repoDir: string;
+  readonly prNumber: number;
+  readonly reviewer: string;
+  /** The reviewer's relationship to the repository, as GitHub reports it (OWNER, MEMBER, COLLABORATOR, NONE...). */
+  readonly association: string;
+  readonly reviewBody: string;
+  readonly defaultBranch: string;
+}): Promise<{ readonly dispatched: boolean; readonly reason: string }> {
+  // A rebuild costs money, so only the people the policy trusts can ask for one.
+  const trusted: readonly string[] = loadPolicyConfig(opts.repoDir).trust.associations;
+  if (!trusted.includes(opts.association)) {
+    return { dispatched: false, reason: `${opts.reviewer} is not one of the people this factory takes requests from, so the review did not start a rebuild.` };
+  }
+  const config = loadFactoryConfig(opts.repoDir);
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
   const item = state.open_items.find((i) => i.pr === opts.prNumber);
   if (!item) return { dispatched: false, reason: "PR is not a Factory work item." };
+  const rebuilds = item.revisions ?? 0;
+  if (rebuilds >= config.limits.max_revisions) {
+    return { dispatched: false, reason: `This request has already been rebuilt ${rebuilds} time${rebuilds === 1 ? "" : "s"} after review, which is the limit. A person needs to take it from here.` };
+  }
   await store.data.updateAll(async () => {
     const cur = await store.data.readJson<{ records?: Array<Record<string, unknown>>; last_hardened_at?: string }>("hooks/said.json");
     const nextSaid = {
@@ -123,13 +143,15 @@ export async function handlePrReviewRevision(opts: { readonly gh: GitHub; readon
       result: undefined,
     };
   }, `hooks: record PR #${opts.prNumber} review`);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch, inputs: { work_item: item.id, pipeline: item.pipeline, mode: "pr-revision" },
-  });
-  return { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` };
+  const counted: WorkItemDoc = { ...item, revisions: rebuilds + 1, updated_at: new Date().toISOString() };
+  await store.saveWorkAndRun(counted);
+  const where = await dispatchOrQueue({ gh: opts.gh, store, config, item: counted, ref: opts.defaultBranch, mode: "pr-revision" });
+  return where === "started"
+    ? { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` }
+    : { dispatched: true, reason: `Queued pr-revision for ${item.id} (PR #${opts.prNumber}) until a run slot is free.` };
 }
 
-export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly suiteName: string; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
+export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly repoDir: string; readonly suiteName: string; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
   if (/^factory-/i.test(opts.suiteName)) return { created: false };
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
@@ -143,14 +165,13 @@ export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; reado
     spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
   };
   await store.saveWorkAndRun(item);
-  await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-    ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "product_work", mode: "standard" },
-  });
+  await dispatchOrQueue({ gh: opts.gh, store, config: loadFactoryConfig(opts.repoDir), item, ref: opts.defaultBranch, mode: "standard" });
   return { created: true, workItemId: id };
 }
 
 export async function handleMainlinePush(opts: {
   readonly gh: GitHub;
+  readonly repoDir: string;
   readonly defaultBranch: string;
 }): Promise<{ readonly syncedMerged: readonly number[]; readonly conflictDispatched: readonly number[] }> {
   const store = new FactoryStore(opts.gh);
@@ -218,10 +239,7 @@ export async function handleMainlinePush(opts: {
       updated_at: now,
     };
     await store.saveWorkAndRun(conflictItem);
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
-      ref: opts.defaultBranch,
-      inputs: { work_item: id, pipeline: "conflict", mode: "standard" },
-    });
+    await dispatchOrQueue({ gh: opts.gh, store, config: loadFactoryConfig(opts.repoDir), item: conflictItem, ref: opts.defaultBranch, mode: "standard" });
     conflictDispatched.push(prNum);
   }
 

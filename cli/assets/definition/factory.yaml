@@ -1,5 +1,5 @@
 # Streamlined Factory configuration (factory/3).
-# Changes to this file require a trusted human's approval.
+# The factory's agents cannot change this file. Your own edits, and edits you approve in the chat, apply as normal.
 schema: factory/3
 
 models:
@@ -12,7 +12,6 @@ budget:
   monthly_usd: 70
   per_item_usd: 20
   product_work_hard_stop_pct: 110
-  monthly_actions_minutes: 2000
 
 pipelines:
   product_work:
@@ -22,7 +21,6 @@ pipelines:
     schedule: "0 6 * * *"
   hardening:
     auto_merge: false
-    schedule: "0 8 */2 * *"
   definition:
     auto_merge: false
   conflict:
@@ -37,19 +35,6 @@ limits:
   concurrency:
     max_runs: 5
   files_per_tidy_pr: 20
-  hardening_review_hours: 48
 
 data:
-  location: same_repo
   sessions: auto
-
-triggers:
-  issue_comments: true
-  pr_reviews: true
-  ci_failures: true
-
-enforcement:
-  mode: enforce
-
-human_prs:
-  run_gates: true

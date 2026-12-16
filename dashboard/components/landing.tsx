@@ -61,7 +61,7 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
                 I already have one
               </button>
             </div>
-            <p className="lp-small">Open source. Runs in your own GitHub Actions, on your own API key, under a monthly cap you set.</p>
+            <p className="lp-small">Open source. Runs in your own GitHub Actions. On an API-key plan, a monthly cap you set stops the spending.</p>
           </div>
           <NightShift />
         </section>

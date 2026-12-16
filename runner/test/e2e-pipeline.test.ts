@@ -16,6 +16,7 @@ import { runWorkSupervisor } from "../src/work/work-loop.js";
 import { runAgentSession } from "../src/isolate/agent-runner.js";
 import { runProseGuardrails } from "../src/guardrails/engine.js";
 import { handlePrReviewRevision } from "../src/commands/check-pr.js";
+import { dispatchOrQueue, SLOT_WAIT_NOTE } from "../src/work/dispatch.js";
 import { installLocalHook, uploadCorrection } from "../src/local/memex-sync.js";
 import { reapStaleLiveRefs } from "../src/live/live-publisher.js";
 import { ulid } from "../src/lib/ids.js";
@@ -241,6 +242,14 @@ class MockGitHubServer {
       const pr = this.pulls.get(num);
       if (!pr) return this.sendJson(res, 404, { message: "Not Found" });
       return this.sendJson(res, 200, pr);
+    }
+
+    if (method === "PUT" && /^pulls\/\d+\/merge$/.test(path)) {
+      const pr = this.pulls.get(Number(path.split("/")[1]));
+      if (!pr) return this.sendJson(res, 404, { message: "Not Found" });
+      pr.merged = true;
+      pr.state = "closed";
+      return this.sendJson(res, 200, { merged: true });
     }
 
     // Issue Comments
@@ -1034,7 +1043,7 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
         const policy = YAML.parse(readFileSync(join(repoDir, ".factory", "definition", "policy.yaml"), "utf8")) as PolicyConfig;
         return readIssueEvent({ GITHUB_EVENT_NAME: "issue_comment", GITHUB_EVENT_PATH: eventFile }, policy);
       };
-      expect(read("OWNER")).toEqual({ message: "do it" });
+      expect(read("OWNER")).toEqual({ message: "Issue title: t\n\ndo it" });
       expect(read("NONE")).toHaveProperty("skip");
       expect(read("OWNER", "edited")).toHaveProperty("skip");
       expect(read("OWNER", "created", "Bot")).toHaveProperty("skip");
@@ -1071,8 +1080,15 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       // Create PR #1 on mock server
       await gh.send("POST", `repos/${gh.repo}/pulls`, { title: "Greet feature", head: "factory/product_work/testrev", base: "main", body: "init" });
 
+      // Only a trusted reviewer can start a paid rebuild.
+      const stranger = await handlePrReviewRevision({
+        gh, repoDir, prNumber: 1, reviewer: "someone", association: "NONE", reviewBody: "Rewrite everything", defaultBranch: "main",
+      });
+      expect(stranger.dispatched).toBe(false);
+      expect((await store.readState()).open_items.find((i) => i.pr === 1)?.revisions ?? 0).toBe(0);
+
       const rev = await handlePrReviewRevision({
-        gh, prNumber: 1, reviewer: "owner", reviewBody: "Please also export farewell(name)", defaultBranch: "main",
+        gh, repoDir, prNumber: 1, reviewer: "owner", association: "OWNER", reviewBody: "Please also export farewell(name)", defaultBranch: "main",
       });
       expect(rev.dispatched).toBe(true);
 
@@ -1080,6 +1096,17 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       const revRun = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "pr-revision" });
       expect(revRun.outcome).toBe("passed");
       expect(readFileSync(join(repoDir, "src", "app.js"), "utf8")).toContain("export function farewell");
+
+      // A review can only rebuild a request `limits.max_revisions` times (2 in this fixture).
+      const again = await handlePrReviewRevision({
+        gh, repoDir, prNumber: 1, reviewer: "owner", association: "OWNER", reviewBody: "One more thing", defaultBranch: "main",
+      });
+      expect(again.dispatched).toBe(true);
+      const tooMany = await handlePrReviewRevision({
+        gh, repoDir, prNumber: 1, reviewer: "owner", association: "OWNER", reviewBody: "And another", defaultBranch: "main",
+      });
+      expect(tooMany.dispatched).toBe(false);
+      expect(tooMany.reason).toMatch(/rebuilt 2 times/);
 
       // 10b. local-hook install respects public repo check (B30) & sync uploads to hooks/said.json (B6)
       const fakeHome = join(caseDir, "fake-home");
@@ -1107,6 +1134,54 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       for (const f of tplFiles) {
         expect(readFileSync(join(cliDir, f), "utf8")).toBe(readFileSync(join(tplDir, f), "utf8"));
       }
+    } finally {
+      await server.stop();
+    }
+  }, 45_000);
+
+  it("Scenario 11: the merge-by-itself toggle is the only rule, and max_runs holds extra runs until a slot frees", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s11-"));
+    try {
+      const { repoDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      const now = new Date().toISOString();
+      const factoryPath = join(repoDir, ".factory", "definition", "factory.yaml");
+      const factory = YAML.parse(readFileSync(factoryPath, "utf8")) as FactoryConfig;
+      writeFileSync(factoryPath, YAML.stringify({ ...factory, pipelines: { ...factory.pipelines, definition: { auto_merge: true } } }), "utf8");
+      const policyPath = join(repoDir, ".factory", "definition", "policy.yaml");
+      const policy = YAML.parse(readFileSync(policyPath, "utf8")) as PolicyConfig;
+      // The fixture policy still carries the old `requires` key; it must change nothing.
+      writeFileSync(policyPath, YAML.stringify({ ...policy, pipelines: { ...policy.pipelines, definition: { may_change: ["definition", "guardrails", "code", "tests"], requires: "trusted_human_approval" } } }), "utf8");
+
+      const make = (id: string, pipeline: WorkItemDoc["pipeline"]): WorkItemDoc => ({
+        schema: "work-item/2", id, pipeline, status: "queued", title: `Item ${id}`,
+        issue: null, pr: null, branch: null, spec_markdown: "Export greet", spec_version: 1,
+        agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
+      });
+      const first = make(`wi_${ulid()}`, "definition");
+      await store.saveWorkAndRun(first);
+
+      // The fixture allows one run at a time. A second request is held, says why, and is not dispatched.
+      const second = { ...make(`wi_${ulid()}`, "product_work"), created_at: new Date(Date.now() + 1000).toISOString() };
+      const config = YAML.parse(readFileSync(factoryPath, "utf8")) as FactoryConfig;
+      expect(await dispatchOrQueue({ gh, store, config, item: first, ref: "main", mode: "standard" })).toBe("started");
+      await store.saveWorkAndRun(second);
+      expect(await dispatchOrQueue({ gh, store, config, item: second, ref: "main", mode: "standard" })).toBe("queued");
+      expect(server.dispatches.length).toBe(1);
+      const held = (await store.readState()).open_items.find((i) => i.id === second.id);
+      expect(held?.waiting).toBe(SLOT_WAIT_NOTE);
+
+      // The first run ends, its slot frees, and the held request starts by itself.
+      setStubMode({ mode: "happy", prTitle: "Item one" });
+      const run = await runWorkSupervisor({ gh, repoDir, workItemId: first.id, mode: "standard" });
+      expect(run.outcome).toBe("passed");
+      expect(server.pulls.get(1)?.merged).toBe(true);
+      expect(server.dispatches.length).toBe(2);
+      expect(server.dispatches[1]?.inputs["work_item"]).toBe(second.id);
+      expect((await store.readState()).open_items.find((i) => i.id === second.id)?.waiting).toBeNull();
     } finally {
       await server.stop();
     }
