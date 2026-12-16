@@ -18660,11 +18660,18 @@ ${last?.stderr || last?.stdout || "unknown"}`);
       const args = ["run", "-d", "--rm", "--name", cname];
       if (this.dockerNetwork) args.push("--network", this.dockerNetwork, "--network-alias", svc.name);
       else if (svc.port) args.push("-p", `127.0.0.1:${svc.port}:${svc.port}`);
+      const passedByName = {};
       for (const [k, v] of Object.entries(svc.env ?? {})) {
-        args.push("-e", `${k}=${v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) => this.env[name] ?? whole)}`);
+        const value = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) => this.env[name] ?? whole);
+        if (this.secretValues.some((s) => value.includes(s))) {
+          passedByName[k] = value;
+          args.push("-e", k);
+        } else {
+          args.push("-e", `${k}=${value}`);
+        }
       }
       args.push(svc.image);
-      execFileSync3("docker", args, { stdio: "ignore" });
+      execFileSync3("docker", args, { stdio: "ignore", env: { ...process.env, ...passedByName } });
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
@@ -23041,7 +23048,21 @@ function findClaudeSessionFile(homeDir, sessionId) {
   }
   return null;
 }
+function builderFailure(out, changed, timeBudgetSec) {
+  if (out.timedOut) return `Builder timed out after ${timeBudgetSec}s without finishing.`;
+  if (out.exitCode !== 0 && !changed) return `Builder exited with code ${out.exitCode}: ${(out.stderr || out.finalText || "no error output").slice(0, 600)}`;
+  return null;
+}
 async function runWorkSupervisor(opts) {
+  try {
+    return await superviseWorkItem(opts);
+  } catch (err) {
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 600).replace(/\.+$/, "");
+    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason }).catch(() => false);
+    throw err;
+  }
+}
+async function superviseWorkItem(opts) {
   const startedAt = /* @__PURE__ */ new Date();
   const runId = `run_${ulid()}`;
   const store = new FactoryStore(opts.gh);
@@ -23053,16 +23074,18 @@ async function runWorkSupervisor(opts) {
   const item = await store.readWorkItem(opts.workItemId);
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
   const mode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
+  const metered = harness.billingMode === "api";
   const budget = await store.readBudget(startedAt);
-  const allowanceUsd = budgetAllowance({
+  const allowanceUsd = metered ? budgetAllowance({
     monthlyCapUsd: config.budget.monthly_usd,
     monthlySpentUsd: budget.spent_usd,
     perItemCapUsd: config.budget.per_item_usd,
     itemSpentUsd: item.spent_usd,
     hardStopPct: config.budget.product_work_hard_stop_pct,
     pipeline: item.pipeline
-  });
-  if (allowanceUsd <= 0.05) {
+  }) : config.budget.per_item_usd;
+  if (metered && allowanceUsd <= 0.05) {
     throw new Error(`Budget cap reached ($${budget.spent_usd.toFixed(2)} / $${config.budget.monthly_usd.toFixed(2)}).`);
   }
   const baseBranch = gitOut(opts.repoDir, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -23080,7 +23103,6 @@ async function runWorkSupervisor(opts) {
     checkRunId = cr.id;
   } catch {
   }
-  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const live = new LivePublisher({
     gh: opts.gh,
     id: runId,
@@ -23229,6 +23251,30 @@ ${cEnvSheet}`;
           const bMedia = collectMediaFiles(cOut, "builder", runId, 1, sandboxSecrets);
           const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
           const status = gitOut(wtDir, ["status", "--porcelain"]);
+          const failure = builderFailure(bOut, Boolean(status), config.limits.step_time_budget_sec);
+          if (failure) {
+            return {
+              outcome: {
+                candidate,
+                sha: baseSha,
+                worktreeDir: wtDir,
+                changedFiles: [],
+                diffStat: "",
+                diffExcerpt: "",
+                deterministicPassed: false,
+                gates: { static: "fail", formal: "skip", prose: "skip", verifier: "skip" },
+                failureSummary: failure,
+                builderReport: bRes.report,
+                builderComplete: false,
+                spentUsd: bOut.spentUsd,
+                trajectoryPath: trajPath,
+                sessionId: bOut.sessionId
+              },
+              trajGz: bOut.trajectoryGz,
+              media: bMedia,
+              deliveredSteers: bOut.deliveredSteers
+            };
+          }
           if (status) {
             gitOut(wtDir, ["add", "-A"]);
             gitOut(wtDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [candidate ${candidate}]`]);
@@ -23424,7 +23470,7 @@ ${feedbackForNextAttempt}` : "",
         outDir: attemptOut,
         budgetUsd: Math.max(0.05, allowanceUsd - totalSpent),
         omitThinking,
-        budgetFile: join17(opts.repoDir, ".bsf-budget"),
+        ...metered ? { budgetFile: join17(opts.repoDir, ".bsf-budget") } : {},
         resumeSessionId: builderSessionId,
         timeoutMs: config.limits.step_time_budget_sec * 1e3,
         forbiddenSecrets,
@@ -23474,8 +23520,8 @@ ${builderResult.report}`);
         break;
       }
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
-      if (builderOut.timedOut || builderOut.exitCode !== 0 && !statusOut) {
-        const reason = builderOut.timedOut ? `Builder timed out after ${config.limits.step_time_budget_sec}s without finishing.` : `Builder exited with code ${builderOut.exitCode}: ${(builderOut.stderr || builderOut.finalText || "no error output").slice(0, 600)}`;
+      const reason = builderFailure(builderOut, Boolean(statusOut), config.limits.step_time_budget_sec);
+      if (reason) {
         feedbackForNextAttempt = reason;
         lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
         attempts.push({
@@ -24209,6 +24255,8 @@ async function applyDefinitionEdit(opts) {
   });
   return { pr: pr.number, sha: commit.sha, merged };
 }
+var LaunchError = class extends Error {
+};
 async function launchWorkItemFromSpec(opts) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const id = `wi_${ulid()}`;
@@ -24254,7 +24302,7 @@ async function launchWorkItemFromSpec(opts) {
   } catch (err) {
     const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
     await opts.store.saveWorkAndRun({ ...item, status: "escalated", blocked_reason: reason });
-    throw new Error(reason);
+    throw new LaunchError(reason);
   }
   const launchTurn = {
     id: `t_${ulid()}`,
@@ -24333,7 +24381,7 @@ function parseChiefReply(rawText) {
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
-function formatTurnForHistory(t) {
+function formatTurnForHistory(t, billingMode) {
   const parts = [
     `${t.role === "user" ? `User (${t.actor})` : t.actor === "factory-pipeline" ? "Factory Pipeline Result" : "Chief of Staff"}:
 ${t.text}`
@@ -24349,7 +24397,8 @@ ${t.text}`
   }
   if (t.pipeline_result) {
     const r = t.pipeline_result;
-    parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, $${r.cost_usd.toFixed(2)}: ${r.summary.slice(0, 400)}]`);
+    const cost = billingMode === "api" ? `$${r.cost_usd.toFixed(2)}` : `Included (~$${r.cost_usd.toFixed(2)} est.)`;
+    parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, ${cost}: ${r.summary.slice(0, 400)}]`);
   }
   if (t.proposed_definition_edit) {
     const d = t.proposed_definition_edit;
@@ -24425,7 +24474,7 @@ async function handleChatTurn(opts) {
     const formattedReversed = [];
     let histBytes = 0;
     for (let i = recentTurns.length - 1; i >= 0; i--) {
-      const entry = formatTurnForHistory(recentTurns[i]);
+      const entry = formatTurnForHistory(recentTurns[i], harness.billingMode);
       const entryBytes = Buffer.byteLength(entry, "utf8");
       if (histBytes + entryBytes > MAX_HISTORY_BYTES && formattedReversed.length > 0) {
         trimmedCount += i + 1;
@@ -24470,8 +24519,8 @@ async function handleChatTurn(opts) {
     });
     const classifiedError = run2.exitCode !== 0 || !run2.finalText.trim() ? classifyHarnessError(harness.driver, `${run2.finalText}
 ${run2.stderr}`) : null;
-    const parsed = classifiedError ? { reply: classifiedError } : run2.exitCode !== 0 && !run2.finalText.trim() ? {
-      reply: `The coding tool (${harness.driver}) exited with code ${run2.exitCode}${run2.stderr.trim() ? `: ${run2.stderr.trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`
+    const parsed = classifiedError ? { reply: classifiedError } : !run2.finalText.trim() ? {
+      reply: `The coding tool (${harness.driver}) ${run2.exitCode === 0 ? "finished without answering" : `exited with code ${run2.exitCode}`}${run2.stderr.trim() ? `: ${redactValues(run2.stderr, secrets).trim().slice(-400)}` : ""}. Check the workflow logs or run \`./.factory/bin/bsf harness test\`.`
     } : parseChiefReply(run2.finalText);
     const turnSpent = run2.spentUsd;
     await opts.store.recordSpend(turnSpent);
@@ -24644,6 +24693,7 @@ async function runChiefOfStaff(opts) {
             live: turnLive,
             onUserSaved: consume
           });
+          if (!consumed) await consume();
         } finally {
           await turnLive.close().catch(() => void 0);
         }
@@ -24654,7 +24704,7 @@ async function runChiefOfStaff(opts) {
 `);
       const tries = (failures.get(item.ref) ?? 0) + 1;
       failures.set(item.ref, tries);
-      if (!consumed && tries < maxTries) return;
+      if (!consumed && tries < maxTries && !(err instanceof LaunchError)) return;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
       const cur = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, asked.slice(0, 80));
@@ -25224,12 +25274,15 @@ async function runScheduleJob(opts) {
   if (state.open_items.some((i) => i.pipeline === "hardening" && (i.status === "queued" || i.status === "running"))) {
     return { status: "skipped: hardening run already active" };
   }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
   const said = await store.data.readJson("hooks/said.json");
   const watermark = said?.last_hardened_at ?? "";
-  const signals = (said?.records ?? []).filter((s) => !watermark || !s.at || s.at > watermark);
+  const signals = (said?.records ?? []).filter((s) => {
+    const arrived = s.received_at ?? s.at;
+    return !watermark || !arrived || arrived > watermark;
+  });
   const failedRuns = state.recent_runs.filter((r) => (r.outcome === "failed" || r.outcome === "blocked") && (!watermark || r.started_at > watermark)).slice(0, 5);
   if (signals.length === 0 && failedRuns.length === 0) return { status: "skipped: no new hardening signals" };
-  const now = (/* @__PURE__ */ new Date()).toISOString();
   const id = `wi_${ulid()}`;
   const item = {
     schema: "work-item/2",
@@ -25840,7 +25893,8 @@ async function uploadCorrection(store, rec) {
         ...cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {},
         records: [
           ...cur?.records ?? [],
-          { key: rec.key, at: rec.at, by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2e3) }
+          // `at` is when it was said; hardening needs to know when it arrived, which can be much later.
+          { key: rec.key, at: rec.at, received_at: (/* @__PURE__ */ new Date()).toISOString(), by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2e3) }
         ].slice(-200)
       },
       result: void 0
@@ -25882,6 +25936,7 @@ async function syncMemexCorrections(opts) {
   }
   const watermarkMs = consent.lastSyncAt ? Date.parse(consent.lastSyncAt) : 0;
   let captured = 0;
+  let uploadFailed = false;
   for (const s of sessions.slice(0, 25)) {
     if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
     let detailRaw = "";
@@ -25902,18 +25957,19 @@ async function syncMemexCorrections(opts) {
       const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
       if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
       const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      if (opts.onCapture) {
-        try {
-          await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
-        } catch {
-          continue;
-        }
+      try {
+        await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
+      } catch {
+        uploadFailed = true;
+        continue;
       }
       markSent(res.key, void 0, { at: nowIso, title: firstLine, repo: opts.repo });
       captured++;
     }
   }
-  writeLocalConsents(consents.map((c) => resolve3(c.repoPath) === absRepo ? { ...c, lastSyncAt: (/* @__PURE__ */ new Date()).toISOString() } : c), opts.home);
+  if (!uploadFailed) {
+    writeLocalConsents(consents.map((c) => resolve3(c.repoPath) === absRepo ? { ...c, lastSyncAt: (/* @__PURE__ */ new Date()).toISOString() } : c), opts.home);
+  }
   return { scannedSessions: sessions.length, captured };
 }
 

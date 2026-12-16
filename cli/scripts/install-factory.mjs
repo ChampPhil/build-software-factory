@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Copies the factory's files into a repository checkout.
 //
-//   node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]
+//   node skill/scripts/install-factory.mjs --into PATH [--force] [--reset-config] [--dry-run] [--no-branch]
 //
 // Mechanical on purpose. Everything this copies is the factory's own
 // machinery — the runner, the role and pipeline workflows, the definition
@@ -12,7 +12,7 @@
 // The runner and the factory-* workflows are the factory's own, so they are
 // replaced whole on every install, upgrades included. Anything else that
 // already exists — the definition, the context, the guardrails — is the
-// user's, and is kept unless --force.
+// user's. It is kept unless --reset-config (on a first install, --force too).
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, chmodSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -35,7 +35,7 @@ function arg(name) {
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(`Copy the factory's own files into a repository checkout.
 
-  node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]
+  node skill/scripts/install-factory.mjs --into PATH [--force] [--reset-config] [--dry-run] [--no-branch]
 
 On the repository's default branch, the install first creates and switches to
 its own branch (factory/install, or factory/update when a factory is already
@@ -49,7 +49,8 @@ API-key providers via OpenCode).
 The runner (.factory/bin), the 4 prompts (.factory/prompts) and the 4
 factory-* workflows are the factory's own: they are replaced whole, and files
 the new version no longer ships are removed. The definition and guardrails are
-the user's once written, and are kept unless --force. Repo-specific content —
+the user's once written: an upgrade keeps them even with --force, and replaces
+them only with --reset-config. Repo-specific content —
 the sandbox recipe and verification guide — is written afterwards by the setup
 agent, by reading the repo.`);
   process.exit(0);
@@ -60,7 +61,7 @@ const resetConfig = process.argv.includes("--reset-config");
 const dryRun = process.argv.includes("--dry-run");
 const noBranch = process.argv.includes("--no-branch");
 if (into === undefined) {
-  console.error("usage: install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]");
+  console.error("usage: install-factory.mjs --into PATH [--force] [--reset-config] [--dry-run] [--no-branch]");
   process.exit(2);
 }
 if (!existsSync(join(into, ".git"))) {
@@ -594,7 +595,7 @@ if (removed.length > 0) {
   for (const r of removed.slice(0, 20)) console.log(`  ${r}`);
 }
 if (kept.length > 0) {
-  console.log(`kept ${kept.length} existing file(s); pass --force to replace them:`);
+  console.log(`kept ${kept.length} existing file(s); pass ${isUpdate ? "--reset-config" : "--force"} to replace them:`);
   for (const k of kept.slice(0, 20)) console.log(`  ${k}`);
   if (kept.length > 20) console.log(`  … and ${kept.length - 20} more`);
 }
