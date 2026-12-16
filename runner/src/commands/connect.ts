@@ -81,7 +81,8 @@ function readLocalCodexAuthB64(home = homedir()): string | null {
 
 function generateClaudeSetupToken(): string | null {
   try {
-    const out = execFileSync("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 120_000 });
+    stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)…\n");
+    const out = execFileSync("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 600_000 });
     const match = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(out);
     return match ? match[0] : null;
   } catch {
@@ -226,6 +227,20 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
         stdout.write(`Get a key at: ${preset?.docsUrl ?? "your provider dashboard"}\n`);
         secretValue = (await rl.question(`Paste your ${envVar}: `)).trim();
       }
+    }
+
+    // Hard gate: never silently succeed without a real credential when the chosen auth mode requires one.
+    if ((auth === "subscription" || auth === "api_key") && !secretValue) {
+      if (driver === "claude-code" && auth === "subscription") {
+        throw new Error(
+          "Claude Code authorization did not finish (no OAuth token was received). " +
+          "Make sure you click Authorize in the browser window when it opens, then re-run `./.factory/bin/bsf connect --driver claude-code --auth subscription`.",
+        );
+      }
+      throw new Error(
+        `Missing required credential for ${driver} (${auth}). No GitHub secret was uploaded and factory.yaml was not modified. ` +
+        `Provide the credential and re-run \`./.factory/bin/bsf connect\`.`,
+      );
     }
 
     const harnessConfig: HarnessConfig = {

@@ -473,6 +473,22 @@ async function main(): Promise<number> {
       if (staleModels.length > 0) {
         process.stderr.write(`Warning: placeholder model slug(s) in factory.yaml (${staleModels.map(([k, v]) => `${k}=${v}`).join(", ")}). Update to valid model IDs (e.g. claude-opus-4-5 / claude-sonnet-4-5) or run \`./.factory/bin/bsf connect\`.\n`);
       }
+      if (flags["verify-remote"] === true) {
+        const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+        const varsOut = execFileSync("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 });
+        const secretsOut = execFileSync("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 });
+        const missing: string[] = [];
+        if (!/^FACTORY_APP_ID\b/m.test(varsOut)) missing.push("variable FACTORY_APP_ID");
+        if (!/^FACTORY_APP_PRIVATE_KEY\b/m.test(secretsOut)) missing.push("secret FACTORY_APP_PRIVATE_KEY");
+        if (harness.auth === "subscription" || harness.auth === "api_key") {
+          const hasHarnessSecret = /^FACTORY_HARNESS_AUTH\b/m.test(secretsOut)
+            || (harness.driver === "claude-code" && /^ANTHROPIC_API_KEY\b/m.test(secretsOut));
+          if (!hasHarnessSecret) missing.push(`secret FACTORY_HARNESS_AUTH (required for ${harness.label})`);
+        }
+        if (missing.length > 0) {
+          throw new Error(`Factory is NOT ready — missing on GitHub (${repo}): ${missing.join(", ")}. Complete setup before opening the PR.`);
+        }
+      }
       process.stdout.write(`Factory configuration, sandbox/2 recipe, and guardrails/2 are valid (harness: ${harness.label}).\n`);
       return 0;
     }
