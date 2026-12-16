@@ -98,12 +98,29 @@ export async function runProseGuardrails(opts: {
   const matched = matchingGuardrails<ProseGuardrail>(opts.list.guardrails, "prose", opts.changedFiles);
   if (matched.length === 0 || opts.changedFiles.length === 0) return { ok: true, ran: 0, failures: [] };
   const fileSnippets: string[] = [];
+  const MAX_TOTAL_BYTES = 64_000;
+  const MAX_FILE_CHARS = 4_000;
+  let totalBytes = 0;
+  let truncatedCount = 0;
   for (const rel of opts.changedFiles.slice(0, 30)) {
     const full = join(opts.repoDir, rel);
     if (!existsSync(full)) continue;
-    try { fileSnippets.push(`### ${rel}\n\`\`\`\n${readFileSync(full, "utf8").slice(0, 8000)}\n\`\`\``); } catch { /* binary */ }
+    try {
+      const content = readFileSync(full, "utf8").slice(0, MAX_FILE_CHARS);
+      const snippet = `### ${rel}\n\`\`\`\n${content}\n\`\`\``;
+      const snippetBytes = Buffer.byteLength(snippet, "utf8");
+      if (totalBytes + snippetBytes > MAX_TOTAL_BYTES && fileSnippets.length > 0) {
+        truncatedCount++;
+        continue;
+      }
+      fileSnippets.push(snippet);
+      totalBytes += snippetBytes;
+    } catch { /* binary */ }
   }
   if (fileSnippets.length === 0) return { ok: true, ran: 0, failures: [] };
+  if (truncatedCount > 0) {
+    fileSnippets.push(`\n_(${truncatedCount} additional changed file(s) omitted to stay within prompt budget.)_`);
+  }
 
   const rulesText = matched.map((g) => `- **${g.id}** (${g.title}, paths: ${g.paths.join(", ")}): ${g.rule}`).join("\n");
   const prompt = [
@@ -112,17 +129,17 @@ export async function runProseGuardrails(opts: {
     "", "## Rules", rulesText, "", "## Changed Files", ...fileSnippets,
   ].join("\n");
 
-  let text = "";
-  if (opts.harness && hasHarnessAuth(opts.harness)) {
-    text = await runOneShotText(opts.harness, {
-      systemPrompt: "You check changed files against repository prose rules and output JSON only.",
-      userPrompt: prompt,
-      model: opts.model,
-      maxTokens: 2048,
-      cwd: opts.repoDir,
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
-    });
-  } else {
+  const ask = async (): Promise<string> => {
+    if (opts.harness && hasHarnessAuth(opts.harness)) {
+      return runOneShotText(opts.harness, {
+        systemPrompt: "You check changed files against repository prose rules and output JSON only.",
+        userPrompt: prompt,
+        model: opts.model,
+        maxTokens: 2048,
+        cwd: opts.repoDir,
+        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      });
+    }
     const res = await (opts.fetchImpl ?? fetch)("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": opts.apiKey ?? "", "anthropic-version": "2023-06-01" },
@@ -130,16 +147,79 @@ export async function runProseGuardrails(opts: {
     });
     if (!res.ok) throw new Error(`Prose gate API call failed with HTTP ${res.status}`);
     const body = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
-    text = (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+    return (body.content ?? []).filter((b) => b.type === "text" && b.text).map((b) => b.text).join("\n");
+  };
+
+  // One retry covers a model that answers in chat once. An answer that still cannot be read is never a pass.
+  let parsed: ReturnType<typeof extractProseViolationsJson> = null;
+  let problem = "The reviewer did not give a readable answer.";
+  for (let tries = 0; tries < 2 && !parsed; tries++) {
+    try {
+      parsed = extractProseViolationsJson(await ask());
+    } catch (err) {
+      problem = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+    }
   }
-  const jsonMatch = /\{[\s\S]*\}/.exec(text);
-  if (!jsonMatch) return { ok: true, ran: matched.length, failures: [] };
-  const parsed = JSON.parse(jsonMatch[0]) as { violations?: Array<{ id?: string; file?: string; detail?: string }> };
+  if (!parsed) {
+    return {
+      ok: false,
+      ran: matched.length,
+      failures: [{ id: "prose-error", title: "Prose guardrail check error", detail: `Prose review could not complete: ${problem}` }],
+    };
+  }
   const failures: GuardrailRunFailure[] = (parsed.violations ?? []).map((v) => {
     const rule = matched.find((m) => m.id === v.id);
     return { id: v.id ?? "prose", title: rule?.title ?? v.id ?? "Prose rule", detail: `${v.file ? `${v.file}: ` : ""}${v.detail ?? "Violation detected."}` };
   });
   return { ok: failures.length === 0, ran: matched.length, failures };
+}
+
+function extractProseViolationsJson(text: string): { violations?: Array<{ id?: string; file?: string; detail?: string }> } | null {
+  const tryParse = (raw: string): { violations?: Array<{ id?: string; file?: string; detail?: string }> } | null => {
+    try {
+      const obj = JSON.parse(raw) as unknown;
+      if (obj !== null && typeof obj === "object" && !Array.isArray(obj) && Array.isArray((obj as Record<string, unknown>)["violations"])) {
+        return obj;
+      }
+    } catch { /* ignore */ }
+    return null;
+  };
+
+  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
+  if (fenced?.[1]) {
+    const p = tryParse(fenced[1].trim());
+    if (p) return p;
+  }
+  const direct = tryParse(text.trim());
+  if (direct) return direct;
+
+  // Scan balanced brace spans so stray {braces} in prose never crash JSON.parse
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{") continue;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j]!;
+      if (inStr) {
+        if (esc) { esc = false; continue; }
+        if (ch === "\\") { esc = true; continue; }
+        if (ch === "\"") inStr = false;
+        continue;
+      }
+      if (ch === "\"") { inStr = true; continue; }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const p = tryParse(text.slice(i, j + 1));
+          if (p) return p;
+          break;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 export function renderGuardrailsMarkdown(list: GuardrailList): string {
@@ -229,6 +309,10 @@ export function scanDiffForSecrets(diffText: string, secrets: readonly string[])
   const patterns: readonly (readonly [RegExp, string])[] = [
     [/-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, "Private key block found in diff."],
     [/\bsk-ant-[A-Za-z0-9_-]{20,}\b/, "Anthropic API key found in diff."],
+    [/\bsk-proj-[A-Za-z0-9_-]{20,}\b/, "OpenAI API key found in diff."],
+    [/\bAIza[0-9A-Za-z_-]{35}\b/, "Google API key found in diff."],
+    [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token found in diff."],
+    [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key ID found in diff."],
     [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/, "GitHub token found in diff."],
   ];
   for (const [pat, msg] of patterns) if (pat.test(diffText)) hits.push(msg);

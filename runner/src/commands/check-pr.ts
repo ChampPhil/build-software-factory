@@ -77,7 +77,7 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
 async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string): Promise<void> {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
-      name: "factory/clear", head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
+      name: "Factory-Clear", head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
       completed_at: new Date().toISOString(), output: { title: ok ? "Factory-Clear passed" : "Factory-Clear failed", summary },
     });
   } catch { /* ignore */ }
@@ -88,11 +88,26 @@ export async function handlePrReviewRevision(opts: { readonly gh: GitHub; readon
   const state = await store.readState();
   const item = state.open_items.find((i) => i.pr === opts.prNumber);
   if (!item) return { dispatched: false, reason: "PR is not a Factory work item." };
-  await store.data.updateJson<{ records: Array<Record<string, unknown>> }, void>(
-    "hooks/said.json",
-    (cur) => ({ next: { records: [...(cur?.records ?? []), { at: new Date().toISOString(), by: opts.reviewer, kind: "pr_review", pr: opts.prNumber, text: opts.reviewBody.slice(0, 2000) }].slice(-200) }, result: undefined }),
-    `hooks: record PR #${opts.prNumber} review`,
-  );
+  await store.data.updateAll(async () => {
+    const cur = await store.data.readJson<{ records?: Array<Record<string, unknown>>; last_hardened_at?: string }>("hooks/said.json");
+    const nextSaid = {
+      ...(cur?.last_hardened_at ? { last_hardened_at: cur.last_hardened_at } : {}),
+      records: [...(cur?.records ?? []), { at: new Date().toISOString(), by: opts.reviewer, kind: "pr_review", pr: opts.prNumber, text: opts.reviewBody.slice(0, 2000) }].slice(-200),
+    };
+    const nextFeedback = {
+      pr: opts.prNumber,
+      reviewer: opts.reviewer,
+      feedback: opts.reviewBody.slice(0, 8000),
+      at: new Date().toISOString(),
+    };
+    return {
+      changes: [
+        { path: "hooks/said.json", content: `${JSON.stringify(nextSaid, null, 2)}\n` },
+        { path: `feedback/${item.id}.json`, content: `${JSON.stringify(nextFeedback, null, 2)}\n` },
+      ],
+      result: undefined,
+    };
+  }, `hooks: record PR #${opts.prNumber} review`);
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
     ref: opts.defaultBranch, inputs: { work_item: item.id, pipeline: item.pipeline, mode: "pr-revision" },
   });

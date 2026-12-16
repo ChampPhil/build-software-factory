@@ -25,12 +25,26 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Restore cached harness CLI
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.npm-global
+            ~/.local/bin
+          key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
+          restore-keys: |
+            bsf-harness-cli-${{ runner.os }}-
       - name: Install and smoke-test configured harness on target runner
         env:
           FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          mkdir -p "$HOME/.npm-global/bin" "$HOME/.local/bin"
+          export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+          export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           ./.factory/bin/bsf harness ensure
           ./.factory/bin/bsf harness test
       - name: Prove universal sandbox on target runner
@@ -57,7 +71,7 @@ jobs:
           ./.factory/bin/bsf check-pr policy --pr "${{ github.event.pull_request.number }}"
 
   clear:
-    if: github.event_name == 'pull_request_target' && github.event.action != 'closed'
+    if: github.event_name == 'pull_request_target' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
     steps:
@@ -67,8 +81,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - name: Restore cached harness CLI
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.npm-global
+            ~/.local/bin
+          key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
+          restore-keys: |
+            bsf-harness-cli-${{ runner.os }}-
       - name: Ensure configured harness CLI is installed
-        run: ./.factory/bin/bsf harness ensure
+        run: |
+          mkdir -p "$HOME/.npm-global/bin" "$HOME/.local/bin"
+          export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+          export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
+          echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ./.factory/bin/bsf harness ensure
       - name: Verify Factory-Clear
         env:
           FACTORY_HARNESS_AUTH: ${{ secrets.FACTORY_HARNESS_AUTH }}
@@ -81,6 +110,25 @@ jobs:
           ./.factory/bin/bsf check-pr clear \
             --pr "${{ github.event.pull_request.number }}" \
             --sha "${{ github.event.pull_request.head.sha }}"
+
+  # A pull request from a fork is someone else's code, so it is never run next to the factory's secrets.
+  clear-fork:
+    if: github.event_name == 'pull_request_target' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+      - name: Say why Factory-Clear did not run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name=Factory-Clear -f head_sha="$HEAD_SHA" \
+            -f status=completed -f conclusion=action_required \
+            -f "output[title]=A maintainer needs to look first" \
+            -f "output[summary]=This change comes from a copy of the repository, so the factory has not run it. A maintainer can read it, then push it to a branch in this repository to have it checked."
 
   review:
     if: github.event_name == 'pull_request_review' && github.event.review.state == 'changes_requested'

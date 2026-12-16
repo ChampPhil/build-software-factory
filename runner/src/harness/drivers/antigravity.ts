@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const antigravityDriver: HarnessDriver = {
@@ -30,10 +30,12 @@ export const antigravityDriver: HarnessDriver = {
     const combinedPrompt = opts.systemPrompt
       ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}`
       : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
 
     const timeoutSec = Math.max(30, Math.round((opts.timeoutMs ?? 60 * 60 * 1000) / 1000));
     const args = [
-      "-p", combinedPrompt,
+      "-p", argPrompt,
+      ...(argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir]),
       "--output-format", "stream-json",
       ...(opts.readOnly ? ["--mode", "plan"] : ["--mode", "accept-edits", "--dangerously-skip-permissions"]),
       "--print-timeout", `${timeoutSec}s`,

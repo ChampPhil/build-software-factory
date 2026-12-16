@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const copilotDriver: HarnessDriver = {
@@ -27,10 +27,12 @@ export const copilotDriver: HarnessDriver = {
     const combinedPrompt = opts.systemPrompt
       ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}`
       : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
 
     const maxCredits = resolved.config.max_ai_credits ?? 50;
     const args = [
-      "-p", combinedPrompt,
+      "-p", argPrompt,
+      ...(argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir]),
       "--model", opts.model,
       "--output-format", "json",
       "--silent",

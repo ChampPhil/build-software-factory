@@ -17,7 +17,7 @@ import {
 } from "@bsf/shared";
 import { ulid } from "../lib/ids.js";
 import type { GitHub } from "../lib/github.js";
-import { classifyHarnessError, resolveHarness, runHarnessSession } from "../harness/index.js";
+import { classifyHarnessError, hasHarnessAuth, resolveHarness, runHarnessSession } from "../harness/index.js";
 import {
   ensureCanonicalWorkspaceLink,
   readBuilderResult,
@@ -26,7 +26,6 @@ import {
   unsealSessionBlob,
 } from "../isolate/agent-runner.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
-import { tryPullSandboxImage } from "../sandbox/image-cache.js";
 import {
   checkDiffPolicy,
   loadGuardrails,
@@ -36,7 +35,7 @@ import {
   runStaticGuardrails,
   scanDiffForSecrets,
 } from "../guardrails/engine.js";
-import { deleteInboxRef, LivePublisher, pollInboxEnvelopes } from "../live/live-publisher.js";
+import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, reapStaleLiveRefs } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { renderPrBody, type DiffStatSummary } from "./pr-body.js";
 import { runPrPresenter, type PresenterArtifactInput } from "./pr-presenter.js";
@@ -180,6 +179,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     checkRunId = cr.id;
   } catch { /* non-fatal */ }
 
+  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const live = new LivePublisher({
     gh: opts.gh,
     id: runId,
@@ -188,6 +188,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     budgetUsd: allowanceUsd,
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null,
+    billingMode: harness.billingMode,
   });
 
   const scratchRoot = join(tmpdir(), `bsf-run-${runId}`);
@@ -198,7 +199,6 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
   mkdirSync(verifierHome, { recursive: true });
 
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
-  const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads: { path: string; bytes: Buffer }[] = [];
@@ -208,18 +208,84 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
   let finalOutcome: RunDoc["outcome"] = "failed";
   let lastGates: GateSummary = { static: "skip", formal: "skip", prose: "skip", verifier: "skip" };
   let blockedReason: string | null = null;
+  let cancelled = false;
+  const abortController = new AbortController();
+
+  const onSignal = (): void => {
+    if (cancelled) return;
+    cancelled = true;
+    abortController.abort();
+    void supervisor.stopAll();
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+
+  const postChatSummary = async (
+    endedAt: Date,
+    runDoc: RunDoc,
+    cardOutcome: PipelineResultCard["outcome"],
+    prNumber: number | null,
+    summaryText: string,
+    replyText: string,
+    proofMedia: readonly ProofMedia[],
+  ): Promise<void> => {
+    if (!item.chat_id) return;
+    try {
+      const chat = await store.readChat(item.chat_id);
+      if (!chat) return;
+      const resultTurn: ChatTurn = {
+        id: `t_${ulid()}`,
+        role: "assistant",
+        actor: "factory-pipeline",
+        at: endedAt.toISOString(),
+        text: replyText,
+        pipeline_result: {
+          work_item_id: item.id,
+          run_id: runId,
+          pipeline: item.pipeline,
+          title: item.title,
+          outcome: cardOutcome,
+          pr: prNumber,
+          gates: lastGates,
+          cost_usd: runDoc.cost_usd,
+          duration_sec: runDoc.duration_sec,
+          summary: summaryText.slice(0, 1200),
+          ...(proofMedia.length > 0 ? { media: proofMedia } : {}),
+        },
+      };
+      await store.saveChat({
+        ...chat,
+        updated_at: endedAt.toISOString(),
+        turns: [...chat.turns, resultTurn],
+      });
+    } catch {
+      /* non-fatal: work item and run are already persisted */
+    }
+  };
 
   try {
-    live.setStage("Booting sandbox…");
-    await live.flush();
-    try { gitOut(opts.repoDir, ["checkout", "-B", workBranch]); } catch { /* ignore */ }
+    // Transition status from "queued" -> "running" immediately so the dashboard never shows a running job as queued.
+    await store.saveWorkAndRun({
+      ...item,
+      status: "running",
+      branch: workBranch,
+      updated_at: startedAt.toISOString(),
+    });
+    void reapStaleLiveRefs(opts.gh).catch(() => 0);
 
-    const cacheRes = config.sandbox.image_cache
-      ? tryPullSandboxImage({ repo: opts.gh.repo, repoDir: opts.repoDir, recipe, ...(opts.githubToken ? { githubToken: opts.githubToken } : {}) })
-      : { hit: false, imageTag: null, reason: "disabled" };
-    if (!cacheRes.hit) await supervisor.runSetup();
-    await supervisor.startServices();
-    await supervisor.startDaemons(opts.repoDir);
+    if (!hasHarnessAuth(harness)) {
+      blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
+      finalOutcome = "blocked";
+    } else {
+      live.setStage("Booting sandbox…");
+      await live.flush();
+      try { gitOut(opts.repoDir, ["checkout", "-B", workBranch]); } catch { /* ignore */ }
+
+      // Always run setup on the host VM where checks and static/formal guardrails execute.
+      await supervisor.runSetup();
+      await supervisor.startServices();
+      await supervisor.startDaemons(opts.repoDir);
+    }
 
     if (mode === "pr-revision" && builderSessionId && item.latest_session_run_id) {
       const rawB64 = await store.media.read(`runs/${item.latest_session_run_id}/sessions/builder-session.jsonl.gz`).catch(() => null);
@@ -237,11 +303,15 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
 
     const maxAttempts = config.limits.max_attempts;
     let feedbackForNextAttempt = opts.reviewFeedback ?? "";
+    if (mode === "pr-revision" && !feedbackForNextAttempt) {
+      const storedFb = await store.data.readJson<{ feedback?: string }>(`feedback/${item.id}.json`).catch(() => null);
+      if (storedFb?.feedback) feedbackForNextAttempt = storedFb.feedback;
+    }
     let lastCleanSha = baseSha;
     let winnerCandidate: "A" | "B" | null = null;
     let autoMerged = false;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && !cancelled; attempt++) {
       const attemptStart = Date.now();
 
       // 2x Tournament on Attempt 1: two independent parallel worktrees compete, deterministic gates filter, Blind Verifier judges.
@@ -249,11 +319,13 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
         await live.flush();
 
+        const createdWorktrees: string[] = [];
         const runOneCandidate = async (candidate: "A" | "B"): Promise<{ outcome: TournamentCandidateOutcome; trajGz: Buffer; media: ReturnType<typeof collectMediaFiles>; deliveredSteers: readonly string[] }> => {
           const wtDir = join(scratchRoot, `tournament-${candidate}`);
           const cHome = join(scratchRoot, `tournament-home-${candidate}`);
           const cOut = join(scratchRoot, `attempt-1-builder-${candidate}-out`);
           gitOut(opts.repoDir, ["worktree", "add", "--detach", wtDir, baseSha]);
+          createdWorktrees.push(wtDir);
           const cEnvSheet = supervisor.renderEnvCheatSheet(wtDir, cOut);
           const cPrompt = `${item.spec_markdown}\n\n${cEnvSheet}`;
 
@@ -269,6 +341,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
             omitThinking,
             timeoutMs: config.limits.step_time_budget_sec * 1000,
             forbiddenSecrets,
+            signal: abortController.signal,
             onLiveEvent: (ev, s) => live.pushLine({ ...ev, text: `[${candidate}] ${ev.text}` }, totalSpent + s),
           });
 
@@ -325,14 +398,18 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           };
         };
 
-        const [resA, resB] = await Promise.all([runOneCandidate("A"), runOneCandidate("B")]);
-        totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
-        mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
-        mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
-        mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
-
-        const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
         try {
+          const [settledA, settledB] = await Promise.allSettled([runOneCandidate("A"), runOneCandidate("B")]);
+          if (settledA.status === "rejected") throw settledA.reason;
+          if (settledB.status === "rejected") throw settledB.reason;
+          const resA = settledA.value;
+          const resB = settledB.value;
+          totalSpent += resA.outcome.spentUsd + resB.outcome.spentUsd;
+          mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
+          mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
+          mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
+
+          const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
           if (sel.mode === "both_failed") {
             feedbackForNextAttempt = sel.selected.failureSummary;
             lastGates = sel.selected.gates;
@@ -367,6 +444,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
             workspaceDir: judgeTarget.worktreeDir, homeDir: verifierHome, outDir: judgeOutDir,
             budgetUsd: Math.max(0.05, allowanceUsd - totalSpent), omitThinking,
             timeoutMs: config.limits.step_time_budget_sec * 1000, forbiddenSecrets,
+            signal: abortController.signal,
             onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
           });
           totalSpent += vRun.spentUsd;
@@ -397,7 +475,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           feedbackForNextAttempt = vRes.breakdown;
           continue;
         } finally {
-          for (const wt of [resA.outcome.worktreeDir, resB.outcome.worktreeDir]) {
+          for (const wt of createdWorktrees) {
             try { gitOut(opts.repoDir, ["worktree", "remove", "--force", wt]); } catch { /* ignore */ }
           }
         }
@@ -409,10 +487,12 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
       await live.flush();
 
-      const prompt =
-        attempt === 1 && !feedbackForNextAttempt
-          ? `${item.spec_markdown}\n\n${envSheet}`
-          : `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}\n\n${envSheet}`;
+      // A resumed session already holds the spec; a fresh one needs it alongside any feedback.
+      const prompt = [
+        builderSessionId ? "" : item.spec_markdown,
+        feedbackForNextAttempt ? `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}` : "",
+        envSheet,
+      ].filter(Boolean).join("\n\n");
 
       const builderOut = await runHarnessSession(harness, {
         role: "builder",
@@ -428,6 +508,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         resumeSessionId: builderSessionId,
         timeoutMs: config.limits.step_time_budget_sec * 1000,
         forbiddenSecrets,
+        signal: abortController.signal,
         pollSteer: async () => {
           const items = await pollInboxEnvelopes(opts.gh);
           return items
@@ -461,7 +542,28 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
         break;
       }
 
+      if (cancelled) {
+        finalOutcome = "cancelled";
+        blockedReason = "Run was cancelled before completion.";
+        break;
+      }
+
       const statusOut = gitOut(opts.repoDir, ["status", "--porcelain"]);
+      if (builderOut.timedOut || (builderOut.exitCode !== 0 && !statusOut)) {
+        const reason = builderOut.timedOut
+          ? `Builder timed out after ${config.limits.step_time_budget_sec}s without finishing.`
+          : `Builder exited with code ${builderOut.exitCode}: ${(builderOut.stderr || builderOut.finalText || "no error output").slice(0, 600)}`;
+        feedbackForNextAttempt = reason;
+        lastGates = { static: "fail", formal: "skip", prose: "skip", verifier: "skip" };
+        attempts.push({
+          attempt, builder_report: builderResult.report, builder_complete: false,
+          gates: lastGates, verifier_verdict: "skip", verifier_breakdown: reason,
+          steer_notes_delivered: [...builderOut.deliveredSteers], media: builderMedia.records,
+          trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+        });
+        continue;
+      }
       if (statusOut) {
         gitOut(opts.repoDir, ["add", "-A"]);
         gitOut(opts.repoDir, [
@@ -560,6 +662,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
           omitThinking,
           timeoutMs: config.limits.step_time_budget_sec * 1000,
           forbiddenSecrets,
+          signal: abortController.signal,
           onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
         });
       } finally {
@@ -597,6 +700,11 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
       await supervisor.startDaemons(opts.repoDir);
     }
 
+    if (cancelled) {
+      finalOutcome = "cancelled";
+      blockedReason ??= "Run was cancelled before completion.";
+    }
+
     let sessionBlobPath: string | null = null;
     if (builderSessionId && config.data.sessions !== "never") {
       const sessFile = findClaudeSessionFile(builderHome, builderSessionId);
@@ -613,7 +721,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     let prNumber = item.pr;
     let presenterSummary: string | null = null;
     const presenterMedia: ProofMedia[] = [];
-    if (headSha !== baseSha) {
+    if (!cancelled && headSha !== baseSha) {
       const pushToken = await opts.gh.accessToken();
       if (pushToken) {
         try { gitOut(opts.repoDir, ["config", "--local", "--unset-all", "http.https://github.com/.extraheader"]); } catch { /* not set */ }
@@ -787,68 +895,124 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
     await store.recordSpend(totalSpent, endedAt);
     await store.saveWorkAndRun(nextItem, runDoc);
 
-    if (item.chat_id) {
-      try {
-        const chat = await store.readChat(item.chat_id);
-        if (chat) {
-          const lastAttempt = attempts[attempts.length - 1];
-          const cardOutcome: PipelineResultCard["outcome"] =
-            finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
-          const summaryText =
-            (cardOutcome === "blocked"
-              ? blockedReason
-              : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
-          const prPart = prNumber ? ` (PR #${prNumber})` : "";
-          const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
-          const replyText =
-            cardOutcome === "passed"
-              ? `Finished **${item.title}**${prPart} — all checks and independent verification passed ($${runDoc.cost_usd.toFixed(2)}). Reply here to review, request revisions, or start the next step.`
-              : cardOutcome === "blocked"
-                ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.`
-                : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
-          const proofMedia = lastAttempt?.media ?? [];
-          const resultTurn: ChatTurn = {
-            id: `t_${ulid()}`,
-            role: "assistant",
-            actor: "factory-pipeline",
-            at: endedAt.toISOString(),
-            text: replyText,
-            pipeline_result: {
-              work_item_id: item.id,
-              run_id: runId,
-              pipeline: item.pipeline,
-              title: item.title,
-              outcome: cardOutcome,
-              pr: prNumber,
-              gates: lastGates,
-              cost_usd: runDoc.cost_usd,
-              duration_sec: runDoc.duration_sec,
-              summary: summaryText.slice(0, 1200),
-              ...(proofMedia.length > 0 ? { media: proofMedia } : {}),
-            },
-          };
-          await store.saveChat({
-            ...chat,
-            updated_at: endedAt.toISOString(),
-            turns: [...chat.turns, resultTurn],
-          });
-        }
-      } catch {
-        /* non-fatal: work item and run are already persisted */
-      }
-    }
+    const lastAttempt = attempts[attempts.length - 1];
+    const cardOutcome: PipelineResultCard["outcome"] =
+      finalOutcome === "passed" ? "passed" : finalOutcome === "blocked" ? "blocked" : "escalated";
+    const summaryText =
+      (cardOutcome === "blocked"
+        ? blockedReason
+        : presenterSummary || lastAttempt?.verifier_breakdown || lastAttempt?.builder_report) || "Pipeline run finished.";
+    const prPart = prNumber ? ` (PR #${prNumber})` : "";
+    const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
+    const costLabel = harness.billingMode === "subscription"
+      ? `Included (~$${runDoc.cost_usd.toFixed(2)} est.)`
+      : `$${runDoc.cost_usd.toFixed(2)}`;
+    const replyText =
+      cardOutcome === "passed"
+        ? `Finished **${item.title}**${prPart} — all checks and independent verification passed (${costLabel}). Reply here to review, request revisions, or start the next step.`
+        : cardOutcome === "blocked"
+          ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.`
+          : finalOutcome === "cancelled"
+            ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.`
+            : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
+    await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
 
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
-        status: "completed", conclusion: finalOutcome === "passed" ? "success" : "failure", completed_at: endedAt.toISOString(),
+        status: "completed",
+        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : "failure",
+        completed_at: endedAt.toISOString(),
         output: { title: finalOutcome === "passed" ? "Factory verification passed" : `Factory run ${finalOutcome}`, summary: renderGateBadges(lastGates) },
       }).catch(() => undefined);
     }
 
     return runDoc;
+  } catch (err) {
+    const endedAt = new Date();
+    const isCancelled = cancelled;
+    const errText = isCancelled
+      ? "Run was cancelled before completion."
+      : (err instanceof Error ? err.message : String(err)).slice(0, 600);
+    const failedOutcome: RunDoc["outcome"] = isCancelled ? "cancelled" : "failed";
+    const failedRun: RunDoc = {
+      schema: "run/2", id: runId, work_item: item.id, pipeline: item.pipeline, mode,
+      pr: item.pr, issue: item.issue, head_sha: baseSha, actions_run_id: opts.actionsRunId ?? null,
+      started_at: startedAt.toISOString(), ended_at: endedAt.toISOString(),
+      duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
+      cost_usd: Math.round(totalSpent * 100) / 100, outcome: failedOutcome,
+      gates: lastGates, attempts, sandbox_edits: [...supervisor.recordedEdits],
+      harness_driver: harness.driver, billing_mode: harness.billingMode,
+    };
+    const failedItem: WorkItemDoc = {
+      ...item,
+      status: "escalated",
+      branch: workBranch,
+      attempts: item.attempts + attempts.length,
+      spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
+      blocked_reason: errText,
+      updated_at: endedAt.toISOString(),
+    };
+    await store.recordSpend(totalSpent, endedAt).catch(() => undefined);
+    await store.saveWorkAndRun(failedItem, failedRun).catch(() => undefined);
+    const replyText = isCancelled
+      ? `**${item.title}** was cancelled before it finished. Reply here if you want to start a fresh run.`
+      : `**${item.title}** stopped unexpectedly: ${errText}. Reply here to retry or adjust the plan.`;
+    await postChatSummary(endedAt, failedRun, "failed", item.pr, errText, replyText, []);
+    if (checkRunId) {
+      await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
+        status: "completed",
+        conclusion: isCancelled ? "cancelled" : "failure",
+        completed_at: endedAt.toISOString(),
+        output: { title: isCancelled ? "Factory run cancelled" : "Factory run failed", summary: errText },
+      }).catch(() => undefined);
+    }
+    if (isCancelled) return failedRun;
+    throw err;
   } finally {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
     await supervisor.stopAll();
     await live.close();
     rmSync(scratchRoot, { recursive: true, force: true });
   }
+}
+
+export async function markWorkItemAborted(opts: {
+  readonly gh: GitHub;
+  readonly workItemId: string;
+  readonly reason: string;
+}): Promise<boolean> {
+  const store = new FactoryStore(opts.gh);
+  const item = await store.readWorkItem(opts.workItemId);
+  if (!item || (item.status !== "queued" && item.status !== "running")) return false;
+  const now = new Date().toISOString();
+  await store.saveWorkAndRun({
+    ...item,
+    status: "escalated",
+    blocked_reason: opts.reason,
+    updated_at: now,
+  });
+  await reapStaleLiveRefs(opts.gh, { workItem: opts.workItemId }).catch(() => 0);
+  if (item.chat_id) {
+    try {
+      const chat = await store.readChat(item.chat_id);
+      if (chat) {
+        await store.saveChat({
+          ...chat,
+          updated_at: now,
+          turns: [
+            ...chat.turns,
+            {
+              id: `t_${ulid()}`,
+              role: "assistant",
+              actor: "factory-pipeline",
+              at: now,
+              text: `**${item.title}** stopped before finishing: ${opts.reason}. Reply here to retry.`,
+            },
+          ],
+        });
+      }
+    } catch { /* non-fatal */ }
+  }
+  return true;
 }

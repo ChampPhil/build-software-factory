@@ -43,6 +43,8 @@ export const claudeCodeDriver: HarnessDriver = {
         ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
         ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
         ...(opts.extraEnv ? { extraEnv: opts.extraEnv } : {}),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(process.env["FACTORY_CLAUDE_BIN"] ? { claudeBin: process.env["FACTORY_CLAUDE_BIN"] } : {}),
         forbiddenSecrets: [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
       });
 
@@ -52,7 +54,7 @@ export const claudeCodeDriver: HarnessDriver = {
         finalText: out.finalText,
         stderr: out.stderr,
         timedOut: out.timedOut,
-        spentUsd: isOAuth ? 0 : proxy.spentUsd(),
+        spentUsd: proxy.spentUsd(),
         deliveredSteers: proxy.deliveredSteers(),
         trajectory: proxy.trajectory(),
         trajectoryGz: proxy.exportTrajectoryGz(),
@@ -99,6 +101,7 @@ export const claudeCodeDriver: HarnessDriver = {
         budgetUsd: 1,
         readOnly: true,
         timeoutMs: opts.timeoutMs ?? 90_000,
+        forbiddenSecrets: [resolved.authSecret].filter(Boolean),
       });
       if (res.exitCode !== 0 && !res.finalText) {
         throw new Error(`Claude Code one-shot failed (exit ${res.exitCode}): ${res.stderr.slice(0, 300)}`);
