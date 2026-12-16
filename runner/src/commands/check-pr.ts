@@ -129,17 +129,39 @@ export async function handlePrReviewRevision(opts: { readonly gh: GitHub; readon
   return { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` };
 }
 
-export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly suiteName: string; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
-  if (/^factory-/i.test(opts.suiteName)) return { created: false };
+interface SuiteRun { readonly name?: string | null; readonly path?: string; readonly conclusion?: string | null }
+
+/**
+ * The workflow that failed in a check suite. GitHub's check_suite event names the app that owns the
+ * suite, and for every Actions workflow that is "GitHub Actions", so the name says nothing about
+ * which workflow broke. The workflow runs of the suite do: each has its own name and file path.
+ * Returns null when every failing run is one of the factory's own workflows, which it never repairs.
+ */
+export async function failingWorkflowName(gh: GitHub, suiteId: number | undefined, fallback: string): Promise<string | null> {
+  if (suiteId === undefined || !Number.isInteger(suiteId) || suiteId <= 0) return /^factory-/i.test(fallback) ? null : fallback;
+  let runs: readonly SuiteRun[] = [];
+  try {
+    runs = (await gh.get<{ workflow_runs?: SuiteRun[] }>(`repos/${gh.repo}/actions/runs?check_suite_id=${suiteId}&per_page=30`)).workflow_runs ?? [];
+  } catch { return /^factory-/i.test(fallback) ? null : fallback; }
+  const isFactory = (r: SuiteRun): boolean => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || /^factory-/i.test(r.name ?? "");
+  const failed = runs.filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out");
+  const theirs = failed.filter((r) => !isFactory(r));
+  if (theirs.length > 0) return theirs.map((r) => r.name || (r.path ?? "").split("/").pop() || fallback).join(", ");
+  return failed.length > 0 ? null : fallback;
+}
+
+export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly suiteName: string; readonly suiteId?: number; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
+  const workflow = await failingWorkflowName(opts.gh, opts.suiteId, opts.suiteName);
+  if (workflow === null) return { created: false };
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
-  const title = `Fix failing CI check: ${opts.suiteName}`;
+  const title = `Fix failing CI check: ${workflow}`;
   if (state.open_items.some((i) => i.title === title && i.status !== "merged" && i.status !== "dropped")) return { created: false };
   const now = new Date().toISOString();
   const id = `wi_${ulid()}`;
   const item: WorkItemDoc = {
     schema: "work-item/2", id, pipeline: "product_work", status: "queued", title, issue: null, pr: null, branch: null,
-    spec_markdown: `Mainline CI suite **${opts.suiteName}** failed on commit \`${opts.headSha}\`. Diagnose and fix the root cause.`,
+    spec_markdown: `Mainline CI workflow **${workflow}** failed on commit \`${opts.headSha}\`. Diagnose and fix the root cause.`,
     spec_version: 1, agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now,
   };
   await store.saveWorkAndRun(item);
@@ -149,9 +171,27 @@ export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; reado
   return { created: true, workItemId: id };
 }
 
+interface PullFacts { state?: string; merged?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { ref?: string } }
+
+/**
+ * A pull request, read again a few times while GitHub is still working out whether it merges
+ * cleanly. GitHub answers `mergeable: null` until it has done that sum, and a push is exactly when
+ * it starts over, so the first read after a push is the one most likely to say nothing. Waiting a
+ * few seconds is bounded: after that the answer stays "unknown" and the pull request is left alone.
+ */
+export async function readPullSettled(gh: GitHub, number: number, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)), tries = 5): Promise<PullFacts> {
+  let pr = await gh.get<PullFacts>(`repos/${gh.repo}/pulls/${number}`);
+  for (let i = 1; i < tries && pr.merged !== true && pr.state !== "closed" && (pr.mergeable === null || pr.mergeable === undefined); i++) {
+    await sleep(2000 * i);
+    pr = await gh.get<PullFacts>(`repos/${gh.repo}/pulls/${number}`);
+  }
+  return pr;
+}
+
 export async function handleMainlinePush(opts: {
   readonly gh: GitHub;
   readonly defaultBranch: string;
+  readonly sleep?: (ms: number) => Promise<void>;
 }): Promise<{ readonly syncedMerged: readonly number[]; readonly conflictDispatched: readonly number[] }> {
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
@@ -163,9 +203,9 @@ export async function handleMainlinePush(opts: {
 
   for (const item of openWithPr) {
     const prNum = item.pr!;
-    let pr: { state?: string; merged?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { ref?: string } };
+    let pr: PullFacts;
     try {
-      pr = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${prNum}`);
+      pr = await readPullSettled(opts.gh, prNum, opts.sleep);
     } catch {
       continue;
     }

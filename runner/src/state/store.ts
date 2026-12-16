@@ -10,6 +10,7 @@ import type {
   StateDoc,
   StateRunSummary,
   StateWarmChat,
+  StateWorkflowUpdate,
   WorkItemDoc,
 } from "@bsf/shared";
 import { assertValid } from "../lib/schema.js";
@@ -114,6 +115,21 @@ export class FactoryStore {
         result: undefined,
       };
     }, `chat: update ${chat.id}`);
+  }
+
+  /** Records the upgrade that waits for a person's sign-in to write its workflow files, or clears it with null. */
+  async setWorkflowUpdate(pending: StateWorkflowUpdate | null): Promise<void> {
+    await this.data.updateJson<StateDoc, void>(
+      "state.json",
+      (cur) => {
+        const { workflow_update: _drop, ...rest } = cur ?? emptyState();
+        void _drop;
+        const next: StateDoc = { ...rest, updated_at: new Date().toISOString(), ...(pending ? { workflow_update: pending } : {}) };
+        assertValid("state", next);
+        return { next, result: undefined };
+      },
+      pending ? "upgrade: workflow files wait for an update" : "upgrade: workflow files are up to date",
+    );
   }
 
   async setWarmChat(warmChat: StateWarmChat | null): Promise<void> {

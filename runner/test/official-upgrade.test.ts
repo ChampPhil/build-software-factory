@@ -82,6 +82,14 @@ describe("an official upgrade passes the file lock, an edit does not", () => {
     expect(official.has(".github/workflows/factory-chat.yml")).toBe(true);
   });
 
+  it("accepts the schedule workflow with the owner's own cron times, and refuses other edits to it", async () => {
+    const file = ".github/workflows/factory-schedule.yml";
+    const text = installed.get(file)!.toString().replace(/\r\n/g, "\n");
+    const moved = text.replace('"0 6 * * *"', '"0 2 * * *"');
+    expect((await accepted({ [file]: Buffer.from(moved) })).official.has(file)).toBe(true);
+    expect((await accepted({ [file]: Buffer.from(`${moved}# extra\n`) })).official.has(file)).toBe(false);
+  });
+
   it("applies the lock to agent branches and to forks", async () => {
     expect((await accepted({}, { ref: "factory/product_work/x" })).official.size).toBe(0);
     expect((await accepted({}, { fork: true })).official.size).toBe(0);

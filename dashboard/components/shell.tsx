@@ -24,6 +24,7 @@ import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
 import { BrandCredit } from "@/components/brand-credit";
+import { UpdateBanner } from "@/components/update-banner";
 import { AppProvider, explain, useApp, useTalkBack, type App } from "@/components/app";
 import { Chev, Dialog, Mark, SearchIcon } from "@/components/ui";
 
@@ -611,6 +612,7 @@ function SignedIn({
             )}
           </div>
         )}
+        <UpdateBanner />
         <div id="content">{children}</div>
         {!isChatPage && (
           <footer className="foot">

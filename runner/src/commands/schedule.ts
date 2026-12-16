@@ -10,15 +10,27 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
 import { ulid } from "../lib/ids.js";
+import { cronsOf } from "@bsf/shared";
+import { runUpgrade } from "./upgrade.js";
 
-export function readTrustedFactoryRepo(repoDir: string): string | null {
-  const wf = join(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync(wf, "utf8"));
-  return m?.[1] ?? null;
-}
+export { readTrustedFactoryRepo } from "./official-files.js";
 
 export type ScheduleJob = "garden" | "harden" | "upgrade" | "sandbox";
+
+/** What each time in factory-schedule.yml does, by its position: cleanup, hardening, upgrade check, test machine check. */
+const JOB_BY_POSITION: readonly ScheduleJob[] = ["garden", "harden", "upgrade", "sandbox"];
+
+/**
+ * The job a scheduled time stands for, found by where that time sits in the workflow file and not by
+ * its value, so an owner moving the cleanup to another hour never changes what runs. Null when the
+ * time is not one of the file's.
+ */
+export function jobForCron(repoDir: string, cron: string): ScheduleJob | null {
+  const wf = join(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync(wf)) return null;
+  const at = cronsOf(readFileSync(wf, "utf8")).indexOf(cron.trim());
+  return at < 0 ? null : (JOB_BY_POSITION[at] ?? null);
+}
 
 /**
  * Whether a push changed the test machine's recipe, or a file its caches are built from. Answers
@@ -80,8 +92,7 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   const state = await store.readState();
 
   if (opts.job === "upgrade") {
-    const trusted = readTrustedFactoryRepo(opts.repoDir);
-    return { status: trusted ? `checked trusted release source ${trusted}` : "skipped: FACTORY_REPOSITORY not found" };
+    return await runUpgrade({ gh: opts.gh, repoDir: opts.repoDir, defaultBranch: opts.defaultBranch });
   }
   if (opts.job === "garden") {
     if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {

@@ -4,7 +4,7 @@ Every file the skill, the runner and the dashboard share is defined here; each h
 
 ## Conventions
 
-- **Formats:** human-edited files are YAML (`factory.yaml`, `policy.yaml`, roles, rubrics); machine-written files are JSON or JSONL.
+- **Formats:** human-edited files are YAML (`factory.yaml`, `policy.yaml`); machine-written files are JSON or JSONL.
 - **Every file carries `schema: <name>/<major>`**, for example `schema: run/1`. Readers reject a major version they don't know.
 - **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`. ULIDs sort by time.
 - **Times:** ISO 8601 in UTC. **Money:** USD as a decimal number. **Durations:** seconds.
@@ -67,7 +67,7 @@ existing_ci:
 
 ## Policy (`policy.yaml`)
 
-The policy says who can start work and which paths each pipeline may change; `factory-gates` always reads it from main.
+The policy says who can start work and which paths each pipeline may change; `factory/policy` always reads it from main.
 
 ```yaml
 schema: policy/1
@@ -91,8 +91,6 @@ tests:
 weakening:
   requires: trusted_human_approval
   detects: [rule_removed, rule_loosened, baseline_raised, native_suppressions_added, unpruned_suppressions_allowed, coverage_floor_lowered, skip_without_reason]
-protected_files:                  # passed to each role workflow's gh-aw safe outputs by factory-run
-  policy: request-review          # gh-aw default; request-review | blocked | fallback-to-issue | allowed
   exclude:                        # per pipeline; everything not listed stays protected
     product_work: []
     gardening: []
@@ -106,11 +104,11 @@ protected_files:                  # passed to each role workflow's gh-aw safe ou
 - **Test edits are ordinary code.** A PR that skips or deletes a test shows it in its diff, and the verifier judges it against "the existing tests still run" like any other change. (`tests.declared_edits` and a spec's `tests_changed` stay in the schema so older files load; nothing reads them.)
 - **Rule packs** (`rulepack/1`, `/rules/<language>.yaml`) are the one format setup reads rather than writes. Each rule names the tool it configures, the config fragment that turns it on, and **two examples: one the rule must reject and one it must accept.** Phase 3 installs a rule only after running the tool against both, because a rule that fires on both blocks correct code, a rule that fires on neither is decoration, and neither is visible from reading the config. A tool also carries a `base_config` — parser, source type, declared globals — without which a rule like `no-undef` fires on `module` in a CommonJS repo and would block every correct file.
 - **Untrusted text:** comments and issue bodies from untrusted authors are removed before anything is put into a prompt.
-- **`protected_files` is gh-aw's check, not the factory's.** gh-aw protects dependency manifests (by basename, anywhere), `.github/`, engine instruction files and every top-level dot-folder — `.factory/` included — and by default has the App submit an automatic `REQUEST_CHANGES` review on a PR that touches one. `exclude` entries match by basename or path prefix; a leading `/` makes it an exact repo-root path, so `/pyproject.toml` opts in the root file while `lib/foo/pyproject.toml` stays protected. Because the role workflows are `workflow_call` workflows and gh-aw accepts an expression for `protected-files`, `factory-run` passes the calling pipeline's policy. `.github/` is never excluded, in any pipeline. This is deliberately redundant with the `paths` rules above: two layers, different code.
+- **`protected_files`.** The factory's own `factory/policy` check protects `.github/**` and `.factory/definition/**` from agent pipelines. The old `protected_files` block is accepted so existing files stay valid, and nothing reads it.
 
 ## Role definitions (`roles/<role>.yaml`)
 
-Each of the seven roles is one file; the pipelines are fixed, but a role's prompt is part of the factory definition.
+Each role's prompt is one file in `.factory/prompts/`; the pipelines are fixed, but a role's prompt is part of the factory definition.
 
 ```yaml
 schema: role/1
@@ -181,7 +179,7 @@ Every trigger becomes one work item before routing; it is the unit the ledger, r
 
 ## Ledger (`ledger.json`)
 
-The ledger is the shared view every pipeline checks before starting work, plus the merge queue's order. It is derived: `factory-rollup` rebuilds it from the work-item files and open PRs, and `factory-merge` writes the `merge_queue` part.
+The ledger is the shared view every pipeline checks before starting work. It is derived from the work-item files and open pull requests.
 
 ```json
 {
@@ -240,7 +238,7 @@ One file per run, written once when the run ends; it is the complete record of w
 
 ## Index rollup (`index.json`)
 
-The one file the dashboard loads first; `factory-rollup` rebuilds it after every factory workflow.
+The one file the dashboard loads first. The runner rewrites it after every run and chat turn. It may carry `workflow_update`, an optional note that an upgrade waits for a person to finish its workflow files.
 
 ```json
 {
@@ -320,9 +318,9 @@ Every mined correction becomes a proposed guardrail in `.factory/guardrails/guar
 - A person accepts or rejects it with `bsf guardrails decide --id I --accept|--reject`, or from the dashboard (intake kinds `guardrail_accept` and `guardrail_reject`, with the id as the title). Accepting turns a complete entry active and opens a pull request for a person to review; an incomplete one is filed to hardening to build. Rejecting removes it and remembers the id in `.factory/guardrails/rejected.txt` so mining does not propose it again.
 - Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array.
 
-## Scorer rubrics and review reports
+## Scorer rubrics and review reports (retired)
 
-Rubrics define how the scheduled review grades work; the review report records what it found and where each failure was routed.
+The scheduled review is retired; nothing writes or reads these files now.
 
 ```yaml
 schema: rubric/1
@@ -369,14 +367,14 @@ Every adapter returns this report for every agent step; cost tracking, the run f
   "tokens": { "in": 182000, "out": 9400, "cached": 120000 },
   "cost_usd": 0.94,
   "files_changed": ["src/export/download.ts", "src/export/download.test.ts"],
-  "transcript": "/tmp/gh-aw/agent/bsf/run_…/builder-2.jsonl"
+  "transcript": "<scratch folder>/builder-2.jsonl"
 }
 ```
 
 - `exit`: `ok` | `error` | `timeout` | `refused`.
 - Tokens come from the harness's own session log, read with memex after the step; the cost the log records is kept, and only when it records none is cost computed from tokens with the bundled LiteLLM price table. A step with no token data fails adapter conformance tests.
 - The normalized transcript is JSONL with one event per line: `{ "t": "…", "type": "user|assistant|tool_call|tool_result", "content": … }`.
-- **Nothing passes between roles as a job output, because gh-aw does not allow it.** gh-aw's `workflow_call` accepts `inputs` and `secrets` only — there is no `outputs` — so a role workflow cannot return a value to its caller at all. Results travel as workflow artifacts under deterministic names within the run (`step-report-<role>-<attempt>`, `verification-<attempt>`), which the next role's `pre-agent-steps` downloads, and anything durable goes to `factory-data`. This is stricter than a size limit: `factory-run` cannot read a role's result in an expression, so every decision that depends on one is made by a deterministic `bsf` step that fetches the artifact itself.
+- **Results travel as files.** A step writes its result in its scratch output folder, and the runner reads it and stores it on the data branch.
 
 ## Role report (`pr-report.json`, `pr-report/2`)
 
@@ -393,7 +391,7 @@ Code decides the outcome from these, with no case for any one role. A broken ans
 
 ## Agent output checks (`bsf check`)
 
-Every JSON file a role or the setup agent writes under `/tmp/gh-aw/agent/bsf/` is listed in one registry (`runner/src/commands/agent-outputs.ts`): which roles write it, its schema, and the extra rules the storing command applies. `bsf check --role <role>` prints each problem (the file, the part, what is wrong, the exact shape expected) and exits 1 if there is any. With `--hook` it runs as a Claude Code Stop hook: a wrong file sends the agent back to fix it, at most 5 times a session. A test fails when a prompt tells an agent to write a file the registry does not list, and when a schema property is read by no code.
+Every JSON file a role writes under its scratch output folder is checked against its schema by the runner when it is stored; a part that does not validate is dropped and recorded as a fault shown on the pull request in plain words.
 
 ## Versioning
 
@@ -401,7 +399,7 @@ Schemas change only in additive steps inside a major version, so a repo's data a
 
 1. **Additive changes** (a new optional field) keep the major version. Readers ignore fields they don't know.
 2. **Breaking changes** need a new major release of the factory (`run/1` → `run/2`). There is no migration code: a breaking change is a new major release, and the data it cannot read is started again.
-3. **Config changes** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as the daily upgrade's one pull request (`factory/upgrade`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is the one `factory-runner-pin.yml` names, not `factory.yaml`.
+3. **Config changes** (`factory.yaml`, `policy.yaml`) arrive as a definition PR, so a trusted human approves them. Runner upgrades arrive as the daily upgrade's pull request (branch `factory/update`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is `FACTORY_REPOSITORY` in `factory-schedule.yml`, not `factory.yaml`. A release that changes workflow files leaves `workflow_update` in `state.json` (version, release tag, files) until a person presses Update on the dashboard.
 
 ### How this is enforced
 
@@ -430,6 +428,6 @@ Not a stored file: the list is code (`runner/src/lib/settings.ts`, copied to `da
 | `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
 | `product_work_hard_stop_pct` | `budget.product_work_hard_stop_pct` | 100 to 500 |
 | `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening` | `pipelines.*.auto_merge` | on or off |
-| `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the one `cron` line of `factory-garden.yml` |
+| `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the first `cron` line of `factory-schedule.yml` |
 
 `bsf settings` prints them; `bsf settings --set id=value[,id=value]` changes them, checks every value first, keeps the file's comments, and moves the cleanup workflow's cron with the hour. Labels: `factory:settings` marks a pull request the policy check may pass on its trusted author's say-so; `factory:ask` marks an issue that is a request to change the factory's setup (no work item, no run; the setup skill handles it).

@@ -431,6 +431,23 @@ export interface StateWarmChat {
   readonly active_chat_id?: string | null;
 }
 
+/**
+ * An upgrade of the factory that only a person's own sign-in can finish, because it changes
+ * workflow files and the factory's app is not allowed to write those. The automatic upgrade has
+ * already done everything else.
+ */
+export interface StateWorkflowUpdate {
+  /** The release the workflow files come from, such as "1.2.0". */
+  readonly version: string;
+  /** The factory's own repository, owner/name. */
+  readonly upstream: string;
+  /** The release tag the files are read from. */
+  readonly ref: string;
+  /** The workflow files that differ, such as ".github/workflows/factory-work.yml". */
+  readonly files: readonly string[];
+  readonly noticed_at: string;
+}
+
 export interface StateDoc {
   readonly schema: "state/1";
   readonly updated_at: string;
@@ -439,6 +456,8 @@ export interface StateDoc {
   readonly recent_runs: readonly StateRunSummary[];
   readonly merge_queue: readonly number[];
   readonly warm_chat: StateWarmChat | null;
+  /** Set while an upgrade waits for a person to finish its workflow files. Absent when nothing waits. */
+  readonly workflow_update?: StateWorkflowUpdate;
   readonly metrics: {
     readonly runs_30d: number;
     readonly merged_30d: number;

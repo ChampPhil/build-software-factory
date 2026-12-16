@@ -15414,10 +15414,10 @@ var require_dist2 = __commonJS({
 });
 
 // src/cli.ts
-import { existsSync as existsSync18, readFileSync as readFileSync17 } from "node:fs";
-import { dirname as dirname5, join as join26 } from "node:path";
+import { existsSync as existsSync21, readFileSync as readFileSync20 } from "node:fs";
+import { dirname as dirname5, join as join29 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { execFileSync as execFileSync12 } from "node:child_process";
+import { execFileSync as execFileSync13 } from "node:child_process";
 
 // src/lib/github.ts
 import { spawn } from "node:child_process";
@@ -16319,6 +16319,43 @@ function renderGateBadges(gates) {
     `**Prose:** ${icon(gates.prose)}`,
     `**Verifier:** ${icon(gates.verifier)}`
   ].join(" \xB7 ");
+}
+
+// ../node_modules/@bsf/shared/dist/upgrade.js
+var CRON_ANY = /^[ \t]*-[ \t]*cron:[ \t]*(.*?)[ \t\r]*$/gm;
+var SAFE_CRON = /^[\d*/,\- ]{5,40}$/;
+function cronSlots(workflowText) {
+  return [...workflowText.matchAll(CRON_ANY)].map((m) => /^"([^"\n]*)"\s*(?:#.*)?$/.exec(m[1])?.[1] ?? null);
+}
+function cronsOf(workflowText) {
+  return cronSlots(workflowText).filter((c) => c !== null);
+}
+function renderShippedFile(shipped, opts) {
+  let text = shipped.replaceAll("__RUNNER_REPO__", opts.upstream).replaceAll("__DEFAULT_BRANCH__", opts.defaultBranch);
+  const shippedCrons = cronsOf(text);
+  if (shippedCrons.length === 0 || typeof opts.current !== "string")
+    return text;
+  const kept = cronSlots(opts.current);
+  const swap = /* @__PURE__ */ new Map();
+  shippedCrons.forEach((def, i) => {
+    const mine = kept[i];
+    if (mine !== void 0 && mine !== null && mine !== def && SAFE_CRON.test(mine))
+      swap.set(def, mine);
+  });
+  if (swap.size === 0)
+    return text;
+  const pattern = new RegExp([...swap.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  text = text.replace(new RegExp(`(["'])(${pattern.source})\\1`, "g"), (_m, q, t) => `${q}${swap.get(t) ?? t}${q}`);
+  return text;
+}
+function compareVersions(a, b) {
+  const parts = (v) => (/(\d+)\.(\d+)\.(\d+)/.exec(v) ?? ["", "0", "0", "0"]).slice(1).map(Number);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < 3; i++)
+    if (pa[i] !== pb[i])
+      return pa[i] - pb[i];
+  return 0;
 }
 
 // src/lib/ids.ts
@@ -22931,6 +22968,20 @@ var FactoryStore = class {
       };
     }, `chat: update ${chat.id}`);
   }
+  /** Records the upgrade that waits for a person's sign-in to write its workflow files, or clears it with null. */
+  async setWorkflowUpdate(pending) {
+    await this.data.updateJson(
+      "state.json",
+      (cur) => {
+        const { workflow_update: _drop, ...rest } = cur ?? emptyState();
+        void _drop;
+        const next = { ...rest, updated_at: (/* @__PURE__ */ new Date()).toISOString(), ...pending ? { workflow_update: pending } : {} };
+        assertValid("state", next);
+        return { next, result: void 0 };
+      },
+      pending ? "upgrade: workflow files wait for an update" : "upgrade: workflow files are up to date"
+    );
+  }
   async setWarmChat(warmChat) {
     await this.data.updateJson(
       "state.json",
@@ -25845,7 +25896,15 @@ Fix the model name in .factory/definition/factory.yaml (if it is a model error) 
 
 // src/commands/official-files.ts
 import { createHash } from "node:crypto";
+import { existsSync as existsSync14, readFileSync as readFileSync13 } from "node:fs";
+import { join as join22 } from "node:path";
 import { gunzipSync as gunzipSync2 } from "node:zlib";
+function readTrustedFactoryRepo(repoDir) {
+  const wf = join22(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync14(wf)) return null;
+  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync13(wf, "utf8"));
+  return m?.[1] ?? null;
+}
 var UPGRADE_BRANCH = "factory/update";
 var PACKED_RUNNER = ".factory/bin/runner.tgz";
 var lf = (text) => text.replace(/\r\n/g, "\n");
@@ -25916,8 +25975,9 @@ async function officialUpgradeFiles(opts) {
         continue;
       }
       const shipped = await read(sourceOf(file.filename));
-      const expected = shipped?.replaceAll("__RUNNER_REPO__", upstream).replaceAll("__DEFAULT_BRANCH__", defaultBranch);
-      if (expected !== void 0 && lf(bytes.toString("utf8")) === expected) official.add(file.filename);
+      const text = lf(bytes.toString("utf8"));
+      const expected = shipped === null ? void 0 : renderShippedFile(shipped, { upstream, defaultBranch, current: text });
+      if (expected !== void 0 && text === expected) official.add(file.filename);
     }
     return official;
   }
@@ -25926,13 +25986,234 @@ async function officialUpgradeFiles(opts) {
 
 // src/commands/schedule.ts
 import { execFileSync as execFileSync10 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync13 } from "node:fs";
-import { join as join22 } from "node:path";
-function readTrustedFactoryRepo(repoDir) {
-  const wf = join22(repoDir, ".github", "workflows", "factory-schedule.yml");
-  if (!existsSync14(wf)) return null;
-  const m = /FACTORY_REPOSITORY:\s*([\w.-]+\/[\w.-]+)/.exec(readFileSync13(wf, "utf8"));
-  return m?.[1] ?? null;
+import { existsSync as existsSync16, readFileSync as readFileSync15 } from "node:fs";
+import { join as join24 } from "node:path";
+
+// src/commands/upgrade.ts
+import { createHash as createHash3 } from "node:crypto";
+import { existsSync as existsSync15, readFileSync as readFileSync14 } from "node:fs";
+import { join as join23 } from "node:path";
+
+// src/lib/pack-runner.ts
+import { createHash as createHash2 } from "node:crypto";
+import { gzipSync as gzipSync4 } from "node:zlib";
+var byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+function runnerTreeDigest(files) {
+  const lines = [...files.keys()].sort(byBytes).map((rel) => `${createHash2("sha256").update(files.get(rel)).digest("hex")}  ${rel}
+`);
+  return createHash2("sha256").update(lines.join("")).digest("hex");
+}
+function tarHeader(path2, size) {
+  let name = path2;
+  let prefix2 = "";
+  if (Buffer.byteLength(name) > 100) {
+    const cut = path2.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).filter((p) => p !== path2 && Buffer.byteLength(p) <= 155 && Buffer.byteLength(path2.slice(p.length + 1)) <= 100).pop();
+    if (cut === void 0) throw new Error(`${path2} is too long for a tar header`);
+    prefix2 = cut;
+    name = path2.slice(cut.length + 1);
+  }
+  const h = Buffer.alloc(512);
+  const put = (text, at, len) => void h.write(text.slice(0, len), at, "latin1");
+  const octal = (n, len) => `${n.toString(8).padStart(len - 1, "0")}\0`;
+  put(name, 0, 100);
+  put(octal(420, 8), 100, 8);
+  put(octal(0, 8), 108, 8);
+  put(octal(0, 8), 116, 8);
+  put(octal(size, 12), 124, 12);
+  put(octal(0, 12), 136, 12);
+  put("        ", 148, 8);
+  put("0", 156, 1);
+  put("ustar\0", 257, 6);
+  put("00", 263, 2);
+  put(prefix2, 345, 155);
+  let sum = 0;
+  for (const b of h) sum += b;
+  put(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8);
+  return h;
+}
+function packRunner(files) {
+  const parts = [];
+  for (const rel of [...files.keys()].sort(byBytes)) {
+    const data = files.get(rel);
+    parts.push(tarHeader(rel, data.length), data, Buffer.alloc((512 - data.length % 512) % 512));
+  }
+  parts.push(Buffer.alloc(1024));
+  const gz = gzipSync4(Buffer.concat(parts), { level: 9 });
+  gz.fill(0, 4, 8);
+  gz[9] = 3;
+  return gz;
+}
+
+// src/commands/upgrade.ts
+var UPGRADE_BRANCH2 = "factory/update";
+var WORKFLOW_DIR = ".github/workflows/";
+var gitBlobSha = (bytes) => createHash3("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+var lf2 = (text) => text.replace(/\r\n/g, "\n");
+var decode2 = (blob) => Buffer.from(blob.content ?? "", blob.encoding === "base64" ? "base64" : "utf8");
+async function runUpgrade(opts) {
+  const { gh, repoDir, defaultBranch } = opts;
+  const store = new FactoryStore(gh);
+  const upstream = readTrustedFactoryRepo(repoDir);
+  if (!upstream) return { status: "skipped: the factory's own repository is not named in factory-schedule.yml" };
+  const versionFile = join23(repoDir, ".factory", "bin", "VERSION");
+  if (!existsSync15(versionFile)) return { status: "skipped: no installed version found" };
+  const installed = readFileSync14(versionFile, "utf8").trim();
+  const finished = await mergeOpenUpgrade(gh, defaultBranch);
+  const release = await gh.get(`repos/${upstream}/releases/latest`).catch(() => null);
+  const tag = release?.tag_name;
+  if (!tag) return { status: `${finished ?? "nothing to do"}; ${upstream} has no release yet` };
+  const tree = await gh.get(`repos/${upstream}/git/trees/${encodeURIComponent(tag)}?recursive=1`);
+  if (tree.truncated || !tree.tree) throw new Error(`The file list of ${upstream} at ${tag} was too long to read.`);
+  const blobs = new Map(tree.tree.filter((e) => e.type === "blob").map((e) => [e.path, e.sha]));
+  const read = async (path2) => {
+    const sha = blobs.get(path2);
+    if (!sha) throw new Error(`The release ${tag} of ${upstream} has no ${path2}.`);
+    return decode2(await gh.get(`repos/${upstream}/git/blobs/${sha}`));
+  };
+  const shippedVersion = lf2((await read("cli/runner/VERSION")).toString("utf8")).trim();
+  if (compareVersions(shippedVersion, installed) < 0) return { status: `${finished ?? "nothing to do"}; this factory (${installed.split(/\s+/)[0]}) is newer than the release ${tag}` };
+  const sameRunner = shippedVersion === installed;
+  const wanted = /* @__PURE__ */ new Map();
+  const mode = /* @__PURE__ */ new Map();
+  for (const f of ["bsf", "bsf.cmd", "VERSION"]) wanted.set(`.factory/bin/${f}`, await read(`cli/runner/${f}`));
+  mode.set(".factory/bin/bsf", "100755");
+  if (blobs.has("cli/assets/MANIFEST")) wanted.set(".factory/bin/MANIFEST", await read("cli/assets/MANIFEST"));
+  for (const path2 of blobs.keys()) {
+    const prompt = /^cli\/assets\/prompts\/([\w.-]+)$/.exec(path2);
+    if (prompt) wanted.set(`.factory/prompts/${prompt[1]}`, await read(path2));
+  }
+  if (!sameRunner) {
+    const files = /* @__PURE__ */ new Map();
+    for (const path2 of blobs.keys()) {
+      if (path2 === "cli/runner/bsf.mjs" || path2.startsWith("cli/runner/schema/")) files.set(path2.slice("cli/runner/".length), await read(path2));
+    }
+    const digest = shippedVersion.split(/\s+/)[1] ?? "";
+    if (!/^[0-9a-f]{12,}$/.test(digest) || !runnerTreeDigest(files).startsWith(digest)) {
+      throw new Error(`The runner in release ${tag} does not match the digest its VERSION file records, so it was not installed.`);
+    }
+    wanted.set(".factory/bin/runner.tgz", packRunner(files));
+  }
+  const defaultHead = await gh.get(`repos/${gh.repo}/commits/${encodeURIComponent(defaultBranch)}`);
+  const current = async (path2) => {
+    const blob = await gh.get(`repos/${gh.repo}/contents/${path2}?ref=${defaultHead.sha}`).catch(() => null);
+    return blob ? { sha: blob.sha, text: decode2(blob).toString("utf8") } : null;
+  };
+  for (const path2 of blobs.keys()) {
+    const wf = /^cli\/assets\/workflows\/(factory-[\w.-]+\.ya?ml)$/.exec(path2);
+    if (!wf) continue;
+    const dest = `${WORKFLOW_DIR}${wf[1]}`;
+    const now = await current(dest);
+    wanted.set(dest, Buffer.from(renderShippedFile(lf2((await read(path2)).toString("utf8")), { upstream, defaultBranch, current: now?.text ?? null })));
+  }
+  const changes = [];
+  for (const [path2, bytes] of wanted) {
+    if (path2 === ".factory/bin/runner.tgz") {
+      changes.push({ path: path2, bytes });
+      continue;
+    }
+    const now = await current(path2);
+    if (now === null || now.sha !== gitBlobSha(bytes)) changes.push({ path: path2, bytes });
+  }
+  const workflowFiles = changes.filter((c) => c.path.startsWith(WORKFLOW_DIR));
+  const mine = changes.filter((c) => !c.path.startsWith(WORKFLOW_DIR));
+  const version = shippedVersion.split(/\s+/)[0];
+  await recordPending(store, workflowFiles.length === 0 ? null : {
+    version,
+    upstream,
+    ref: tag,
+    files: workflowFiles.map((c) => c.path).sort(),
+    noticed_at: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const waiting = workflowFiles.length === 0 ? "" : ` ${workflowFiles.length} workflow file(s) wait for the Update button on the dashboard.`;
+  if (mine.length === 0) return { status: `${finished ?? "up to date"} (${version}).${waiting}`.trim() };
+  const waitingPr = await openUpgrade(gh);
+  if (waitingPr?.sha) {
+    const onBranch = await gh.get(`repos/${gh.repo}/contents/.factory/bin/VERSION?ref=${waitingPr.sha}`).then((b) => lf2(decode2(b).toString("utf8")).trim(), () => "");
+    if (onBranch === shippedVersion) return { status: `${finished ?? `upgrade pull request #${waitingPr.number} is waiting for its checks`}.${waiting}`, pr: waitingPr.number };
+  }
+  const from = installed.split(/\s+/)[0] ?? "";
+  const pr = await writeUpgradePull({ gh, defaultBranch, defaultHead, files: mine, mode, from, to: version, waitingWorkflows: workflowFiles.length });
+  return { status: `opened upgrade pull request #${pr} for ${version}.${waiting}`, pr };
+}
+async function recordPending(store, pending) {
+  const state = await store.readState();
+  const had = state.workflow_update;
+  const same = had !== void 0 && pending !== null && had.version === pending.version && had.ref === pending.ref && had.files.join() === pending.files.join();
+  if (same || had === void 0 && pending === null) return;
+  await store.setWorkflowUpdate(pending);
+}
+async function writeUpgradePull(a) {
+  const { gh } = a;
+  const entries = [];
+  for (const f of a.files) {
+    const blob = await gh.send("POST", `repos/${gh.repo}/git/blobs`, { content: f.bytes.toString("base64"), encoding: "base64" });
+    entries.push({ path: f.path, mode: a.mode.get(f.path) ?? "100644", type: "blob", sha: blob.sha });
+  }
+  const tree = await gh.send("POST", `repos/${gh.repo}/git/trees`, { base_tree: a.defaultHead.commit.tree.sha, tree: entries });
+  const commit = await gh.send("POST", `repos/${gh.repo}/git/commits`, {
+    message: `Update the factory to ${a.to}`,
+    tree: tree.sha,
+    parents: [a.defaultHead.sha]
+  });
+  const ref = `heads/${UPGRADE_BRANCH2}`;
+  const exists = await gh.get(`repos/${gh.repo}/git/ref/${ref}`).then(() => true, () => false);
+  if (exists) await gh.send("PATCH", `repos/${gh.repo}/git/refs/${ref}`, { sha: commit.sha, force: true });
+  else await gh.send("POST", `repos/${gh.repo}/git/refs`, { ref: `refs/${ref}`, sha: commit.sha });
+  const body = [
+    `## Update the factory${a.from ? ` from ${a.from}` : ""} to ${a.to}`,
+    "",
+    "The factory found a newer version of itself and prepared this change by itself.",
+    "It only changes the factory's own files: the runner in `.factory/bin` and the prompts in `.factory/prompts`.",
+    "Your settings, guardrails and test machine are not touched.",
+    ...a.waitingWorkflows > 0 ? ["", `${a.waitingWorkflows} workflow file(s) also changed. GitHub does not let the factory edit those, so the dashboard shows an Update button that finishes them with your own sign-in.`] : [],
+    "",
+    "The factory checks this change and merges it once the checks pass."
+  ].join("\n");
+  const title = `Update the factory to ${a.to}`;
+  const open = await gh.get(`repos/${gh.repo}/pulls?state=open&head=${encodeURIComponent(`${gh.repo.split("/")[0]}:${UPGRADE_BRANCH2}`)}`);
+  let pr = open[0];
+  if (pr) await gh.send("PATCH", `repos/${gh.repo}/pulls/${pr.number}`, { title, body });
+  else pr = await gh.send("POST", `repos/${gh.repo}/pulls`, { title, body, head: UPGRADE_BRANCH2, base: a.defaultBranch });
+  if (pr.node_id) {
+    await gh.send("POST", "graphql", {
+      query: "mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { number } } }",
+      variables: { id: pr.node_id }
+    }).catch(() => void 0);
+  }
+  return pr.number;
+}
+async function openUpgrade(gh) {
+  const open = await gh.get(
+    `repos/${gh.repo}/pulls?state=open&head=${encodeURIComponent(`${gh.repo.split("/")[0]}:${UPGRADE_BRANCH2}`)}`
+  ).catch(() => []);
+  const pr = open[0];
+  return pr ? { number: pr.number, ...pr.head?.sha ? { sha: pr.head.sha } : {}, ...pr.base?.ref ? { base: pr.base.ref } : {} } : null;
+}
+async function mergeOpenUpgrade(gh, defaultBranch) {
+  const pr = await openUpgrade(gh);
+  if (!pr?.sha || pr.base && pr.base !== defaultBranch) return null;
+  const runs = (await gh.get(`repos/${gh.repo}/commits/${pr.sha}/check-runs?per_page=100`).catch(() => ({ check_runs: [] }))).check_runs ?? [];
+  const unfinished = runs.some((r) => r.status !== "completed");
+  const failed = runs.some((r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? ""));
+  const cleared = runs.some((r) => r.name === "Factory-Clear" && r.conclusion === "success");
+  if (failed) return `upgrade pull request #${pr.number} has a failing check and was left for a person`;
+  if (unfinished || !cleared) return `upgrade pull request #${pr.number} is still being checked`;
+  try {
+    await gh.send("PUT", `repos/${gh.repo}/pulls/${pr.number}/merge`, { merge_method: "squash" });
+    await gh.send("DELETE", `repos/${gh.repo}/git/refs/heads/${UPGRADE_BRANCH2}`).catch(() => void 0);
+    return `merged upgrade pull request #${pr.number}`;
+  } catch {
+    return `upgrade pull request #${pr.number} passed its checks but GitHub wants more before it merges`;
+  }
+}
+
+// src/commands/schedule.ts
+var JOB_BY_POSITION = ["garden", "harden", "upgrade", "sandbox"];
+function jobForCron(repoDir, cron) {
+  const wf = join24(repoDir, ".github", "workflows", "factory-schedule.yml");
+  if (!existsSync16(wf)) return null;
+  const at = cronsOf(readFileSync15(wf, "utf8")).indexOf(cron.trim());
+  return at < 0 ? null : JOB_BY_POSITION[at] ?? null;
 }
 function sandboxFilesTouched(repoDir, before) {
   if (!before || /^0+$/.test(before)) return "true";
@@ -25966,7 +26247,7 @@ function supervisorBooter(repoDir) {
 }
 async function runSandboxCheck(opts) {
   const store = new FactoryStore(opts.gh);
-  if (!existsSync14(join22(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no test machine recipe" };
+  if (!existsSync16(join24(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no test machine recipe" };
   const machine = opts.sandbox ?? supervisorBooter(opts.repoDir);
   try {
     await machine.boot();
@@ -25991,8 +26272,7 @@ async function runScheduleJob(opts) {
   const config = loadFactoryConfig(opts.repoDir);
   const state = await store.readState();
   if (opts.job === "upgrade") {
-    const trusted = readTrustedFactoryRepo(opts.repoDir);
-    return { status: trusted ? `checked trusted release source ${trusted}` : "skipped: FACTORY_REPOSITORY not found" };
+    return await runUpgrade({ gh: opts.gh, repoDir: opts.repoDir, defaultBranch: opts.defaultBranch });
   }
   if (opts.job === "garden") {
     if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {
@@ -26206,11 +26486,26 @@ async function handlePrReviewRevision(opts) {
   });
   return { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` };
 }
+async function failingWorkflowName(gh, suiteId, fallback) {
+  if (suiteId === void 0 || !Number.isInteger(suiteId) || suiteId <= 0) return /^factory-/i.test(fallback) ? null : fallback;
+  let runs = [];
+  try {
+    runs = (await gh.get(`repos/${gh.repo}/actions/runs?check_suite_id=${suiteId}&per_page=30`)).workflow_runs ?? [];
+  } catch {
+    return /^factory-/i.test(fallback) ? null : fallback;
+  }
+  const isFactory = (r) => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || /^factory-/i.test(r.name ?? "");
+  const failed = runs.filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out");
+  const theirs = failed.filter((r) => !isFactory(r));
+  if (theirs.length > 0) return theirs.map((r) => r.name || (r.path ?? "").split("/").pop() || fallback).join(", ");
+  return failed.length > 0 ? null : fallback;
+}
 async function handleMainlineCiFailure(opts) {
-  if (/^factory-/i.test(opts.suiteName)) return { created: false };
+  const workflow = await failingWorkflowName(opts.gh, opts.suiteId, opts.suiteName);
+  if (workflow === null) return { created: false };
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
-  const title = `Fix failing CI check: ${opts.suiteName}`;
+  const title = `Fix failing CI check: ${workflow}`;
   if (state.open_items.some((i) => i.title === title && i.status !== "merged" && i.status !== "dropped")) return { created: false };
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const id = `wi_${ulid()}`;
@@ -26223,7 +26518,7 @@ async function handleMainlineCiFailure(opts) {
     issue: null,
     pr: null,
     branch: null,
-    spec_markdown: `Mainline CI suite **${opts.suiteName}** failed on commit \`${opts.headSha}\`. Diagnose and fix the root cause.`,
+    spec_markdown: `Mainline CI workflow **${workflow}** failed on commit \`${opts.headSha}\`. Diagnose and fix the root cause.`,
     spec_version: 1,
     agreed_at: now,
     attempts: 0,
@@ -26240,6 +26535,14 @@ async function handleMainlineCiFailure(opts) {
   });
   return { created: true, workItemId: id };
 }
+async function readPullSettled(gh, number, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), tries = 5) {
+  let pr = await gh.get(`repos/${gh.repo}/pulls/${number}`);
+  for (let i = 1; i < tries && pr.merged !== true && pr.state !== "closed" && (pr.mergeable === null || pr.mergeable === void 0); i++) {
+    await sleep(2e3 * i);
+    pr = await gh.get(`repos/${gh.repo}/pulls/${number}`);
+  }
+  return pr;
+}
 async function handleMainlinePush(opts) {
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
@@ -26251,7 +26554,7 @@ async function handleMainlinePush(opts) {
     const prNum = item.pr;
     let pr;
     try {
-      pr = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${prNum}`);
+      pr = await readPullSettled(opts.gh, prNum, opts.sleep);
     } catch {
       continue;
     }
@@ -26308,14 +26611,83 @@ async function handleMainlinePush(opts) {
   return { syncedMerged, conflictDispatched };
 }
 
+// src/sandbox/plan.ts
+import { execFileSync as execFileSync11 } from "node:child_process";
+import { createHash as createHash4, randomBytes as randomBytes4 } from "node:crypto";
+import { existsSync as existsSync17, readFileSync as readFileSync16 } from "node:fs";
+import { join as join25 } from "node:path";
+var MAX_JOB_MINUTES = 360;
+var SETUP_MARGIN_MINUTES = 20;
+var DEFAULT_MINUTES = 90;
+function jobMinutes(limits) {
+  const seconds = 2 * limits.step_time_budget_sec * limits.max_attempts;
+  return Math.min(MAX_JOB_MINUTES, Math.ceil(seconds / 60) + SETUP_MARGIN_MINUTES);
+}
+function trackedFiles(repoDir) {
+  try {
+    return execFileSync11("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+function planSandbox(repoDir) {
+  let runsOn = JSON.stringify("ubuntu-latest");
+  let cachePaths = [];
+  let cacheKey = "none";
+  try {
+    const recipe = loadSandboxRecipe(repoDir);
+    runsOn = JSON.stringify(recipe.runs_on);
+    cachePaths = recipe.caches.filter((p) => !/[\r\n]/.test(p));
+    if (cachePaths.length > 0) {
+      const hash = createHash4("sha256");
+      hash.update(readFileSync16(join25(repoDir, ".factory", "sandbox", "sandbox.json")));
+      const matched = trackedFiles(repoDir).filter((f) => recipe.cache_inputs.some((p) => minimatch(f, p, { dot: true }) || f === p)).sort();
+      for (const f of matched) {
+        const file = join25(repoDir, f);
+        if (existsSync17(file)) hash.update(`
+${f}
+`).update(readFileSync16(file));
+      }
+      cacheKey = hash.digest("hex").slice(0, 32);
+    }
+  } catch {
+    runsOn = JSON.stringify("ubuntu-latest");
+    cachePaths = [];
+    cacheKey = "none";
+  }
+  let timeoutMinutes = DEFAULT_MINUTES;
+  try {
+    const config = loadFactoryConfig(repoDir);
+    timeoutMinutes = jobMinutes(config.limits);
+    if (2 * config.limits.step_time_budget_sec * config.limits.max_attempts / 60 + SETUP_MARGIN_MINUTES > MAX_JOB_MINUTES) {
+      process.stderr.write(`The settings allow more than ${MAX_JOB_MINUTES / 60} hours of work per item, which is the most GitHub gives one job. A run that long would be cut off by GitHub, not stopped by the factory. Lower the time per step or the number of attempts.
+`);
+    }
+  } catch {
+  }
+  return { runsOn, cachePaths, cacheKey, timeoutMinutes };
+}
+function planOutput(plan) {
+  const delimiter2 = `bsf_${randomBytes4(8).toString("hex")}`;
+  return [
+    `runs_on=${plan.runsOn}`,
+    `cache_key=${plan.cacheKey}`,
+    `timeout_minutes=${plan.timeoutMinutes}`,
+    `cache_paths<<${delimiter2}`,
+    ...plan.cachePaths,
+    delimiter2,
+    ""
+  ].join("\n");
+}
+
 // src/chat/issue-event.ts
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 function readIssueEvent(env, policy) {
   const name = env["GITHUB_EVENT_NAME"];
   if (name !== "issues" && name !== "issue_comment") return null;
   const file = env["GITHUB_EVENT_PATH"];
   if (!file) return { skip: "The event details are missing." };
-  const payload = JSON.parse(readFileSync14(file, "utf8"));
+  const payload = JSON.parse(readFileSync17(file, "utf8"));
   if (payload.issue?.pull_request) return { skip: "Pull request comments are handled by the review flow." };
   const wanted = name === "issues" ? "opened" : "created";
   if (payload.action !== wanted) return { skip: `Nothing to answer for a "${payload.action}" event.` };
@@ -26330,16 +26702,16 @@ function readIssueEvent(env, policy) {
 }
 
 // src/local/memex-sync.ts
-import { execFileSync as execFileSync11 } from "node:child_process";
-import { chmodSync as chmodSync3, existsSync as existsSync17, mkdirSync as mkdirSync14, readFileSync as readFileSync16, writeFileSync as writeFileSync15 } from "node:fs";
+import { execFileSync as execFileSync12 } from "node:child_process";
+import { chmodSync as chmodSync3, existsSync as existsSync20, mkdirSync as mkdirSync14, readFileSync as readFileSync19, writeFileSync as writeFileSync15 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { dirname as dirname4, join as join25, resolve as resolve3 } from "node:path";
+import { dirname as dirname4, join as join28, resolve as resolve3 } from "node:path";
 
 // src/commands/local-hook.ts
-import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync as appendFileSync3, existsSync as existsSync15, mkdirSync as mkdirSync12, readFileSync as readFileSync15, rmSync as rmSync12, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import { appendFileSync as appendFileSync3, existsSync as existsSync18, mkdirSync as mkdirSync12, readFileSync as readFileSync18, rmSync as rmSync12, statSync as statSync3, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname3, join as join23 } from "node:path";
+import { dirname as dirname3, join as join26 } from "node:path";
 
 // src/commands/corrections.ts
 function redact(text) {
@@ -26450,22 +26822,22 @@ function captureLocal(input, who, now) {
     send: true,
     why: verdict.why,
     record,
-    key: createHash2("sha256").update(record.text).digest("hex").slice(0, 16)
+    key: createHash5("sha256").update(record.text).digest("hex").slice(0, 16)
   };
 }
 var SAID_CAP_BYTES = 20 * 1024 * 1024;
-var saidPath = (repo, home = homedir4()) => join23(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+var saidPath = (repo, home = homedir4()) => join26(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
 function forgetSaid(path2) {
-  if (!existsSync15(path2)) return false;
+  if (!existsSync18(path2)) return false;
   rmSync12(path2, { force: true });
   return true;
 }
 var SEEN_CAP = 500;
-var seenPath = (home = homedir4()) => join23(home, ".cache", "bsf", "sent-corrections.json");
+var seenPath = (home = homedir4()) => join26(home, ".cache", "bsf", "sent-corrections.json");
 function readSent(path2 = seenPath()) {
   let doc;
   try {
-    doc = JSON.parse(readFileSync15(path2, "utf8"));
+    doc = JSON.parse(readFileSync18(path2, "utf8"));
   } catch {
     return [];
   }
@@ -26507,11 +26879,11 @@ function renderSent(sent) {
 }
 
 // src/local/memex-bin.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import { spawn as spawn5 } from "node:child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync16, mkdirSync as mkdirSync13, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync19, mkdirSync as mkdirSync13, readdirSync as readdirSync5, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir5, tmpdir as tmpdir11 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join27 } from "node:path";
 var MEMEX_VERSION = "0.36.0";
 var MEMEX_ASSETS = [
   { platform: "win32", arch: "x64", file: "memex-0.36.0-windows-x86_64.zip", sha256: "f834c651c27f5b4d0a17ba36d791841c262986c4f04cd7b3cf89bf83b74d5afe" },
@@ -26534,14 +26906,14 @@ function runCmd(bin, args) {
   });
 }
 async function memexVersionOk(binary) {
-  if (!existsSync16(binary)) return false;
+  if (!existsSync19(binary)) return false;
   const r = await runCmd(binary, ["--version"]);
   return r.code === 0 && r.stdout.includes(MEMEX_VERSION);
 }
 function findBinary(dir) {
   const target = process.platform === "win32" ? "memex.exe" : "memex";
   for (const e of readdirSync5(dir, { withFileTypes: true })) {
-    const full = join24(dir, e.name);
+    const full = join27(dir, e.name);
     if (e.isDirectory()) {
       const nested = findBinary(full);
       if (nested) return nested;
@@ -26550,17 +26922,17 @@ function findBinary(dir) {
   return null;
 }
 async function ensureMemex(home = homedir5()) {
-  const dir = join24(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join24(dir, process.platform === "win32" ? "memex.exe" : "memex");
+  const dir = join27(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join27(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
   const asset = memexAsset(process.platform, process.arch);
   if (!asset) throw new Error(`memex ${MEMEX_VERSION} has no prebuilt binary for ${process.platform}/${process.arch}`);
   mkdirSync13(dir, { recursive: true });
-  const archive = join24(tmpdir11(), asset.file);
+  const archive = join27(tmpdir11(), asset.file);
   const response = await fetch(`https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`);
   if (!response.ok) throw new Error(`memex download failed: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  const digest = createHash3("sha256").update(bytes).digest("hex");
+  const digest = createHash6("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) throw new Error(`memex sha256 mismatch: got ${digest}, expected ${asset.sha256}`);
   writeFileSync14(archive, bytes);
   await runCmd("tar", ["-xf", archive, "-C", dir]);
@@ -26576,12 +26948,12 @@ async function ensureMemex(home = homedir5()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
-var consentFilePath = (home = homedir6()) => join25(home, ".config", "bsf", "local-hook.json");
+var consentFilePath = (home = homedir6()) => join28(home, ".config", "bsf", "local-hook.json");
 function readLocalConsents(home = homedir6()) {
   const file = consentFilePath(home);
-  if (!existsSync17(file)) return [];
+  if (!existsSync20(file)) return [];
   try {
-    const parsed = JSON.parse(readFileSync16(file, "utf8"));
+    const parsed = JSON.parse(readFileSync19(file, "utf8"));
     return Array.isArray(parsed.consents) ? parsed.consents : [];
   } catch {
     return [];
@@ -26595,18 +26967,18 @@ function writeLocalConsents(consents, home = homedir6()) {
 }
 function resolveGitHooksDir(repoPath) {
   try {
-    const custom = execFileSync11("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const custom = execFileSync12("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
-  return join25(repoPath, ".git", "hooks");
+  return join28(repoPath, ".git", "hooks");
 }
 function removeGitHookBlock(content) {
   return content.replace(new RegExp(`\\r?\\n?${HOOK_START}[\\s\\S]*?${HOOK_END}\\r?\\n?`, "g"), "\n");
 }
 function injectGitHook(hookFile, snippet) {
   mkdirSync14(dirname4(hookFile), { recursive: true });
-  const existing = existsSync17(hookFile) ? readFileSync16(hookFile, "utf8") : "#!/bin/sh\n";
+  const existing = existsSync20(hookFile) ? readFileSync19(hookFile, "utf8") : "#!/bin/sh\n";
   const next = `${removeGitHookBlock(existing).trimEnd()}
 
 ${HOOK_START}
@@ -26627,9 +26999,9 @@ function installLocalHook(opts) {
   const hooksDir = resolveGitHooksDir(absRepo);
   const launcher = "./.factory/bin/bsf";
   const posixRepo = absRepo.replace(/\\/g, "/");
-  injectGitHook(join25(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
+  injectGitHook(join28(hooksDir, "post-commit"), `if [ -x "${launcher}" ]; then ("${launcher}" local-hook --sync --repo "${opts.repo}" --repo-path "${posixRepo}" >/dev/null 2>&1 &); fi`);
   if (opts.withChecks) {
-    injectGitHook(join25(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
+    injectGitHook(join28(hooksDir, "pre-push"), `if [ -x "${launcher}" ]; then "${launcher}" check-local || exit 1; fi`);
   }
   return `Installed universal memex local-hook for ${opts.repo} (covers all 21+ harnesses via background git hook).`;
 }
@@ -26638,9 +27010,9 @@ function uninstallLocalHook(repoPath, home = homedir6()) {
   writeLocalConsents(readLocalConsents(home).filter((c) => resolve3(c.repoPath) !== absRepo), home);
   const hooksDir = resolveGitHooksDir(absRepo);
   for (const name of ["post-commit", "pre-push"]) {
-    const file = join25(hooksDir, name);
-    if (!existsSync17(file)) continue;
-    writeFileSync15(file, removeGitHookBlock(readFileSync16(file, "utf8")), "utf8");
+    const file = join28(hooksDir, name);
+    if (!existsSync20(file)) continue;
+    writeFileSync15(file, removeGitHookBlock(readFileSync19(file, "utf8")), "utf8");
   }
   return `Removed local-hook for ${absRepo}.`;
 }
@@ -26677,12 +27049,12 @@ async function syncMemexCorrections(opts) {
   }
   if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
   try {
-    execFileSync11(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
+    execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
   } catch {
   }
   let sessionsRaw = "[]";
   try {
-    sessionsRaw = execFileSync11(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
+    sessionsRaw = execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
   } catch {
     return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" };
   }
@@ -26700,7 +27072,7 @@ async function syncMemexCorrections(opts) {
     if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
     let detailRaw = "";
     try {
-      detailRaw = execFileSync11(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
+      detailRaw = execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
     } catch {
       continue;
     }
@@ -26766,7 +27138,7 @@ function strFlag(flags, key) {
 function detectRepoSlug(cwd) {
   if (process.env["GITHUB_REPOSITORY"]) return process.env["GITHUB_REPOSITORY"];
   try {
-    const url = execFileSync12("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync13("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
     if (m?.[1]) return m[1];
   } catch {
@@ -26803,7 +27175,7 @@ function printHelp() {
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
-      "  bsf schedule --job garden|harden|upgrade|sandbox|all [--default-branch NAME]",
+      '  bsf schedule [--job garden|harden|upgrade|sandbox|all] [--cron "TIME"] [--default-branch NAME]',
       "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
@@ -26816,8 +27188,8 @@ function printHelp() {
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
-    const versionFile = join26(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
-    const out = existsSync18(versionFile) ? readFileSync17(versionFile, "utf8").trim() : VERSION;
+    const versionFile = join29(dirname5(fileURLToPath2(import.meta.url)), "VERSION");
+    const out = existsSync21(versionFile) ? readFileSync20(versionFile, "utf8").trim() : VERSION;
     process.stdout.write(`${out}
 `);
     return 0;
@@ -26830,7 +27202,7 @@ async function main() {
   const repoDir = strFlag(flags, "repo-path") ?? process.cwd();
   switch (cmd) {
     case "schema-surface": {
-      const frozenPath = join26(SCHEMA_DIR, SURFACE_FILE);
+      const frozenPath = join29(SCHEMA_DIR, SURFACE_FILE);
       const live = surfaceForDirectory(SCHEMA_DIR);
       if (flags["freeze"] === true) {
         const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -26839,7 +27211,7 @@ async function main() {
 `);
         return 0;
       }
-      if (!existsSync18(frozenPath)) {
+      if (!existsSync21(frozenPath)) {
         process.stderr.write(`${frozenPath} does not exist; run bsf schema-surface --freeze
 `);
         return 1;
@@ -26899,6 +27271,10 @@ async function main() {
     }
     case "sandbox": {
       const sub = positionals[1] ?? "checks";
+      if (sub === "plan") {
+        process.stdout.write(planOutput(planSandbox(repoDir)));
+        return 0;
+      }
       if (sub === "touched") {
         const touched = sandboxFilesTouched(repoDir, strFlag(flags, "before"));
         process.stdout.write(`${touched}
@@ -26965,7 +27341,7 @@ async function main() {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
         let isPublic = false;
         try {
-          const isPrivate = execFileSync12("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+          const isPrivate = execFileSync13("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
             cwd: repoDir,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
@@ -27152,6 +27528,7 @@ async function main() {
         const r = await handleMainlineCiFailure({
           gh,
           suiteName: strFlag(flags, "suite") ?? "CI",
+          ...strFlag(flags, "suite-id") !== void 0 ? { suiteId: Number(strFlag(flags, "suite-id")) } : {},
           headSha: strFlag(flags, "sha") ?? "",
           defaultBranch: strFlag(flags, "default-branch") ?? "main"
         });
@@ -27173,7 +27550,18 @@ async function main() {
     case "schedule": {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const gh = await makeGitHubClient(repo);
-      const job = strFlag(flags, "job") ?? "all";
+      const cron = strFlag(flags, "cron") ?? "";
+      let job = strFlag(flags, "job") ?? "";
+      if (job === "" && cron !== "") {
+        const found = jobForCron(repoDir, cron);
+        if (found === null) {
+          process.stdout.write(`schedule: nothing to do for the time "${cron}", it is not one of the times in factory-schedule.yml
+`);
+          return 0;
+        }
+        job = found;
+      }
+      if (job === "") job = "all";
       const defaultBranch = strFlag(flags, "default-branch") ?? "main";
       const jobs = job === "all" ? ["garden", "harden", "upgrade"] : [job];
       for (const j of jobs) {
@@ -27189,10 +27577,10 @@ async function main() {
       const pipeline = strFlag(flags, "pipeline") ?? "product_work";
       const specPath = strFlag(flags, "spec");
       const noLlm = Boolean(flags["no-llm"]);
-      const specMarkdown = specPath && existsSync18(specPath) ? readFileSync17(specPath, "utf8") : title;
-      const diffShort = execFileSync12("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffStatText = execFileSync12("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffExcerpt = execFileSync12("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const specMarkdown = specPath && existsSync21(specPath) ? readFileSync20(specPath, "utf8") : title;
+      const diffShort = execFileSync13("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync13("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync13("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
       const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
       const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
       const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
@@ -27265,8 +27653,8 @@ async function main() {
       const harness = resolveHarness(cfg);
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        const varsOut = execFileSync12("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
-        const secretsOut = execFileSync12("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const varsOut = execFileSync13("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const secretsOut = execFileSync13("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
         const missing = [];
         if (!/^FACTORY_APP_ID\b/m.test(varsOut)) missing.push("variable FACTORY_APP_ID");
         if (!/^FACTORY_APP_PRIVATE_KEY\b/m.test(secretsOut)) missing.push("secret FACTORY_APP_PRIVATE_KEY");
