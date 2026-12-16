@@ -7,7 +7,7 @@ export type Pipeline = "product_work" | "gardening" | "hardening" | "definition"
 
 export type GateVerdict = "pass" | "fail" | "skip" | "blocked";
 
-export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial";
+export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial" | "sandbox-repair";
 
 export type SessionPrivacy = "auto" | "always" | "never";
 

@@ -1,6 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { minimatch } from "minimatch";
 import type { WorkItemDoc } from "@bsf/shared";
+import { isBootError } from "../sandbox/boot.js";
+import { startSandboxRepair } from "../sandbox/repair-run.js";
+import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
@@ -13,7 +18,63 @@ export function readTrustedFactoryRepo(repoDir: string): string | null {
   return m?.[1] ?? null;
 }
 
-export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoDir: string; readonly job: "garden" | "harden" | "upgrade"; readonly defaultBranch: string }): Promise<{ readonly status: string; readonly workItemId?: string }> {
+export type ScheduleJob = "garden" | "harden" | "upgrade" | "sandbox";
+
+/**
+ * Whether a push changed the test machine's recipe, or a file its caches are built from. Answers
+ * "true" when it cannot tell, so a missing history never hides a break.
+ */
+export function sandboxFilesTouched(repoDir: string, before: string | undefined): "true" | "false" {
+  if (!before || /^0+$/.test(before)) return "true";
+  let changed: string[];
+  try {
+    changed = execFileSync("git", ["diff", "--name-only", before, "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split(/\r?\n/).filter(Boolean).map((f) => f.replace(/\\/g, "/"));
+  } catch {
+    return "true";
+  }
+  let watched: string[] = [];
+  try { watched = [...loadSandboxRecipe(repoDir).cache_inputs]; } catch { /* a missing or broken recipe is itself a change worth checking */ return "true"; }
+  const patterns = [".factory/sandbox/**", ...watched];
+  return changed.some((f) => patterns.some((p) => minimatch(f, p, { dot: true }) || f === p)) ? "true" : "false";
+}
+
+/** A machine the daily check can start. The real one is the sandbox supervisor; tests pass a fake. */
+export interface SandboxBooter {
+  boot(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+function supervisorBooter(repoDir: string): SandboxBooter {
+  const sup = new SandboxSupervisor(repoDir, loadSandboxRecipe(repoDir), parseSandboxSecretsEnv(process.env["FACTORY_SANDBOX_ENV"]));
+  return {
+    boot: async () => { await sup.runSetup(); await sup.startServices(); await sup.startDaemons(repoDir); },
+    stop: async () => { await sup.stopAll(); },
+  };
+}
+
+/** Starts the test machine as written. When it will not start, the same repair run that work uses fixes it, with no person waiting. */
+async function runSandboxCheck(opts: { readonly gh: GitHub; readonly repoDir: string; readonly defaultBranch: string; readonly sandbox?: SandboxBooter }): Promise<{ readonly status: string; readonly workItemId?: string }> {
+  const store = new FactoryStore(opts.gh);
+  if (!existsSync(join(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no test machine recipe" };
+  const machine = opts.sandbox ?? supervisorBooter(opts.repoDir);
+  try {
+    await machine.boot();
+    return { status: "the test machine starts" };
+  } catch (err) {
+    if (!isBootError(err)) throw err;
+    const r = await startSandboxRepair({
+      gh: opts.gh, store, defaultBranch: opts.defaultBranch,
+      failure: { stage: err.stage, subject: err.subject, detail: err.detail }, original: null,
+    });
+    return r.started ? { status: `the test machine does not start; started a fix (${r.repairItemId})`, workItemId: r.repairItemId! } : { status: "skipped: a fix for the test machine is already running" };
+  } finally {
+    await machine.stop().catch(() => undefined);
+  }
+}
+
+export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoDir: string; readonly job: ScheduleJob; readonly defaultBranch: string; readonly sandbox?: SandboxBooter }): Promise<{ readonly status: string; readonly workItemId?: string }> {
+  if (opts.job === "sandbox") return await runSandboxCheck(opts);
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
   const state = await store.readState();

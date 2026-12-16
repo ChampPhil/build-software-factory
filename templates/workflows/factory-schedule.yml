@@ -4,10 +4,12 @@ on:
   schedule:
     - cron: "0 6 * * *"
     - cron: "0 8 */2 * *"
+  push:
+    branches: [__DEFAULT_BRANCH__]
   workflow_dispatch:
     inputs:
       job:
-        description: "garden | harden | upgrade | all"
+        description: "garden | harden | upgrade | sandbox | all"
         required: false
         default: "all"
 
@@ -21,6 +23,7 @@ env:
 
 jobs:
   schedule:
+    if: github.event_name != 'push' && inputs.job != 'sandbox'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,4 +38,31 @@ jobs:
         run: |
           ./.factory/bin/bsf schedule \
             --job "${{ inputs.job || 'all' }}" \
+            --default-branch "__DEFAULT_BRANCH__"
+
+  # Starts the test machine from its recipe every day, and on a push that changes the recipe or a
+  # file its caches are built from. When it will not start, the same repair run that work uses fixes it.
+  sandbox:
+    if: github.event.schedule != '0 8 */2 * *' && (github.event_name != 'workflow_dispatch' || inputs.job == 'sandbox' || inputs.job == 'all')
+    runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Did this push change the test machine?
+        id: touched
+        if: github.event_name == 'push'
+        run: echo "value=$(./.factory/bin/bsf sandbox touched --before "${{ github.event.before }}")" >> "$GITHUB_OUTPUT"
+      - name: Start the test machine
+        if: github.event_name != 'push' || steps.touched.outputs.value == 'true'
+        env:
+          FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: |
+          ./.factory/bin/bsf schedule --job sandbox \
             --default-branch "__DEFAULT_BRANCH__"

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import type { SandboxCheck, SandboxDaemon, SandboxEditRecord, SandboxRecipe, SandboxService } from "@bsf/shared";
 import { assertValid } from "../lib/schema.js";
 import { redactValues } from "../lib/redact.js";
+import { BootError } from "./boot.js";
 
 /** Runs docker, and on failure says what docker said rather than only which command failed. */
 function docker(args: readonly string[], env: NodeJS.ProcessEnv, secrets: readonly string[]): void {
@@ -175,6 +176,11 @@ export async function runShellCommand(
   });
 }
 
+/** A ready check that never passed: the program stopped early, or it was still not answering at the deadline. */
+class ReadyFailure extends Error {
+  constructor(readonly how: "exited" | "timeout", message: string) { super(message); }
+}
+
 async function waitForReady(
   readyCommand: string,
   opts: {
@@ -191,7 +197,7 @@ async function waitForReady(
   while (Date.now() < deadline) {
     if (opts.proc && opts.proc.exitCode !== null) {
       const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
-      throw new Error(`Daemon exited early with code ${opts.proc.exitCode} before ready (${readyCommand})${tail ? `:\n${tail}` : ""}`);
+      throw new ReadyFailure("exited", `The app stopped with code ${opts.proc.exitCode} before it was ready (${readyCommand})${tail ? `:\n${tail}` : ""}`);
     }
     const res = await runShellCommand(readyCommand, { cwd: opts.cwd, env: opts.env, secrets: opts.secrets, timeoutMs: 15_000 });
     if (res.code === 0) return;
@@ -199,7 +205,7 @@ async function waitForReady(
     await new Promise((r) => setTimeout(r, 1_000));
   }
   const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
-  throw new Error(`Ready check timed out after ${opts.timeoutSec}s (${readyCommand}): ${lastErr}${tail ? `\n${tail}` : ""}`);
+  throw new ReadyFailure("timeout", `The ready check did not pass within ${opts.timeoutSec}s (${readyCommand}): ${lastErr}${tail ? `\n${tail}` : ""}`);
 }
 
 export class SandboxSupervisor {
@@ -250,7 +256,7 @@ export class SandboxSupervisor {
         last = await runShellCommand(cmd, { cwd: this.repoDir, env: this.env, secrets: this.secretValues, timeoutMs: 900_000 });
         if (last.code === 0) break;
       }
-      if (!last || last.code !== 0) throw new Error(`Sandbox setup failed (${cmd}):\n${last?.stderr || last?.stdout || "unknown"}`);
+      if (!last || last.code !== 0) throw new BootError("setup", `Command: ${cmd}\n${last?.stderr || last?.stdout || "no output"}`, cmd.slice(0, 80));
     }
   }
 
@@ -279,19 +285,31 @@ export class SandboxSupervisor {
         }
       }
       args.push(svc.image);
-      pullImage(svc.image, this.secretValues);
-      docker(args, { ...process.env, ...passedByName }, this.secretValues);
+      try {
+        pullImage(svc.image, this.secretValues);
+      } catch (err) {
+        throw new BootError("service_download", err instanceof Error ? err.message : String(err), svc.name);
+      }
+      try {
+        docker(args, { ...process.env, ...passedByName }, this.secretValues);
+      } catch (err) {
+        throw new BootError("service_ready", `Docker could not start "${svc.name}": ${err instanceof Error ? err.message : String(err)}`, svc.name);
+      }
       this.dockerContainers.push(cname);
     } else if (svc.command) {
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
     }
-    await waitForReady(svc.ready, { cwd: this.repoDir, env: mergedEnv, secrets: this.secretValues, timeoutSec: svc.timeout_sec ?? 60 });
+    try {
+      await waitForReady(svc.ready, { cwd: this.repoDir, env: mergedEnv, secrets: this.secretValues, timeoutSec: svc.timeout_sec ?? 60 });
+    } catch (err) {
+      throw new BootError("service_ready", err instanceof Error ? err.message : String(err), svc.name);
+    }
   }
 
   async startDaemons(workDir = this.repoDir): Promise<void> {
     if (this.recipe.seed) {
       const seedRes = await runShellCommand(this.recipe.seed, { cwd: workDir, env: this.env, secrets: this.secretValues, timeoutMs: 300_000 });
-      if (seedRes.code !== 0) throw new Error(`Sandbox seed failed (${this.recipe.seed}): ${seedRes.stderr || seedRes.stdout}`);
+      if (seedRes.code !== 0) throw new BootError("seed", `Command: ${this.recipe.seed}\n${seedRes.stderr || seedRes.stdout || "no output"}`);
     }
     for (const d of this.recipe.daemons) await this.startOneDaemon(d, workDir);
   }
@@ -301,14 +319,19 @@ export class SandboxSupervisor {
     const mergedEnv = { ...this.env, ...(d.env ?? {}) };
     this.spawnBackground(d.name, d.start, cwd, mergedEnv);
     const proc = this.daemonProcs.get(d.name);
-    await waitForReady(d.ready, {
-      cwd,
-      env: mergedEnv,
-      secrets: this.secretValues,
-      timeoutSec: d.timeout_sec ?? 90,
-      ...(proc ? { proc } : {}),
-      getLogs: () => this.logsOf(d.name),
-    });
+    try {
+      await waitForReady(d.ready, {
+        cwd,
+        env: mergedEnv,
+        secrets: this.secretValues,
+        timeoutSec: d.timeout_sec ?? 90,
+        ...(proc ? { proc } : {}),
+        getLogs: () => this.logsOf(d.name),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new BootError(err instanceof ReadyFailure && err.how === "exited" ? "app_start" : "app_ready", message, d.name);
+    }
   }
 
   private spawnBackground(name: string, command: string, cwd: string, env: Record<string, string>): void {

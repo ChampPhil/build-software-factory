@@ -27,7 +27,7 @@
     "id": { "$ref": "_common.json#/$defs/runId" },
     "work_item": { "$ref": "_common.json#/$defs/workItemId" },
     "pipeline": { "$ref": "_common.json#/$defs/pipeline" },
-    "mode": { "type": "string", "enum": ["standard", "tournament", "pr-revision", "setup-trial"] },
+    "mode": { "type": "string", "enum": ["standard", "tournament", "pr-revision", "setup-trial", "sandbox-repair"] },
     "pr": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
     "issue": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
     "head_sha": { "oneOf": [{ "$ref": "_common.json#/$defs/gitSha" }, { "type": "null" }] },

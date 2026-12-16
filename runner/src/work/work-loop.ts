@@ -26,6 +26,11 @@ import {
   unsealSessionBlob,
 } from "../isolate/agent-runner.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
+import { isBootError } from "../sandbox/boot.js";
+import { REPAIR_STAGE_LABEL } from "../sandbox/repair.js";
+import { runSandboxRepairItem, startSandboxRepair } from "../sandbox/repair-run.js";
+import { pushToOrigin } from "../lib/git-push.js";
+import type { WorkRunResult } from "./run-result.js";
 import {
   checkDiffPolicy,
   loadGuardrails,
@@ -150,8 +155,14 @@ function builderFailure(
   return null;
 }
 
-export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
+export async function runWorkSupervisor(opts: WorkRunOptions): Promise<WorkRunResult> {
   try {
+    if (opts.mode === "sandbox-repair") {
+      return await runSandboxRepairItem({
+        gh: opts.gh, repoDir: opts.repoDir, workItemId: opts.workItemId,
+        anthropicApiKey: opts.anthropicApiKey, sandboxEnvRaw: opts.sandboxEnvRaw, actionsRunId: opts.actionsRunId,
+      });
+    }
     return await superviseWorkItem(opts);
   } catch (err) {
     // Whatever stopped the run, including a check made before it started, the item must not stay "queued".
@@ -161,7 +172,7 @@ export async function runWorkSupervisor(opts: WorkRunOptions): Promise<RunDoc> {
   }
 }
 
-async function superviseWorkItem(opts: WorkRunOptions): Promise<RunDoc> {
+async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
   const startedAt = new Date();
   const runId = `run_${ulid()}`;
   const store = new FactoryStore(opts.gh);
@@ -312,9 +323,39 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<RunDoc> {
       try { gitOut(opts.repoDir, ["checkout", "-B", workBranch]); } catch { /* ignore */ }
 
       // Always run setup on the host VM where checks and static/formal guardrails execute.
-      await supervisor.runSetup();
-      await supervisor.startServices();
-      await supervisor.startDaemons(opts.repoDir);
+      try {
+        await supervisor.runSetup();
+        await supervisor.startServices();
+        await supervisor.startDaemons(opts.repoDir);
+      } catch (err) {
+        if (!isBootError(err)) throw err;
+        // The test machine will not start. A repair run fixes the recipe, then this work starts again.
+        live.setStage(REPAIR_STAGE_LABEL);
+        await live.flush();
+        await supervisor.stopAll();
+        await startSandboxRepair({
+          gh: opts.gh, store, defaultBranch: baseBranch,
+          failure: { stage: err.stage, subject: err.subject, detail: err.detail },
+          original: { itemId: item.id, mode },
+        });
+        const endedAt = new Date();
+        if (checkRunId) {
+          await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
+            status: "completed", conclusion: "neutral", completed_at: endedAt.toISOString(),
+            output: { title: "The test machine is being fixed first", summary: "This work continues once the test machine starts again." },
+          }).catch(() => undefined);
+        }
+        // The item's state and chat were set by the repair hand-off. The run ends as a hand-off, not a failure.
+        return {
+          schema: "run/2", id: runId, work_item: item.id, pipeline: item.pipeline, mode,
+          pr: item.pr, issue: item.issue, head_sha: baseSha, actions_run_id: opts.actionsRunId ?? null,
+          started_at: startedAt.toISOString(), ended_at: endedAt.toISOString(),
+          duration_sec: Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
+          cost_usd: 0, outcome: "blocked", gates: lastGates, attempts: [],
+          sandbox_edits: [], harness_driver: harness.driver, billing_mode: harness.billingMode,
+          handoff: "sandbox_repair",
+        };
+      }
     }
 
     if (mode === "pr-revision" && builderSessionId && item.latest_session_run_id) {
@@ -762,29 +803,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<RunDoc> {
     let presenterSummary: string | null = null;
     const presenterMedia: ProofMedia[] = [];
     if (!cancelled && headSha !== baseSha) {
-      const pushToken = await opts.gh.accessToken();
-      if (pushToken) {
-        try { gitOut(opts.repoDir, ["config", "--local", "--unset-all", "http.https://github.com/.extraheader"]); } catch { /* not set */ }
-        const basic = Buffer.from(`x-access-token:${pushToken}`, "utf8").toString("base64");
-        try {
-          execFileSync("git", ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`], {
-            cwd: opts.repoDir,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-            env: {
-              ...process.env,
-              GIT_CONFIG_COUNT: "1",
-              GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
-              GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-            },
-          });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          throw new Error(msg.replaceAll(basic, "[redacted]").replaceAll(pushToken, "[redacted]"));
-        }
-      } else {
-        gitOut(opts.repoDir, ["push", "--force-with-lease", "origin", `HEAD:refs/heads/${workBranch}`]);
-      }
+      await pushToOrigin(opts.gh, opts.repoDir, workBranch);
 
       const diffShortStat = gitOut(opts.repoDir, ["diff", "--shortstat", `${baseSha}..HEAD`]);
       const diffStat = parseShortStat(diffShortStat);
