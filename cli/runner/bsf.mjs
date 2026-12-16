@@ -24192,7 +24192,7 @@ ${f.detail}`);
 
 // src/commands/connect.ts
 var import_yaml4 = __toESM(require_dist2(), 1);
-import { execFileSync as execFileSync7 } from "node:child_process";
+import { execFileSync as execFileSync7, spawn as spawn5 } from "node:child_process";
 import { existsSync as existsSync11, readFileSync as readFileSync11, writeFileSync as writeFileSync12 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join19 } from "node:path";
@@ -24247,14 +24247,42 @@ function readLocalCodexAuthB64(home = homedir2()) {
   return Buffer.from(readFileSync11(authPath, "utf8"), "utf8").toString("base64");
 }
 function generateClaudeSetupToken() {
-  try {
+  return new Promise((resolveToken) => {
     stdout.write("Opening a browser window to authorize Claude Code (waiting up to 10 minutes for you to click Authorize)\u2026\n");
-    const out = execFileSync7("claude", ["setup-token"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"], timeout: 6e5 });
-    const match2 = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(out);
-    return match2 ? match2[0] : null;
-  } catch {
-    return null;
-  }
+    const child = spawn5("claude", ["setup-token"], { stdio: ["ignore", "pipe", "pipe"] });
+    let combined = "";
+    const emittedUrls = /* @__PURE__ */ new Set();
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+      }
+      resolveToken(null);
+    }, 6e5);
+    const onChunk = (buf) => {
+      const text = buf.toString("utf8");
+      combined += text;
+      for (const m of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
+        const url = m[0];
+        if (!emittedUrls.has(url)) {
+          emittedUrls.add(url);
+          stdout.write(`EXTERNAL_ACTION_URL=${url}
+`);
+        }
+      }
+    };
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", onChunk);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolveToken(null);
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      const match2 = /\bsk-ant-oat[A-Za-z0-9_-]{20,}\b/.exec(combined);
+      resolveToken(match2 ? match2[0] : null);
+    });
+  });
 }
 async function runHarnessSmokeTest(repoDir, overrideSecret) {
   const cfg = loadFactoryConfig(repoDir);
@@ -24291,7 +24319,7 @@ async function runConnectCommand(opts) {
       return;
     }
     if (resolved.driver === "claude-code" && resolved.auth === "subscription") {
-      const tok = generateClaudeSetupToken();
+      const tok = await generateClaudeSetupToken();
       if (!tok) throw new Error("Could not generate a Claude Code OAuth token. Run `claude setup-token` manually and save it to FACTORY_HARNESS_AUTH.");
       if (!opts.skipSecretUpload) setGitHubSecret("FACTORY_HARNESS_AUTH", tok, opts.repo, opts.repoDir);
       stdout.write("Refreshed Claude Code OAuth token and uploaded FACTORY_HARNESS_AUTH.\n");
@@ -24367,7 +24395,7 @@ async function runConnectCommand(opts) {
       }
     }
     if (auth === "subscription" && driver === "claude-code" && !secretValue) {
-      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? generateClaudeSetupToken() ?? "";
+      secretValue = process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? await generateClaudeSetupToken() ?? "";
       if (!secretValue && rl) {
         secretValue = (await rl.question("Paste your Claude Code OAuth token (from `claude setup-token`): ")).trim();
       }
@@ -24897,7 +24925,7 @@ function renderSent(sent) {
 
 // src/local/memex-bin.ts
 import { createHash as createHash3 } from "node:crypto";
-import { spawn as spawn5 } from "node:child_process";
+import { spawn as spawn6 } from "node:child_process";
 import { chmodSync as chmodSync2, existsSync as existsSync14, mkdirSync as mkdirSync11, readdirSync as readdirSync6, renameSync, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir4, tmpdir as tmpdir9 } from "node:os";
 import { join as join22 } from "node:path";
@@ -24913,7 +24941,7 @@ function memexAsset(platform, arch) {
 }
 function runCmd(bin, args) {
   return new Promise((resolve4) => {
-    const child = spawn5(bin, [...args], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn6(bin, [...args], { stdio: ["ignore", "pipe", "ignore"] });
     let stdout2 = "";
     child.stdout.on("data", (d) => {
       stdout2 += d.toString("utf8");
