@@ -13,6 +13,8 @@ import { heartbeatState, nowWording, phaseTimes } from "@/lib/phase";
 import { elapsedText } from "@/lib/phase";
 import { useApp, useBilling } from "@/components/app";
 import { RunHistory } from "@/components/run-history";
+import { WhatRan } from "@/components/run-proof-gallery";
+import type { RunAttemptRecord } from "@/lib/types";
 
 /**
  * A model's name without the vendor prefix, or an empty string when the run
@@ -28,8 +30,10 @@ export function StepsAndGates({ run }: { run: RunFile }) {
   const steps: RunFile["steps"] = Array.isArray(run.steps) ? run.steps : [];
   const rawGates = (run as unknown as { gates?: unknown }).gates;
   const v1Gates = Array.isArray(rawGates) ? (rawGates as RunFile["gates"]) : [];
+  const tryList = (run as unknown as { attempts?: unknown }).attempts;
+  const hasTries = Array.isArray(tryList) && tryList.length > 0;
   const v2Gates =
-    !Array.isArray(rawGates) && rawGates !== null && typeof rawGates === "object"
+    !hasTries && !Array.isArray(rawGates) && rawGates !== null && typeof rawGates === "object"
       ? (Object.entries(rawGates as Record<string, unknown>).filter(([, v]) => typeof v === "string" && v !== "skip") as [string, string][])
       : [];
   const v2GateLabel: Record<string, string> = {
@@ -41,7 +45,7 @@ export function StepsAndGates({ run }: { run: RunFile }) {
   return (
     <>
       {steps.length === 0 ? (
-        v2Gates.length === 0 ? <p className="muted small">This run recorded no steps.</p> : null
+        v2Gates.length === 0 && !hasTries ? <p className="muted small">This run recorded no steps.</p> : null
       ) : (
         <ol className="steps-tl">
           {steps.map((s, i) => (
@@ -153,6 +157,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
         </span>
       </summary>
       <StepsAndGates run={run} />
+      <WhatRan tries={(run as unknown as { attempts?: RunAttemptRecord[] }).attempts} gates={(() => { const g: unknown = (run as unknown as { gates?: unknown }).gates; return typeof g === "object" && g !== null && !Array.isArray(g) ? (g as Record<string, string>) : null; })()} />
       <ConversationSpend run={run} />
       {run.summary !== undefined && <p className="small">{run.summary}</p>}
       <RunHistory run={run} title="Run" />
