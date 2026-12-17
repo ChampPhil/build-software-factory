@@ -1096,7 +1096,13 @@ export function ChatWorkspace() {
                     if (isMobile) setSidebarOpen(false);
                   }}
                 >
-                  {c.active_work_item && <span className="chat-pulse-dot" />}
+                  {c.active_work_item && (() => {
+                    // The dot says what the request is doing now, not that it once had work: a held request is red, never green.
+                    const st = state?.open_items.find((i) => i.id === c.active_work_item)?.status;
+                    if (st === "blocked" || st === "escalated") return <span className={`chat-status-dot st-${st}`} title="This request is blocked" role="img" aria-label="This request is blocked" />;
+                    if (st === undefined || st === "running" || st === "queued") return <span className="chat-pulse-dot" />;
+                    return null;
+                  })()}
                   <span className="chat-thread-title">{c.title}</span>
                   {c.issue && <span className="chat-issue-tag">#{c.issue}</span>}
                 </button>

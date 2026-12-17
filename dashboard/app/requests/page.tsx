@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useFactoryState } from "@/lib/data";
-import { sourceOfStateItem } from "@/lib/request-rows";
+import { blockedRows, sourceOfStateItem } from "@/lib/request-rows";
 import { PIPE, REQUEST_FILTERS, ago, pipeName, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
 import { useApp } from "@/components/app";
 import { PhaseLine } from "@/components/run-view";
@@ -13,7 +13,7 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /** Everything the factory has been asked to do, whatever it came in as. */
 export default function Requests() {
-  const { client, ledger, installed, pendingRequests, signals, ready, requests, requestsReady, live, version } = useApp();
+  const { client, ledger, installed, pendingRequests, signals, ready, requests, requestsReady, live, version, act, ask, held } = useApp();
   useTitle("Requests");
   const factoryState = useFactoryState(client, version);
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
@@ -21,6 +21,7 @@ export default function Requests() {
   // The nav number counts these same rows with the same rule (lib/request-rows).
   const all = requests;
   const stateSourceById = new Map((stateDoc?.open_items ?? []).map((item) => [item.id, sourceOfStateItem(item)]));
+  const stuck = blockedRows(all, signals).filter((r) => !held(`dropped:${r.id}`) && !held(`retry:${r.id}`));
   const [filter, setFilter] = useState<RequestFilter>("open");
   useEffect(() => {
     const qf = new URLSearchParams(window.location.search).get("filter");
@@ -51,6 +52,28 @@ export default function Requests() {
       {ledger.state === "ready" && factoryState.state !== "loading" && L === null && stateDoc === null && pendingRequests.length === 0 && <EmptyFactoryNote installed={installed} />}
       {(L !== null || stateDoc !== null || pendingRequests.length > 0) && (
         <>
+          {client !== null && stuck.length > 0 && (
+            <div className="stuck-bar" role="status">
+              <p>
+                {stuck.length === 1 ? "1 request is blocked." : `${stuck.length} requests are blocked.`} Some may be left over from before the factory was fixed. Each one shows why below.
+              </p>
+              <div className="acts">
+                <button className="btn go" type="button" onClick={() => void (async () => { for (const r of stuck) await act(() => client.retryRequest(r.id), "Asked the factory to try again.", `retry:${r.id}`); })()}>
+                  Try {stuck.length === 1 ? "it" : "them"} again
+                </button>
+                <button
+                  className="btn quiet"
+                  type="button"
+                  onClick={() => void (async () => {
+                    const why = await ask({ title: stuck.length === 1 ? "Drop this request?" : `Drop these ${stuck.length} requests?`, body: "The factory stops working on them and closes their pull requests with your reason.", placeholder: "Why", confirm: "Drop", danger: true });
+                    if (why !== null) await act(() => client.dropRequests(stuck.map((r) => r.id), why), "Dropped. The factory stops working on them in about a minute.", `dropped:${stuck[0]!.id}`);
+                  })()}
+                >
+                  Drop {stuck.length === 1 ? "it" : "them"}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="toolbar">
             <div className="seg" role="tablist" aria-label="Filter by state">
               {REQUEST_FILTERS.map((f) => (

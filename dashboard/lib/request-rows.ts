@@ -90,7 +90,10 @@ export function needingRows(rows: readonly Request[], signals: Signals): readonl
 /** The number on the "Requests" link: how many requests need the person. Always the length of `needingRows`. */
 export const needsYouCount = (rows: readonly Request[], signals: Signals): number => needingRows(rows, signals).length;
 
-/** How many of the requests that need the person are held (blocked), for the top bar's flag. */
-export function blockedNeedingCount(rows: readonly Request[], signals: Signals): number {
-  return needingRows(rows, signals).filter((r) => r.status === "blocked" || r.blocked !== undefined).length;
+/** The requests that need the person because they are held (blocked): the top bar's flag counts exactly these. */
+export function blockedRows(rows: readonly Request[], signals: Signals): readonly Request[] {
+  return needingRows(rows, signals).filter((r) => r.status === "blocked" || r.blocked !== undefined);
 }
+
+/** How many requests are held right now. */
+export const blockedNeedingCount = (rows: readonly Request[], signals: Signals): number => blockedRows(rows, signals).length;
