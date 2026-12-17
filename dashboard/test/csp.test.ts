@@ -21,6 +21,11 @@ describe("the content security policy", () => {
     expect(headers).toContain("base-uri 'none'");
   });
 
+  it("keeps the host from injecting its own script, instead of loosening the policy for it", () => {
+    expect(headers).toContain("Cache-Control: no-cache, no-transform");
+    expect(headers).not.toContain("cloudflareinsights");
+  });
+
   it("finds the inline scripts a browser would run and skips the rest", () => {
     const html =
       '<script src="/a.js"></script><script>self.x=1</script><script id="_R_">y()</script>' +

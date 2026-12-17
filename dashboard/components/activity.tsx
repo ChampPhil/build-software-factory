@@ -6,7 +6,8 @@ import type { ActivityDoc, RunFile } from "@/lib/types";
 import { useActivity } from "@/lib/data";
 import { bad } from "@/lib/live";
 import { clockSince, glyph, lineText } from "@/components/live-feed";
-import { dur, stepName, usd } from "@/lib/view";
+import { costWords, dur, stepName } from "@/lib/view";
+import { useBilling } from "@/components/app";
 import { Loading, Out, Problem } from "@/components/ui";
 
 /** How many lines a step shows before the rest is asked for. */
@@ -33,6 +34,7 @@ export function RunActivity({ client, run }: { client: GitHubClient | null; run:
 }
 
 function StepActivity({ doc, repo }: { doc: ActivityDoc; repo: string | null }) {
+  const billing = useBilling();
   const [all, setAll] = useState(false);
   const lines = all ? doc.lines : doc.lines.slice(-FIRST);
   const hidden = doc.lines.length - lines.length;
@@ -45,7 +47,7 @@ function StepActivity({ doc, repo }: { doc: ActivityDoc; repo: string | null }) 
           {doc.attempt > 1 ? `, try ${doc.attempt}` : ""}
         </span>
         <span className="clock">{dur(took)}</span>
-        {doc.spent_usd !== null && <span>{usd(doc.spent_usd)}</span>}
+        {doc.spent_usd !== null && <span>{costWords(doc.spent_usd, billing)}</span>}
         {doc.finished !== "success" && <span className="fresh quiet">stopped</span>}
         <span className="links">
           {repo !== null && doc.check_id !== null && <Out href={`https://github.com/${repo}/runs/${doc.check_id}`}>Check</Out>}

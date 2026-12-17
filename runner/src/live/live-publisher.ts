@@ -1,4 +1,4 @@
-import type { BillingMode, InboxEnvelope, LiveDoc, LiveLine, LiveStep, Pipeline, ToolSummaryPill } from "@bsf/shared";
+import { appendFeedLine, type BillingMode, type InboxEnvelope, type LiveDoc, type LiveLine, type LiveStep, type Pipeline, type ToolSummaryPill } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { DataRefStore } from "../lib/dataref.js";
 
@@ -70,7 +70,8 @@ export class LivePublisher {
     if (line.kind === "text") this.streamingMarkdown = line.text;
     // A chat shows what is being said as one growing reply; a run keeps every step, words included.
     if (line.kind !== "text" || this.opts.kind === "work") {
-      this.lines = [...this.lines.slice(-(MAX_LIVE_LINES - 1)), line];
+      // A sentence still being written replaces its earlier, shorter self instead of adding a line.
+      this.lines = appendFeedLine(this.lines, line).slice(-MAX_LIVE_LINES);
       if (line.kind === "tool" && line.tool) {
         this.toolPills = [...this.toolPills.slice(-24), { tool: line.tool, label: line.text.slice(0, 120) }];
       }

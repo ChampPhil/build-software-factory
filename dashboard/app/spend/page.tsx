@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useBudget, useFactoryState } from "@/lib/data";
 import { spendFromBudget } from "@/lib/spend";
-import { readSettings } from "@/lib/settings";
+import { billingFromSettings, readSettings } from "@/lib/settings";
 import { day, dur, formatCost, outcomeName, outcomeTone, pipeName, plural, usd } from "@/lib/view";
 import type { DailyPoint } from "@/lib/types";
 import { useApp } from "@/components/app";
@@ -47,12 +47,7 @@ export default function Spend() {
   }
   const sm = stateDoc.metrics;
   const settingsText = settings.state === "ready" ? (settings.data ?? "") : "";
-  const configuredBilling: "subscription" | "credits" | "api_key" =
-    /\bauth:\s*["']?subscription["']?/m.test(settingsText)
-      ? "subscription"
-      : /\bdriver:\s*["']?copilot["']?/m.test(settingsText) && !/\bauth:\s*["']?api_key["']?/m.test(settingsText)
-        ? "credits"
-        : "api_key";
+  const configuredBilling = billingFromSettings(settingsText);
   const openById = new Map(stateDoc.open_items.map((item) => [item.id, item]));
   const liveRows = activeStreams
     .filter((d) => !stateDoc.recent_runs.some((r) => r.id === d.id))
@@ -82,6 +77,8 @@ export default function Spend() {
     configuredBilling === "credits" ||
     (allRunRows.length > 0 && allRunRows.every((r) => r.billing_mode === "credits"));
   const heroBilling = allSubscription ? "subscription" : allCredits ? "credits" : "api_key";
+  // A monthly cap only stops work on API-key plans; on a plan the cost is not real money, so no cap is drawn.
+  const capApplies = heroBilling === "api_key";
   const avgLabel = sm.runs_30d > 0 && sm.avg_duration_sec_30d > 0 ? ` · avg ${dur(sm.avg_duration_sec_30d)}` : "";
   return (
     <Page money>
@@ -114,7 +111,7 @@ export default function Spend() {
           </p>
         </div>
       </section>
-      {monthly > 0 && monthSpent !== null && (
+      {capApplies && monthly > 0 && monthSpent !== null && (
         <section className="budget-month">
           <h2 className="sect">This month</h2>
           <Bar fraction={monthSpent / monthly} label={`${usd(monthSpent)} of ${usd(monthly)} spent this month`} />
@@ -127,7 +124,7 @@ export default function Spend() {
       {daily.length > 1 && (
         <section>
           <h2 className="sect">Day by day</h2>
-          <Chart daily={daily} budget={monthly} />
+          <Chart daily={daily} budget={capApplies ? monthly : 0} estimate={!capApplies} />
         </section>
       )}
       {recentByCost.length > 0 && (
@@ -175,7 +172,7 @@ function Page({ children }: { children: ReactNode; money?: boolean }) {
 }
 
 /** Each day's spend as a bar, and the running total as a line against the budget at the top. */
-function Chart({ daily, budget }: { daily: readonly DailyPoint[]; budget: number }) {
+function Chart({ daily, budget, estimate }: { daily: readonly DailyPoint[]; budget: number; estimate: boolean }) {
   const W = 720;
   const H = 180;
   const bw = W / daily.length;
@@ -191,7 +188,7 @@ function Chart({ daily, budget }: { daily: readonly DailyPoint[]; budget: number
     .join(" ");
   return (
     <div className="chart">
-      <svg viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={`Daily spend over ${daily.length} days, ${usd(total)} in all`}>
+      <svg viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={estimate ? `Estimated pay-per-use value of the runs over ${daily.length} days, about ${usd(total)}. Nothing was charged.` : `Daily spend over ${daily.length} days, ${usd(total)} in all`}>
         {budget > 0 && (
           <>
             <line x1="0" x2={W} y1={H - (budget / top) * H} y2={H - (budget / top) * H} stroke="currentColor" strokeOpacity=".35" strokeDasharray="4 4" />
@@ -216,7 +213,7 @@ function Chart({ daily, budget }: { daily: readonly DailyPoint[]; budget: number
           {day(daily[daily.length - 1]?.date)}
         </text>
       </svg>
-      <p className="muted small">Bars are each day&rsquo;s spend; point at one for the figure. The line is the running total.</p>
+      <p className="muted small">{estimate ? "Bars are each day\u2019s estimated pay-per-use value. Your plan includes it, so nothing was charged. The line is the running total." : "Bars are each day\u2019s spend; point at one for the figure. The line is the running total."}</p>
     </div>
   );
 }

@@ -19,7 +19,7 @@
       "max": 100000,
       "unit": "usd",
       "label": "Budget per request",
-      "help": "The most one request may spend on models across its build, verification, and retries."
+      "help": "The most one request may spend on models across its build, verification, and retries. It only stops work on API-key plans, where the cost is real money."
     },
     {
       "id": "product_work_hard_stop_pct",

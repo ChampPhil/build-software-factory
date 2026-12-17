@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { LiveFile } from "@/lib/types";
 import { bad, freshness, type FeedLine } from "@/lib/live";
+import { foldFeedLines } from "@bsf/shared";
 import { useApp } from "@/components/app";
 import { heartbeatState } from "@/lib/phase";
 import { plainText } from "@/lib/markdown";
@@ -58,7 +59,7 @@ export function LiveFeed({ live, compact = false }: { live: LiveFile; compact?: 
   const doc = live.feed;
   if (doc === undefined || doc.lines.length === 0) return null;
   const fresh = freshness(doc.updated_at, now);
-  const lines = [...doc.lines].reverse().slice(0, compact ? 3 : 80);
+  const lines = foldFeedLines(doc.lines).reverse().slice(0, compact ? 3 : 80);
   const ago = Math.max(0, Math.round((now - Date.parse(doc.updated_at)) / 1000));
   const repo = client?.repo;
   return (

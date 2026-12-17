@@ -439,7 +439,7 @@ function LivePipelineCard({
   const isRunning = item.status === "queued" || item.status === "running";
   const asItem = item as WorkItemDoc;
   const repair = repairView(asItem);
-  const liveRes = useLiveStream(client, liveId, isRunning && liveId !== null);
+  const liveRes = useLiveStream(client, isRunning ? liveId : null, true);
   const live: LiveDoc | null = liveRes.state === "ready" ? liveRes.data : null;
 
   const [note, setNote] = useState("");
@@ -733,7 +733,12 @@ export function ChatWorkspace() {
     void client.dispatchFactoryChat("warm", { chatId: activeChatId ?? "warm_prewarm" }).catch(() => undefined);
   }, [app.demo, app.repo, client, isWarm, prewarmed, stateRes.state, activeChatId]);
 
-  const liveChatRes = useLiveStream(client, activeChatId, true);
+  // The chat's live record exists only while a reply is being written. Ask for it only then:
+  // after a send, while the last turn is still the person's, or while the list of live streams has it.
+  const lastTurnIsPerson = chatDoc !== null && chatDoc.turns[chatDoc.turns.length - 1]?.role === "user";
+  const listedLive = app.liveStreams?.state === "ready" && app.liveStreams.data.some((l) => l.id === activeChatId);
+  const turnRunning = activeChatId !== null && (awaitingReply || sending || lastTurnIsPerson || listedLive);
+  const liveChatRes = useLiveStream(client, turnRunning ? activeChatId : null, true);
   const liveChat = liveChatRes.state === "ready" ? liveChatRes.data : null;
 
   const mergedTurns = useMemo(() => {
@@ -1091,7 +1096,13 @@ export function ChatWorkspace() {
                     if (isMobile) setSidebarOpen(false);
                   }}
                 >
-                  {c.active_work_item && <span className="chat-pulse-dot" />}
+                  {c.active_work_item && (() => {
+                    // The dot says what the request is doing now, not that it once had work: a held request is red, never green.
+                    const st = state?.open_items.find((i) => i.id === c.active_work_item)?.status;
+                    if (st === "blocked" || st === "escalated") return <span className={`chat-status-dot st-${st}`} title="This request is blocked" role="img" aria-label="This request is blocked" />;
+                    if (st === undefined || st === "running" || st === "queued") return <span className="chat-pulse-dot" />;
+                    return null;
+                  })()}
                   <span className="chat-thread-title">{c.title}</span>
                   {c.issue && <span className="chat-issue-tag">#{c.issue}</span>}
                 </button>

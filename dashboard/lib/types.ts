@@ -104,7 +104,10 @@ export interface LedgerOpenItem {
   readonly fingerprint?: string;
   readonly pr?: number | null;
   readonly priority?: "high" | "normal";
+  /** When the request was first opened. A retried request keeps this, so it is not when the current attempt began. */
   readonly created_at?: string;
+  /** When the request last changed: for a running, queued or waiting request, when it entered that state. */
+  readonly updated_at?: string;
   /** The issue or PR it came from, as `#N`. */
   readonly source_ref?: string | null;
   readonly fixes?: readonly string[];
