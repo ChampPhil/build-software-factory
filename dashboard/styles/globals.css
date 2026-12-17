@@ -1663,6 +1663,15 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .chat-run-lines li:first-child { color: var(--ink); }
 .run-history h3 { font-size: 1rem; margin: 1rem 0 .5rem; }
 .run-history .acts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.run-history .run-try { margin: 0 0 .75rem; }
+.run-history .run-try h4 { margin: .25rem 0 .35rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
+.run-history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.run-agent { width: 100%; display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; gap: .2rem .75rem; align-items: baseline; text-align: left; padding: .6rem .8rem; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); color: var(--ink); font: inherit; cursor: pointer; }
+.run-agent:hover { border-color: var(--you); }
+.run-agent-name { font-weight: 700; }
+.run-agent-what { color: var(--ink-2); font-size: .9rem; overflow-wrap: anywhere; }
+.run-agent-go { color: var(--you); font-weight: 600; font-size: .9rem; }
+@media (max-width: 480px) { .run-agent { grid-template-columns: 1fr auto; } .run-agent-what { grid-column: 1; order: 3; } }
 
 /* The fix of a sandbox that would not start: calm while it works, the stop colour only when it gave up. */
 .repair h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.1rem; margin: 0 0 .35rem; }

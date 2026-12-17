@@ -23884,18 +23884,20 @@ function renderTopBanner(input) {
   const metaLine = metaParts.join(" \xB7 ");
   const stacked = input.stackedOn ? [">", `> This builds on #${input.stackedOn.pr} and will move to ${input.defaultBranch ?? "the main branch"} when #${input.stackedOn.pr} merges.`] : [];
   if (input.outcome === "paused") {
-    return ["> [!NOTE]", `> **Paused** \u2014 ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
+    return ["> **Agent status**", ">", `> **Paused** \u2014 ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
   }
   if (input.outcome === "passed") {
     return [
-      "> [!TIP]",
+      "> **Agent status**",
+      ">",
       `> **Ready for review** \u2014 ${metaLine}`,
       ...stacked
     ].join("\n");
   }
   if (input.outcome === "blocked") {
     const lines2 = [
-      "> [!WARNING]",
+      "> **Agent status**",
+      ">",
       `> **Action needed before this can pass** \u2014 ${metaLine}`
     ];
     const reason2 = (input.blockedReason ?? "").trim();
@@ -23906,7 +23908,8 @@ function renderTopBanner(input) {
     return lines2.join("\n");
   }
   const lines = [
-    "> [!CAUTION]",
+    "> **Agent status**",
+    ">",
     `> **Needs your guidance** \u2014 ${metaLine}`
   ];
   const reason = (input.blockedReason ?? "").trim();
@@ -24006,7 +24009,8 @@ function renderDefinitionEditPrBody(input) {
   }
   links.push(`[Factory Settings](${dash}/factory/)`);
   return [
-    "> [!TIP]",
+    "> **Agent status**",
+    ">",
     statusLine,
     "",
     input.summary.trim(),
@@ -27399,7 +27403,28 @@ async function runCheckPrPolicy(opts) {
     }
   }
   const changed = files.flatMap((f) => [f.filename, ...f.previous_filename ? [f.previous_filename] : []]).filter((name) => !official.has(name));
-  return checkDiffPolicy(changed, pipeline ?? "product_work", policy);
+  const which = pipeline ?? "product_work";
+  const first = checkDiffPolicy(changed, which, policy);
+  if (first.ok) return first;
+  const stopped = changed.filter((name) => !checkDiffPolicy([name], which, policy).ok);
+  const sameAsDefault = await filesSameAsDefaultBranch(opts.gh, opts.prNumber, files, stopped);
+  return checkDiffPolicy(changed.filter((name) => !sameAsDefault.has(name)), which, policy);
+}
+async function filesSameAsDefaultBranch(gh, prNumber, files, names) {
+  const same = /* @__PURE__ */ new Set();
+  try {
+    const pull = await gh.get(`repos/${gh.repo}/pulls/${prNumber}`);
+    const def = pull.base?.repo?.default_branch;
+    if (!def) return same;
+    for (const name of names) {
+      const file = files.find((f) => f.filename === name);
+      if (!file) continue;
+      const onDefault = await gh.get(`repos/${gh.repo}/contents/${name.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(def)}`).then((r) => r.sha ?? null, () => null);
+      if (file.status === "removed" ? onDefault === null : onDefault !== null && onDefault === file.sha) same.add(name);
+    }
+  } catch {
+  }
+  return same;
 }
 async function runCheckPrClear(opts) {
   const store = new FactoryStore(opts.gh);

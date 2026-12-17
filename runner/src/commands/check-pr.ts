@@ -40,7 +40,31 @@ export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly rep
   }
   // A rename changes two paths, the old one as much as the new one.
   const changed = files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]).filter((name) => !official.has(name));
-  return checkDiffPolicy(changed, pipeline ?? "product_work", policy);
+  const which = pipeline ?? "product_work";
+  const first = checkDiffPolicy(changed, which, policy);
+  if (first.ok) return first;
+  // Work built on another pull request is compared with that pull request's branch, which can be behind the default
+  // branch. A protected file that is exactly what the default branch already has is not this work's edit: merging it
+  // changes nothing there. Only files the lock stopped are looked up, so the common case costs no extra requests.
+  const stopped = changed.filter((name) => !checkDiffPolicy([name], which, policy).ok);
+  const sameAsDefault = await filesSameAsDefaultBranch(opts.gh, opts.prNumber, files, stopped);
+  return checkDiffPolicy(changed.filter((name) => !sameAsDefault.has(name)), which, policy);
+}
+
+async function filesSameAsDefaultBranch(gh: GitHub, prNumber: number, files: ChangedFile[], names: readonly string[]): Promise<ReadonlySet<string>> {
+  const same = new Set<string>();
+  try {
+    const pull = await gh.get<{ base?: { repo?: { default_branch?: string } } }>(`repos/${gh.repo}/pulls/${prNumber}`);
+    const def = pull.base?.repo?.default_branch;
+    if (!def) return same;
+    for (const name of names) {
+      const file = files.find((f) => f.filename === name);
+      if (!file) continue; // a rename's old path: the lock applies
+      const onDefault = await gh.get<{ sha?: string }>(`repos/${gh.repo}/contents/${name.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(def)}`).then((r) => r.sha ?? null, () => null);
+      if (file.status === "removed" ? onDefault === null : onDefault !== null && onDefault === file.sha) same.add(name);
+    }
+  } catch { /* the lock applies */ }
+  return same;
 }
 
 export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly headSha: string; readonly anthropicApiKey?: string }): Promise<{ readonly ok: boolean; readonly fastPath: boolean; readonly summary: string }> {
