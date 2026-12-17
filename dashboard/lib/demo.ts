@@ -12,12 +12,13 @@
  */
 
 import { demoLive, demoTrajectory, withDemoRepairs } from "./demo-runs";
+import { HOSTILE_PR_BODY, HOSTILE_REPO, hostileFactory, hostilePullFiles, hostileWorkflowPath } from "./demo-hostile";
 
 export const DEMO_TOKEN = "demo-mode-no-token";
 export const DEMO_REPO = "demo/storefront";
 
 export function isDemo(token: string | null | undefined, repo?: string | null): boolean {
-  return token === DEMO_TOKEN && (repo === undefined || repo === null || repo === DEMO_REPO);
+  return token === DEMO_TOKEN && (repo === undefined || repo === null || repo === DEMO_REPO || repo === HOSTILE_REPO);
 }
 
 export const DEMO_REFUSAL = "This is the demo, so nothing is saved. Connect a repository to do this for real.";
@@ -407,6 +408,9 @@ export function sampleFactory(
 function pullDetail(now: number, number: number, base: Record<string, unknown>): Record<string, unknown> {
   const bodies: Record<number, string> = {
     59: [
+      "> [!TIP]",
+      "> **Ready for review** — Product work · 1 attempt · 31m · 4 files (`+184` / `-12`)",
+      "",
       "Adds **Export to CSV** to the invoice list. Each amount stays in the customer's currency.",
       "- A new column carries the exchange rate on the invoice date, so totals reconcile.",
       "- Rates are fetched once per invoice date and cached for the export.",
@@ -468,16 +472,16 @@ function checkRuns(_sha = SHA): unknown {
 }
 
 const WORKFLOWS = ["chat", "work", "check", "schedule"];
-function workflows(): unknown {
+function workflows(hostile = false): unknown {
   return {
     total_count: WORKFLOWS.length,
-    workflows: WORKFLOWS.map((w, i) => ({ id: 100 + i, name: `factory-${w}`, path: `.github/workflows/factory-${w}.yml`, state: "active" })),
+    workflows: WORKFLOWS.map((w, i) => ({ id: 100 + i, name: `factory-${w}`, path: hostile && i === 1 ? hostileWorkflowPath() : `.github/workflows/factory-${w}.yml`, state: "active" })),
   };
 }
-function workflowRuns(now: number): unknown {
+function workflowRuns(now: number, hostile = false): unknown {
   const at = (msAgo: number): string => new Date(now - msAgo).toISOString();
   const r = (id: number, w: string, conclusion: string | null, ago: number, status = "completed") => ({
-    id, name: `factory-${w}`, path: `.github/workflows/factory-${w}.yml`, workflow_id: 100 + WORKFLOWS.indexOf(w), status, conclusion,
+    id, name: `factory-${w}`, path: hostile && w === "work" ? hostileWorkflowPath() : `.github/workflows/factory-${w}.yml`, workflow_id: 100 + WORKFLOWS.indexOf(w), status, conclusion,
     created_at: at(ago), updated_at: at(ago - MIN), html_url: `https://github.com/${DEMO_REPO}/actions/runs/${id}`, event: "workflow_dispatch",
   });
   return {
@@ -503,7 +507,8 @@ const json = (body: unknown, status = 200): Response =>
 const notFound = (): Response => json({ message: "Not Found" }, 404);
 
 /** A fetch that answers as GitHub would for the sample factory, and refuses every write. */
-export function demoFetch(now: () => number = Date.now): typeof fetch {
+export function demoFetch(now: () => number = Date.now, demoRepo: string = DEMO_REPO): typeof fetch {
+  const hostile = demoRepo === HOSTILE_REPO;
   const began = now();
   return async (input, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
@@ -512,11 +517,11 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(raw);
     if (url.origin !== "https://api.github.com") return notFound();
-    const prefix = `/repos/${DEMO_REPO}`;
+    const prefix = `/repos/${demoRepo}`;
     if (!url.pathname.startsWith(prefix)) return notFound();
     const rest = decodeURIComponent(url.pathname.slice(prefix.length)).replace(/^\//, "");
     const t = now();
-    const sample = sampleFactory(t, t - began);
+    const sample = hostile ? hostileFactory(sampleFactory(t, t - began), t) : sampleFactory(t, t - began);
 
     if (rest === "") {
       return json({ default_branch: "main", private: true, permissions: { push: true, admin: true, pull: true } });
@@ -527,14 +532,15 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       const n = Number(pullMatch[1]);
       const base = sample.pulls.find((p) => p["number"] === n);
       if (base === undefined) return notFound();
-      if (pullMatch[2] === "/files") return json(pullFiles(n));
+      if (pullMatch[2] === "/files") return json(hostile ? hostilePullFiles(pullFiles(n)) : pullFiles(n));
       if (pullMatch[2] === "/comments") return json([]);
-      return json(pullDetail(t, n, base));
+      const detail = pullDetail(t, n, base);
+      return json(hostile && n === 59 ? { ...detail, body: HOSTILE_PR_BODY } : detail);
     }
     const checkRunsOf = /^commits\/([^/]+)\/check-runs$/.exec(rest);
     if (checkRunsOf !== null) return json(checkRuns(checkRunsOf[1]));
-    if (rest === "actions/workflows") return json(workflows());
-    if (rest === "actions/runs") return json(workflowRuns(t));
+    if (rest === "actions/workflows") return json(workflows(hostile));
+    if (rest === "actions/runs") return json(workflowRuns(t, hostile));
     if (rest === "issues") return json(url.searchParams.get("state") === "closed" ? [] : sample.issues);
     const issueMatch = /^issues\/(\d+)$/.exec(rest);
     if (issueMatch !== null) {

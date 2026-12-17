@@ -119,6 +119,39 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
   );
 }
 
+type HNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HNode[] };
+
+const ALERTS: Readonly<Record<string, string>> = { note: "Note", tip: "Tip", important: "Important", warning: "Warning", caution: "Caution" };
+
+/**
+ * GitHub's alert quotes: `> [!WARNING]` as the first line of a quote makes a coloured box with a title,
+ * not a quote with the marker showing. Runs after the sanitizer, so the class names it adds are kept.
+ */
+export function rehypeAlerts() {
+  const walk = (node: HNode): void => {
+    for (const child of node.children ?? []) walk(child);
+    if (node.type !== "element" || node.tagName !== "blockquote") return;
+    const kids = node.children ?? [];
+    const first = kids.find((c) => c.type === "element");
+    if (first === undefined || first.tagName !== "p") return;
+    const text = (first.children ?? [])[0];
+    const m = text?.type === "text" ? /^\[!(note|tip|important|warning|caution)\][ \t]*\r?\n?/i.exec(text.value ?? "") : null;
+    if (m === null || text === undefined) return;
+    const kind = m[1]!.toLowerCase();
+    text.value = (text.value ?? "").slice(m[0].length);
+    const rest = first.children ?? [];
+    if (text.value === "") rest.shift();
+    // With line breaks kept, the line after the marker starts with a break element.
+    if (rest[0]?.type === "element" && rest[0].tagName === "br") rest.shift();
+    first.children = rest;
+    if (rest.length === 0) kids.splice(kids.indexOf(first), 1);
+    node.properties = { ...(node.properties ?? {}), className: ["alert", `alert-${kind}`] };
+    kids.unshift({ type: "element", tagName: "p", properties: { className: ["alert-title"] }, children: [{ type: "text", value: ALERTS[kind]! }] });
+    node.children = kids;
+  };
+  return (tree: HNode): void => walk(tree);
+}
+
 /** Links leave the dashboard in a new tab; a message's headings never outrank the page's own. */
 const COMPONENTS: Components = {
   a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" />,
@@ -161,7 +194,7 @@ export function Prose({ text, breaks = true, className }: { text: string | null 
   if (md === "") return null;
   return (
     <div className={className === undefined ? "prose" : `prose ${className}`}>
-      <ReactMarkdown remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, defaultSchema]]} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, defaultSchema], rehypeAlerts]} components={COMPONENTS}>
         {md}
       </ReactMarkdown>
     </div>

@@ -9,60 +9,22 @@
  * renders on an empty factory, that sign-in reports a missing permission in
  * words, and that the token never leaves for any host but GitHub's API.
  */
-import { createServer } from "node:http";
-import { readFile, mkdir } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, extname, dirname } from "node:path";
+import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { serve } from "./serve.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PATH ?? "playwright");
 const here = dirname(fileURLToPath(import.meta.url));
-const OUT = join(here, "..", "out");
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 
 const PAGES = ["/", "/env/", "/requests/", "/request/?id=wi-0143", "/request/?id=wi-0146&tab=pr", "/request/?id=wi-0145", "/runs/", "/runs/?id=run-0028", "/guardrails/", "/spend/", "/factory/"];
 /** Addresses from the old dashboard, which must still land on a page. */
 const MOVED = { "/dashboard/": "/spend/", "/live/": "/", "/work/": "/requests/", "/improvement/": "/guardrails/", "/sessions/": "/guardrails/" };
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
-
-/** The headers file, as Cloudflare Pages applies it: the rules under `/*` go on every response. */
-function headerRules() {
-  const file = join(OUT, "_headers");
-  if (!existsSync(file)) return {};
-  const rules = {};
-  let applies = false;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (line.trim() === "" || line.trim().startsWith("#")) continue;
-    if (!line.startsWith(" ")) { applies = line.trim() === "/*"; continue; }
-    if (!applies) continue;
-    const i = line.indexOf(":");
-    rules[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-  }
-  return rules;
-}
-
-/* A static file server that behaves like Cloudflare Pages: a folder serves its index, a miss serves 404.html. */
-function serve() {
-  const extra = headerRules();
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url, "http://x");
-    let path = decodeURIComponent(url.pathname);
-    let file = join(OUT, path);
-    if (path.endsWith("/")) file = join(file, "index.html");
-    else if (!extname(file) && existsSync(join(file, "index.html"))) file = join(file, "index.html");
-    if (!existsSync(file)) {
-      res.writeHead(404, { "content-type": "text/html", ...extra });
-      res.end(existsSync(join(OUT, "404.html")) ? await readFile(join(OUT, "404.html")) : "not found");
-      return;
-    }
-    res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", ...extra });
-    res.end(await readFile(file));
-  });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
-}
 
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -290,15 +252,13 @@ try {
       check(new URL(page.url()).pathname === to, `the old ${from} moves to ${to}`);
     }
     {
-      // Proof cards are one per row, as wide as the text, and a promise nobody could check is amber, not the red of a failure.
+      // The pull request tab shows the pull request's own text, as GitHub does, not a summary the dashboard rebuilt.
       await page.goto(`${base}/request/?id=wi-0146&tab=pr`);
-      await page.locator(".proof-thumb").nth(2).waitFor({ timeout: 30000 });
-      const cards = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb")].map((c) => c.getBoundingClientRect().width / c.closest(".evidence").getBoundingClientRect().width));
-      check(cards.length >= 3 && cards.every((w) => w > 0.97), "proof cards are as wide as the text above them");
-      const tall = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.image")].every((c) => c.getBoundingClientRect().height >= 250));
-      check(tall, "and a picture card is tall enough to see");
-      const proofText = await page.locator("main").innerText();
-      check(/A person exports March's invoices and opens the file\./.test(proofText) && /What was tried, step by step\./.test(proofText), "each file the verifier kept says what it shows");
+      await page.locator(".pr-text").waitFor({ timeout: 30000 });
+      check(await page.locator(".pr-text .alert-tip").count() === 1, "a GitHub alert quote in the pull request text is drawn as a callout");
+      const prText = await page.locator("main").innerText();
+      check(/Export to CSV/.test(prText) && /Exports of more than 5,000 invoices stream/.test(prText), "the description's own words are on the tab, not folded away");
+      check(!/What was promised|Look at these|The whole description/.test(prText), "and the dashboard no longer shows its own rebuilt summary beside it");
     }
     {
       const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
@@ -573,6 +533,9 @@ try {
     const body80 = [
       "## Summary", "", "Adds the count to the heading. H<sub>2</sub>O and x<sup>2</sup>; press <kbd>Enter</kbd>.", "",
       `![The heading](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/poster.png?raw=true)`, "",
+      // The recordings are in the description, as the runner writes them; the tab shows them from there.
+      `![Recording of the count](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/clip.mp4?raw=true)`, "",
+      `![Recording on a phone](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/clip.webm?raw=true)`, "",
       "<details>", "<summary>Raw gate log</summary>", "", "- static passed", "- tests passed", "", "</details>", "",
       "<script>window.__owned = 1</script>", "",
       ...diagrams.flatMap((d) => ["```mermaid", d, "```", ""]),
@@ -628,8 +591,8 @@ try {
     check(!/Syntax error in text|mermaid version/.test(await page.locator("body").innerText()), "Mermaid's own error box is nowhere on the page");
     check((await page.locator("body > div[id^='d']").count()) === 0, "and Mermaid left no stray element at the end of the page");
     check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
-    check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");
-    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".evidence").getBoundingClientRect().width));
+    check((await page.locator(".proof-thumb.video video[controls]").count()) === 0, "and none plays inline in the page, only a still preview of it");
+    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".prose, .evidence").getBoundingClientRect().width));
     check(ratios.every((r) => r > 0.97), `a recording preview is as wide as the text ${JSON.stringify(ratios)}`);
     // One viewer opens at a time: click a preview, read the video it plays, close it with Escape.
     const vids = [];

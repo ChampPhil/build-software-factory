@@ -5,6 +5,7 @@ import type { GitHubClient } from "@/lib/github";
 import type { RunAttemptRecord, RunProofMedia } from "@/lib/types";
 import { dur, formatCost } from "@/lib/view";
 import { JsxSandbox } from "./jsx-sandbox";
+import { checkWords, guardrailsRan, stepsRan, triesWord } from "@/lib/run-words";
 
 export interface GroupedRunMedia {
   readonly interactive: readonly RunProofMedia[];
@@ -173,6 +174,22 @@ function LogMediaRow({ client, media }: { readonly client: GitHubClient; readonl
   );
 }
 
+/** What really ran: the build and the check, and a guardrail kind only if it ran. */
+export function WhatRan({ tries, gates }: { readonly tries: readonly RunAttemptRecord[] | undefined; readonly gates: Readonly<Record<string, string>> | null }) {
+  const steps = [...stepsRan(tries), ...guardrailsRan(gates)];
+  if (steps.length === 0) return null;
+  return (
+    <>
+      <h2 className="sect">What ran{(tries?.length ?? 0) > 1 ? `, in ${triesWord(tries?.length ?? 0)}` : ""}</h2>
+      <div className="chat-gate-row">
+        {steps.map((s) => (
+          <span key={s.label} className={`chat-gate g-${s.tone}`}>{s.label}: {s.result}</span>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function RunProofGallery({
   client,
   attempts,
@@ -245,24 +262,22 @@ export function RunProofGallery({
 
       {hasAttempts && (
         <>
-          <h2 className="sect">Attempt history &amp; verifier breakdown</h2>
+          <h2 className="sect">Each try</h2>
           <div className="run-attempts-list">
             {(attempts ?? []).map((a) => (
               <div key={`${a.attempt}-${a.candidate ?? "main"}`} className="run-attempt-card">
                 <div className="run-attempt-head">
-                  <strong>Attempt {a.attempt}{a.candidate ? ` (Candidate ${a.candidate})` : ""}</strong>
+                  <strong>Try {a.attempt}{a.candidate ? ` (version ${a.candidate})` : ""}: the check {checkWords(a.verifier_verdict).toLowerCase()}</strong>
                   <span className="muted small">
-                    Verifier: {a.verifier_verdict}
-                    {dur(a.duration_sec) ? ` · ${dur(a.duration_sec)}` : ""}
-                    {" · "}
+                    {dur(a.duration_sec) ? `${dur(a.duration_sec)} · ` : ""}
                     {formatCost(a.cost_usd, (a as unknown as { billing_mode?: string }).billing_mode, { compact: true })}
                   </span>
                 </div>
                 {a.builder_report.trim() && (
-                  <p className="run-attempt-body"><strong>Builder:</strong> {a.builder_report}</p>
+                  <p className="run-attempt-body"><strong>What the builder said:</strong> {a.builder_report}</p>
                 )}
                 {a.verifier_breakdown.trim() && (
-                  <p className="run-attempt-body"><strong>Independent verifier:</strong> {a.verifier_breakdown}</p>
+                  <p className="run-attempt-body"><strong>What the check found:</strong> {a.verifier_breakdown}</p>
                 )}
               </div>
             ))}
