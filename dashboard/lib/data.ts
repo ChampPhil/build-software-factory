@@ -14,6 +14,7 @@ import type { Summary } from "./talk";
 import { GitHubClient, GitHubHttpError, type Auth, type PullSummary, type IssueSummary, type PullDetail, type PullFile, type CheckRunSummary, type WorkflowSummary, type WorkflowRunSummary } from "./github";
 import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
+import { BACKOFF_MS, createPoller, type PollOutcome } from "./poller";
 import { parseGuardrailList, type GuardrailEntry } from "./guardrails";
 import type { ActivityDoc, RunFile, BaselinesFile, CoverageFile, StoredRoleReport, WorkItemDoc } from "./types";
 
@@ -60,10 +61,19 @@ function useVisible(): boolean {
   return visible;
 }
 
+/** How a poll reads its answers. */
+export interface PollOptions<T> {
+  /** True when the record is over for good, so nobody needs to ask again. */
+  readonly isFinished?: (data: T) => boolean;
+  /** The waits after nothing was found, shortest first. See BACKOFF_MS. */
+  readonly schedule?: readonly number[];
+}
+
 export function usePolled<T>(
   load: (() => Promise<T>) | null,
   everyMs: number,
   deps: readonly unknown[] = [],
+  options?: PollOptions<T>,
 ): Loaded<T> {
   const [result, setResult] = useState<Loaded<T>>({ state: "loading" });
   const visible = useVisible();
@@ -73,20 +83,26 @@ export function usePolled<T>(
   // the next request. Each call site lists what its `load` depends on.
   const loadRef = useRef(load);
   loadRef.current = load;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const hasLoad = load !== null;
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (): Promise<PollOutcome> => {
     const current = loadRef.current;
-    if (current === null) return;
+    if (current === null) return "finished";
     const mine = ++tick.current;
     try {
       const data = await current();
       if (tick.current === mine) setResult({ state: "ready", data, at: new Date() });
+      if (data !== null && data !== undefined && optionsRef.current?.isFinished?.(data) === true) return "finished";
+      // An answer of "nothing there" is slowed down by the poller, not asked again at full speed.
+      return data === null || data === undefined ? "missing" : "found";
     } catch (err) {
-      if (tick.current !== mine) return;
+      if (tick.current !== mine) return "failed";
       const message =
         err instanceof GitHubHttpError ? err.human : ((err as Error).message ?? "Something went wrong.");
       setResult({ state: "error", error: message, retry: () => void run() });
+      return "failed";
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps]);
@@ -97,10 +113,13 @@ export function usePolled<T>(
       setResult({ state: "loading" });
       return;
     }
-    void run();
-    if (!visible) return;
-    const id = setInterval(() => void run(), everyMs);
-    return () => clearInterval(id);
+    if (!visible) {
+      void run();
+      return;
+    }
+    const poller = createPoller(run, everyMs, optionsRef.current?.schedule ?? BACKOFF_MS);
+    poller.start();
+    return () => poller.stop();
   }, [run, everyMs, visible, hasLoad]);
 
   return result;
@@ -307,7 +326,12 @@ export function useBrainstorm(client: GitHubClient | null, workItem: string | nu
   // Faster than the other polls: while a conversation is live the person is
   // sitting there waiting for a reply, and thirty seconds of nothing reads as
   // broken even when the answer arrived in five.
-  return usePolled(load, 5_000, [client?.repo, workItem, version]);
+  // A conversation that has been closed is over: stop asking for it. Nothing found backs off, but never
+  // past 30 seconds, because the first question can land at any moment.
+  return usePolled(load, 5_000, [client?.repo, workItem, version], {
+    isFinished: (b) => b !== null && b.closed_at !== undefined,
+    schedule: [3_000, 10_000, 30_000],
+  });
 }
 
 
@@ -513,7 +537,13 @@ export function useChatThread(client: GitHubClient | null, chatId: string | null
   return usePolled(load, 5_000, [client?.repo, chatId, version]);
 }
 
-/** Poll an ephemeral live stream (`refs/factory/live/<id>`) at 1.5s (chat) or 4s (work). */
+/**
+ * Poll an ephemeral live stream (`refs/factory/live/<id>`) at 1.5s (chat) or 4s (work).
+ *
+ * Pass a null `id` whenever nothing is running: the record exists only while a turn or a run is going,
+ * so asking for it at any other time can only find nothing. When it is asked for and not there, the
+ * poll slows down (see BACKOFF_MS).
+ */
 export function useLiveStream(client: GitHubClient | null, id: string | null, fast = false): Loaded<LiveDoc | null> {
   const load = client === null || id === null ? null : () => client.readLiveStream(id).catch(() => null);
   return usePolled(load, fast ? 1_500 : 4_000, [client?.repo, id, fast]);

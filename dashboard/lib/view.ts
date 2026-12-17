@@ -649,6 +649,18 @@ export function formatCost(
   return usd(n);
 }
 
+/**
+ * A cost as a person should read it on this plan: real money on an API key, otherwise what the plan covers.
+ *
+ * costUsd: the recorded figure.
+ * billingMode: the plan ("api_key", "subscription", "credits"); anything else reads as real money.
+ * suffix: the word after a real amount, such as "spent"; left off on a plan, where nothing was spent.
+ */
+export function costWords(costUsd: number | null | undefined, billingMode: string | null | undefined, suffix = ""): string {
+  if (billingMode === "subscription" || billingMode === "credits") return formatCost(costUsd, billingMode, { compact: true });
+  return suffix === "" ? usd(costUsd) : `${usd(costUsd)} ${suffix}`;
+}
+
 export function pct(n: number | null | undefined, digits = 0): string {
   if (n == null || !Number.isFinite(n)) return "";
   return `${(n * 100).toFixed(digits)}%`;

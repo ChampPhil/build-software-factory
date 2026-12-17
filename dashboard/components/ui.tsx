@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
-import { outcomeName, outcomeTone, statusName, toneOf } from "@/lib/view";
+import { formatCost, outcomeName, outcomeTone, statusName, toneOf, usd } from "@/lib/view";
 import { blockWords, breakerWords, heldRunWords } from "@/lib/blocked";
 import type { Blocked, HardeningBreaker } from "@/lib/types";
 
@@ -305,4 +305,21 @@ export function autoGrow(el: HTMLTextAreaElement | null): void {
   if (el === null) return;
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight}px`;
+}
+
+/**
+ * A cost with its words, true for the plan: "$1.46 spent so far" on an API key, "Included" with its estimate on a plan.
+ *
+ * cost: the recorded figure.
+ * billing: the plan, from `useBilling`.
+ * label: the words after a real amount, such as "spent so far".
+ */
+export function Cost({ cost, billing, label }: { cost: number | null | undefined; billing: string; label: string }) {
+  return billing === "api_key" ? (
+    <>
+      <b>{usd(cost)}</b> {label}
+    </>
+  ) : (
+    <b>{formatCost(cost, billing)}</b>
+  );
 }

@@ -89,6 +89,21 @@ export function schemaProblem(s: Setting, value: unknown): string | null {
   if (rule.enum !== undefined && !rule.enum.includes(value)) return `${s.label} is not one of the allowed values.`;
   return null;
 }
+/** How the factory's models are paid for, read from its settings file. Anything but "api_key" means no real money is spent per run. */
+export type BillingKind = "subscription" | "credits" | "api_key";
+
+/**
+ * The one reading of the plan, so no page guesses it again.
+ *
+ * yaml: the settings file's text, or null while it is unread or missing.
+ */
+export function billingFromSettings(yaml: string | null | undefined): BillingKind {
+  const text = yaml ?? "";
+  if (/\bauth:\s*["']?subscription["']?/m.test(text)) return "subscription";
+  if (/\bdriver:\s*["']?copilot["']?/m.test(text) && !/\bauth:\s*["']?api_key["']?/m.test(text)) return "credits";
+  return "api_key";
+}
+
 export const FACTORY_YAML = ".factory/definition/factory.yaml";
 export const GARDEN_WORKFLOW = ".github/workflows/factory-schedule.yml";
 export { SETTINGS_LABEL } from "@bsf/shared";

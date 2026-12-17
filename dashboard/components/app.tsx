@@ -9,7 +9,8 @@ import type { Loaded } from "@/lib/data";
 import type { GuardrailEntry } from "@/lib/guardrails";
 import type { CoverageFile, BaselinesFile, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
-import type { Need, Signals } from "@/lib/view";
+import type { Need, Request, Signals } from "@/lib/view";
+import { billingFromSettings, type BillingKind } from "@/lib/settings";
 import { Dialog, autoGrow } from "@/components/ui";
 
 /**
@@ -43,6 +44,10 @@ export interface App {
   readonly needs: readonly Need[];
   /** Which requests are on `needs`, and which have a live run that is making progress. */
   readonly signals: Signals;
+  /** Every request, one row each, however many records mention it. The Requests page, its tabs, the nav number and the search palette read this. */
+  readonly requests: readonly Request[];
+  /** False until the work item files behind `requests` have been read, so titles are not placeholders. */
+  readonly requestsReady: boolean;
   /** True once every record a page needs to judge the factory (index, ledger, live, pulls, issues, verdicts) has arrived or failed. */
   readonly ready: boolean;
   readonly pulls: Loaded<readonly PullSummary[]>;
@@ -93,6 +98,12 @@ export function useApp(): App {
   const app = useContext(Ctx);
   if (app === null) throw new Error("useApp outside the signed-in shell");
   return app;
+}
+
+/** How this repository's models are paid for. The one place every page asks, so a subscription never reads as spend. */
+export function useBilling(): BillingKind {
+  const app = useAppOrNull();
+  return billingFromSettings(app?.settings.state === "ready" ? app.settings.data : null);
 }
 
 export function explain(e: unknown): string {

@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { conversationLive, useBrainstorm, useCanWrite, useFactorySettings, useTalkComments } from "@/lib/data";
 import type { Request } from "@/lib/view";
-import { CLOSED_STATUSES, clock, usd } from "@/lib/view";
+import { CLOSED_STATUSES, clock, costWords, usd } from "@/lib/view";
 import { plainText } from "@/lib/markdown";
 import { kindLabel, parseRequestSubmission } from "@/lib/request";
 import { changes, parseTalk, presence, replyPlaceholder, talkLimit, unanswered, type Step, type Summary, type TalkItem } from "@/lib/talk";
-import { useApp } from "@/components/app";
+import { useApp, useBilling } from "@/components/app";
 import { Check, Loading, autoGrow } from "@/components/ui";
 import { Prose } from "@/components/prose";
 import { useSentReplies } from "@/lib/sent-replies";
@@ -31,6 +31,7 @@ interface Opening {
  */
 export function Conversation({ request }: { request: Request }) {
   const { client, repo, demo, act, version, issues } = useApp();
+  const billing = useBilling();
   const record = useBrainstorm(client, request.pending !== undefined || request.id.startsWith("issue-") ? null : request.id, version);
   const transcript = record.state === "ready" ? record.data : null;
   const open = request.status === "in_conversation" || request.status === "starting" || request.status === "needs_info";
@@ -135,7 +136,8 @@ export function Conversation({ request }: { request: Request }) {
     if (!(await post(`/agree v${v}`, "Agreed. Starting the build."))) setAgreeing(null);
   };
 
-  const limit = talkLimit(settings.state === "ready" ? settings.data : null);
+  // A conversation allowance is a spending cap: it only means something when the model is paid per use.
+  const limit = billing === "api_key" ? talkLimit(settings.state === "ready" ? settings.data : null) : null;
   const spent = transcript?.spent_usd ?? 0;
   const ended = agreed !== undefined || transcript?.state === "stopped" || !open;
   const mayWrite = canWrite.state !== "ready" || canWrite.data;
@@ -198,7 +200,7 @@ export function Conversation({ request }: { request: Request }) {
               {limit !== null && limit > 0 && (
                 <meter min={0} max={limit} value={Math.min(spent, limit)} aria-label="Conversation allowance used" />
               )}
-              {usd(spent)}{limit === null ? "" : ` of ${usd(limit)}`}
+              {billing === "api_key" ? usd(spent) : costWords(spent, billing)}{limit === null ? "" : ` of ${usd(limit)}`}
             </span>
           )}
         </div>
