@@ -1,3 +1,4 @@
+import { looksTechnical, stripMarkdown } from "@bsf/shared";
 import { redactValues } from "../lib/redact.js";
 import { isBootError } from "../sandbox/boot.js";
 
@@ -16,32 +17,7 @@ const DETAIL_MAX = 4000;
 const REASON_MAX = 280;
 const WHOLE_MAX = 420;
 
-/** Markdown marks that would show up as stray symbols in a plain sentence. */
-export function stripMarkdown(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*>]\s+/gm, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Whether a piece of text reads as a shell command, a flag list or tool output rather than a sentence. */
-export function looksTechnical(text: string): boolean {
-  return (
-    /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text) ||
-    /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text) ||
-    /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text) ||
-    /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text) ||
-    /[|&;]{1,2}\s*\S/.test(text) ||
-    /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text)
-  );
-}
+export { stripMarkdown, looksTechnical };
 
 function firstSentence(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
