@@ -16341,6 +16341,22 @@ function compareVersions(a, b) {
   return 0;
 }
 
+// ../node_modules/@bsf/shared/dist/live-lines.js
+var GROWING_KINDS = /* @__PURE__ */ new Set(["text", "say", "thinking"]);
+function isGrowthOf(prev, next) {
+  if (prev.kind !== next.kind || !GROWING_KINDS.has(next.kind))
+    return false;
+  if (prev.text === "")
+    return false;
+  return next.text.startsWith(prev.text) || prev.text.startsWith(next.text);
+}
+function appendFeedLine(lines, line) {
+  const last = lines[lines.length - 1];
+  if (last !== void 0 && isGrowthOf(last, line))
+    return [...lines.slice(0, -1), line];
+  return [...lines, line];
+}
+
 // src/lib/ids.ts
 import { randomBytes } from "node:crypto";
 var ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -23203,7 +23219,7 @@ var LivePublisher = class {
     this.spentUsd = spentUsd;
     if (line.kind === "text") this.streamingMarkdown = line.text;
     if (line.kind !== "text" || this.opts.kind === "work") {
-      this.lines = [...this.lines.slice(-(MAX_LIVE_LINES - 1)), line];
+      this.lines = appendFeedLine(this.lines, line).slice(-MAX_LIVE_LINES);
       if (line.kind === "tool" && line.tool) {
         this.toolPills = [...this.toolPills.slice(-24), { tool: line.tool, label: line.text.slice(0, 120) }];
       }
@@ -26065,6 +26081,9 @@ function parseChiefReply(rawText) {
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
+function billingNote(billingMode) {
+  return billingMode === "api" ? "Money: this factory pays per use (an API key). Dollar figures in the state are real spend." : 'Money: this factory runs on a plan the owner already pays for. Nothing was charged for these runs. The dollar figures in the state are only a guess at what pay-per-use pricing would have been. Say "included in your plan", never "cost" or "spent", and leave the figures out unless asked.';
+}
 function formatTurnForHistory(t, billingMode) {
   const parts = [
     `${t.role === "user" ? `User (${t.actor})` : t.actor === "factory-pipeline" ? "Factory Pipeline Result" : "Chief of Staff"}:
@@ -26173,6 +26192,9 @@ async function handleChatTurn(opts) {
     const history = historyParts.join("\n\n---\n\n");
     const state = await opts.store.readState();
     const prompt = [
+      "## How money works here",
+      billingNote(harness.billingMode),
+      "",
       "## Current Factory State Summary",
       "```json",
       JSON.stringify({ metrics: state.metrics, open_items: state.open_items.slice(0, 10), recent_runs: state.recent_runs.slice(0, 10) }, null, 2),

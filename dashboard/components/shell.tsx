@@ -12,7 +12,7 @@ import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
 import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIssues, useLiveStreams, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
-import { settleLive, signalsFrom } from "@/lib/truth";
+import { settleLive } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { Blocked, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import { indexFromState, ledgerFromState } from "@/lib/from-state";
@@ -20,7 +20,8 @@ import { readSettings } from "@/lib/settings";
 import { liveFile } from "@/lib/live";
 import { blockedIndicator } from "@/lib/blocked";
 import { oppositeKey, runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
-import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
+import { issueOf, needsFrom, requestIds, statusName } from "@/lib/view";
+import { blockedNeedingCount, needsYouCount, requestRows, signalsForRows } from "@/lib/request-rows";
 import type { PendingRequest } from "@/lib/request";
 import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
@@ -491,8 +492,9 @@ function SignedIn({
   const verdicts = useVerdicts(client, verdictIds);
 
   // A ledger written before the block was recorded does not carry it, so the work item files are read for it.
-  const openIds = (ledgerData?.open ?? []).map((o) => o.work_item).slice(0, 40);
-  const openDocs = useWorkItems(client, openIds);
+  // The same files the Requests page and the search palette show, read once here.
+  const requestDocs = useWorkItems(client, requestIds(ledgerData, 60));
+  const openDocs = requestDocs;
   const blocks: Record<string, Blocked> = {};
   if (openDocs.state === "ready") for (const [id, d] of Object.entries(openDocs.data)) if (d.blocked !== undefined) blocks[id] = d.blocked;
   const needsList = needsFrom({
@@ -512,19 +514,18 @@ function SignedIn({
     return true;
   });
   const guardrailNeeds = needsShown.filter((n) => n.kind === "guardrail").length;
-  const countedRequestIds = new Set<string>(
-    needsShown
-      .filter((n) => n.kind !== "guardrail")
-      .map((n) => ("item" in n && n.item ? n.item.work_item : n.kind === "review" ? `pr:${n.pull.number}` : "")),
-  );
-  const v2BlockedOrReview = (stateData?.open_items ?? []).filter(
-    (item) => (item.status === "blocked" || item.status === "pr_open") && !countedRequestIds.has(item.id) && !acted(item.id),
-  );
-  const needs = needsShown.filter((n) => n.kind !== "guardrail").length + v2BlockedOrReview.length;
-  const blockedCount =
-    needsShown.filter((n) => n.kind === "blocked").length +
-    v2BlockedOrReview.filter((item) => item.status === "blocked").length;
-  const signals = signalsFrom(needsShown, activeLive);
+  // One list of requests and one rule for which need the person: the nav number, the Requests rows and
+  // the "Needs you" tab all read these.
+  const requestList = requestRows({
+    ledger: ledgerData,
+    docs: requestDocs.state === "ready" ? requestDocs.data : {},
+    issues: issues.state === "ready" ? issues.data : [],
+    pending: pendingRequests,
+    state: stateData,
+  });
+  const signals = signalsForRows(needsShown.filter((n) => n.kind !== "guardrail"), activeLive, requestList, acted);
+  const needs = needsYouCount(requestList, signals);
+  const blockedCount = blockedNeedingCount(requestList, signals);
   useAttentionSignals(needsShown.map(needSignal), activeLive.map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
   const ready =
     [index, ledger, factoryState, liveStreams, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
@@ -541,7 +542,7 @@ function SignedIn({
   }
 
   const app: App = {
-    repo: session.repo, demo, client, version, bump, index, ledger, factoryState, liveStreams, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
+    repo: session.repo, demo, client, version, bump, index, ledger, factoryState, liveStreams, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, requests: requestList, requestsReady: requestDocs.state !== "loading", ready, pulls, issues, guardrails, settings, installed,
     toast, act, held: (key) => key in held, heldAll: held, ask, compose: (draft) => router.push(draft?.title ? `/?new=1&prefill=${encodeURIComponent(draft.title)}` : "/?new=1"),
     pendingRequests, recordSentRequest,
   };
@@ -689,7 +690,7 @@ function TopBar({
             <Link key={n.href} href={n.href} {...(here === n.href ? { "aria-current": "page" as const } : {})}>
               {n.label}
               {n.href === "/requests/" && needs > 0 && (
-                <span className="count" aria-label={`${needs} waiting on you`}>
+                <span className="count" aria-label={`${needs} ${needs === 1 ? "request needs" : "requests need"} you`}>
                   {needs}
                 </span>
               )}
@@ -804,14 +805,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
-  const ledger = app.ledger.state === "ready" ? app.ledger.data : null;
-  const docs = useWorkItems(app.client, requestIds(ledger, 60));
-  const requests = requestsFrom(
-    ledger,
-    docs.state === "ready" ? docs.data : {},
-    app.issues.state === "ready" ? app.issues.data : [],
-    app.pendingRequests,
-  );
+  const requests = app.requests;
 
   type Entry = { label: string; hint: string; run: () => void };
   const go = (href: string) => () => {

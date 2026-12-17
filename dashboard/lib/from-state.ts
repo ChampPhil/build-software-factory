@@ -20,6 +20,7 @@ export function ledgerFromState(state: StateDoc | null): LedgerFile | null {
     pipeline: i.pipeline,
     status: i.status,
     created_at: i.created_at,
+    updated_at: i.updated_at,
     pr: i.pr,
     source_ref: i.issue === null ? null : `#${i.issue}`,
     last_error: i.blocked_reason,

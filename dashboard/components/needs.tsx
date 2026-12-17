@@ -6,7 +6,7 @@ import { conversationLive, useBrainstorm, useCheckRuns, useIssueComments, usePul
 import { openSummary, lastAsked, parseTalk, unanswered } from "@/lib/talk";
 import { questionFrom } from "@/lib/questions";
 import type { Need } from "@/lib/view";
-import { ago, dur, pipeName, statusLabel, stepName, summaryOf, usd } from "@/lib/view";
+import { ago, dur, pipeName, statusLabel, stepName, summaryOf } from "@/lib/view";
 import type { Blocked, LiveFile } from "@/lib/types";
 import { blockWords } from "@/lib/blocked";
 import { splitShort } from "@/lib/short";
@@ -14,9 +14,9 @@ import { originWords } from "@/lib/guardrails";
 import { Prose } from "@/components/prose";
 import { evidenceOf } from "@/lib/evidence";
 import type { IssueSummary } from "@/lib/github";
-import { useApp } from "@/components/app";
+import { useApp, useBilling } from "@/components/app";
 import { Film } from "@/components/evidence";
-import { Check, Cross, Spin, Out, autoGrow } from "@/components/ui";
+import { Check, Cost, Cross, Spin, Out, autoGrow } from "@/components/ui";
 import { forgetSentReply, recordSentReply } from "@/lib/sent-replies";
 
 export type Titles = (id: string | null | undefined, fallback: string) => string;
@@ -235,6 +235,7 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
 }
 
 function ReviewCard({ number, workItem, title, sha, opened, cost }: { number: number; workItem: string | null; title: string; sha: string; opened: string; cost: number | null }) {
+  const billing = useBilling();
   const { client, act, ask, version, held } = useApp();
   const gone = held(`pr-gone:${number}`);
   const pr = usePull(client, number, version);
@@ -307,7 +308,7 @@ function ReviewCard({ number, workItem, title, sha, opened, cost }: { number: nu
           </span>
           {cost !== null && cost > 0 && (
             <span>
-              <b>{usd(cost)}</b> to build
+              <Cost cost={cost} billing={billing} label="to build" />
             </span>
           )}
         </div>
@@ -364,6 +365,7 @@ function PracticeCard({ number, title, opened }: { number: number; title: string
  * cost: what the request has spent so far, or null when unknown.
  */
 function FailedCard({ id, number, title, failures, opened, cost }: { id: string; number: number; title: string; failures: readonly string[]; opened: string; cost: number | null }) {
+  const billing = useBilling();
   const { client, act, ask } = useApp();
   return (
     <article className="item care">
@@ -416,7 +418,7 @@ function FailedCard({ id, number, title, failures, opened, cost }: { id: string;
       {cost !== null && cost > 0 && (
         <div className="facts">
           <span>
-            <b>{usd(cost)}</b> spent so far
+            <Cost cost={cost} billing={billing} label="spent so far" />
           </span>
         </div>
       )}
@@ -434,6 +436,7 @@ function FailedCard({ id, number, title, failures, opened, cost }: { id: string;
  * cost: what the request has spent so far, or null when unknown.
  */
 function StalledCard({ id, title, live, since, cost }: { id: string; title: string; live: LiveFile | null; since: string | undefined; cost: number | null }) {
+  const billing = useBilling();
   const { client, act, ask } = useApp();
   const last = live === null ? "" : stepName(live.step).toLowerCase();
   return (
@@ -469,7 +472,7 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
       {cost !== null && cost > 0 && (
         <div className="facts">
           <span>
-            <b>{usd(cost)}</b> spent so far
+            <Cost cost={cost} billing={billing} label="spent so far" />
           </span>
         </div>
       )}
@@ -478,6 +481,7 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
 }
 
 function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; title: string; target: number | null; issue: number | null; cost: number | null; since: string | undefined }) {
+  const billing = useBilling();
   const { client, act, ask, version } = useApp();
   const comments = useIssueComments(client, target, version);
   const said = comments.state === "ready" ? questionFrom(comments.data) : null;
@@ -522,7 +526,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
       {cost !== null && cost > 0 && (
         <div className="facts">
           <span>
-            <b>{usd(cost)}</b> spent trying
+            <Cost cost={cost} billing={billing} label="spent trying" />
           </span>
         </div>
       )}

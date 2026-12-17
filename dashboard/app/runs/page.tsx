@@ -6,9 +6,10 @@ import { useSearchParams } from "next/navigation";
 import { useActions, useFactoryState, useRun, useRunFiles, useProofReports, useWorkItems } from "@/lib/data";
 import { visibleRuns, type ListedRun } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
-import { ago, clock, dur, formatCost, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
+import { ago, clock, costWords, dur, formatCost, outcomeName, pipeName, since, stepName, titleOf, workflowName } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
-import { useApp } from "@/components/app";
+import { useApp, useBilling } from "@/components/app";
+import { billingFromSettings } from "@/lib/settings";
 import { Evidence, hasEvidence } from "@/components/evidence";
 import { RunProofGallery } from "@/components/run-proof-gallery";
 import { reportOfRun } from "@/lib/evidence";
@@ -65,12 +66,7 @@ function AllRuns() {
   const factoryState = sharedState ?? localFactoryState;
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const settingsText = settings.state === "ready" ? (settings.data ?? "") : "";
-  const configuredBilling: "subscription" | "credits" | "api_key" =
-    /\bauth:\s*["']?subscription["']?/m.test(settingsText)
-      ? "subscription"
-      : /\bdriver:\s*["']?copilot["']?/m.test(settingsText) && !/\bauth:\s*["']?api_key["']?/m.test(settingsText)
-        ? "credits"
-        : "api_key";
+  const configuredBilling = billingFromSettings(settingsText);
   const indexData = index.state === "ready" ? index.data : null;
   const ids = indexData?.recent_runs ?? [];
   const files = useRunFiles(client, ids.slice(0, 50));
@@ -255,6 +251,7 @@ function costLabel(label: string): string {
 }
 
 function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highlightArtifact?: string | null }) {
+  const billing = useBilling();
   const { client, live, stalled, repo, version } = useApp();
   const factoryState = useFactoryState(client, version);
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
@@ -346,7 +343,7 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                 ))}
               {cost !== null && cost.rows.length > 0 && (
                 <>
-                  <h2 className="sect">What it cost</h2>
+                  <h2 className="sect">{billing === "api_key" ? "What it cost" : "What it used"}</h2>
                   <div className={`table cost-t${detailed ? "" : " plain"}`} role="table" aria-label="Cost by step">
                     <div className="tr th" role="row">
                       <span role="columnheader">Step</span>
@@ -370,13 +367,13 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                           </span>
                         )}
                         <span role="cell" className={c.costUsd === null ? "r muted" : "r"}>
-                          {c.costUsd === null ? "Not recorded" : usd(c.costUsd)}
+                          {c.costUsd === null ? "Not recorded" : costWords(c.costUsd, billing)}
                         </span>
                       </div>
                     ))}
                   </div>
                   {!detailed && <p className="muted small">The model and token counts were not recorded for these steps, so they are left out rather than guessed. Only what each step cost was measured.</p>}
-                  {gap !== null && <p className="muted small">The steps add up to {usd(r.cost_usd - gap)}, but the run recorded {usd(r.cost_usd)}. The run&rsquo;s own figure is used everywhere, so a step whose cost was never recorded doesn&rsquo;t vanish from the totals.</p>}
+                  {gap !== null && <p className="muted small">The steps add up to {costWords(r.cost_usd - gap, billing)}, but the run recorded {costWords(r.cost_usd, billing)}. The run&rsquo;s own figure is used everywhere, so a step whose cost was never recorded doesn&rsquo;t vanish from the totals.</p>}
                 </>
               )}
               {(r.artifacts?.expiring?.length ?? 0) > 0 && (

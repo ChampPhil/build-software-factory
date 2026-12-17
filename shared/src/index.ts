@@ -8,3 +8,4 @@ export * from "./mermaid.js";
 export * from "./types.js";
 export * from "./spec.js";
 export * from "./upgrade.js";
+export * from "./live-lines.js";

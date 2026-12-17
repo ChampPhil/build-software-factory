@@ -18,6 +18,16 @@
 
 import type { PendingRequest } from "./request";
 
+/**
+ * When a request that has no run record yet last began something: it entered its present state (running,
+ * queued, waiting) at `updated_at`. `created_at` is when the request was first opened, which for a request
+ * that was retried or answered is hours before the attempt in front of the person. One rule, so every row
+ * reads the same time the same way.
+ */
+export function ledgerRowStart(item: { readonly created_at?: string; readonly updated_at?: string }): string {
+  return item.updated_at ?? item.created_at ?? "";
+}
+
 export interface ListedRun {
   readonly id: string;
   readonly work_item: string;
@@ -87,6 +97,7 @@ export function visibleRuns(input: {
     readonly status?: string;
     readonly pr?: number | null;
     readonly created_at?: string;
+    readonly updated_at?: string;
     readonly source_ref?: string | null;
     readonly requeues?: number;
     readonly last_error?: string | null;
@@ -196,7 +207,7 @@ export function visibleRuns(input: {
         work_item: item.work_item,
         pipeline: item.pipeline,
         outcome: "draft_pr",
-        started_at: item.created_at ?? "",
+        started_at: ledgerRowStart(item),
         duration_sec: null,
         cost: 0,
         pr,
@@ -215,7 +226,7 @@ export function visibleRuns(input: {
         pipeline: item.pipeline,
         outcome: "running",
         step: "starting",
-        started_at: item.created_at ?? "",
+        started_at: ledgerRowStart(item),
         duration_sec: null,
         cost: 0,
         pr,
@@ -232,7 +243,7 @@ export function visibleRuns(input: {
         pipeline: item.pipeline,
         outcome: hadError ? "failed" : "queued",
         step: "queued",
-        started_at: item.created_at ?? "",
+        started_at: ledgerRowStart(item),
         duration_sec: null,
         cost: 0,
         pr,
@@ -248,7 +259,7 @@ export function visibleRuns(input: {
         pipeline: item.pipeline,
         outcome: item.status,
         step: "talk",
-        started_at: item.created_at ?? "",
+        started_at: ledgerRowStart(item),
         duration_sec: null,
         cost: 0,
         pr,
@@ -262,7 +273,7 @@ export function visibleRuns(input: {
         work_item: item.work_item,
         pipeline: item.pipeline,
         outcome: "escalated",
-        started_at: item.created_at ?? "",
+        started_at: ledgerRowStart(item),
         duration_sec: null,
         cost: 0,
         pr,
