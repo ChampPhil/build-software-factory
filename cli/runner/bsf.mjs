@@ -17590,6 +17590,10 @@ async function startAnthropicProxy(opts) {
         const parsed = JSON.parse(rawBody.toString("utf8"));
         modelName = typeof parsed.model === "string" ? parsed.model : "";
         isStreaming = parsed.stream === true;
+        if (!opts.omitThinking && parsed.thinking !== void 0 && parsed.thinking !== null && typeof parsed.thinking === "object" && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && parsed.thinking.display === void 0) {
+          parsed.thinking.display = "summarized";
+          forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
+        }
         const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
         const last = msgs[msgs.length - 1];
         if (last && last.role === "user" && Array.isArray(last.content)) {
@@ -17683,8 +17687,10 @@ async function startAnthropicProxy(opts) {
         }
         for (const block of json.content ?? []) {
           if (block.type === "thinking" && typeof block.thinking === "string") {
-            if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(block.thinking, secrets) });
-            emitLive("thinking", block.thinking.slice(0, 200));
+            if (block.thinking.trim() !== "") {
+              if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(block.thinking, secrets) });
+              if (!opts.omitThinking) emitLive("thinking", block.thinking);
+            }
           } else if (block.type === "text" && typeof block.text === "string") {
             events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(block.text, secrets) });
             emitLive("text", block.text);
@@ -17740,6 +17746,7 @@ async function startAnthropicProxy(opts) {
           emitLive("text", b.text);
         } else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
           b.text += delta.thinking;
+          if (b.text.trim() !== "" && !opts.omitThinking) emitLive("thinking", b.text);
         } else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
           b.inputJson += delta.partial_json;
         }
@@ -17748,8 +17755,10 @@ async function startAnthropicProxy(opts) {
         const b = blocks.get(idx);
         if (!b) return;
         if (b.type === "thinking") {
-          if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(b.text, secrets) });
-          emitLive("thinking", b.text.slice(0, 200));
+          if (b.text.trim() !== "") {
+            if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(b.text, secrets) });
+            if (!opts.omitThinking) emitLive("thinking", b.text);
+          }
         } else if (b.type === "text") {
           events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(b.text, secrets) });
         } else if (b.type === "tool_use" && b.name) {
