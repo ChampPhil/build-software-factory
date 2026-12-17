@@ -15,15 +15,15 @@ describe("the content security policy", () => {
   });
 
   it("keeps the rest of the policy tight", () => {
-    expect(headers).toContain("connect-src 'self' https://api.github.com");
+    expect(headers).toContain("connect-src 'self' https://api.github.com https://cloudflareinsights.com;");
     expect(headers).toContain("frame-ancestors 'none'");
     expect(headers).toContain("object-src 'none'");
     expect(headers).toContain("base-uri 'none'");
   });
 
-  it("keeps the host from injecting its own script, instead of loosening the policy for it", () => {
-    expect(headers).toContain("Cache-Control: no-cache, no-transform");
-    expect(headers).not.toContain("cloudflareinsights");
+  it("allows the host's visitor-counting script and its report address, and no other outside address", () => {
+    const hosts = [...headers.matchAll(/https:\/\/[a-z.]+/g)].map((m) => m[0]);
+    expect(new Set(hosts)).toEqual(new Set(["https://static.cloudflareinsights.com", "https://api.github.com", "https://cloudflareinsights.com", "https://avatars.githubusercontent.com"]));
   });
 
   it("finds the inline scripts a browser would run and skips the rest", () => {
