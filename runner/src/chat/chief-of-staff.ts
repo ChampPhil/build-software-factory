@@ -489,6 +489,17 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
 
+/**
+ * What the Chief of Staff is told about money, so it never calls a subscription run a cost.
+ *
+ * billingMode: how the coding tool is paid for ("api" is real money; anything else is covered by a plan).
+ */
+export function billingNote(billingMode: BillingMode): string {
+  return billingMode === "api"
+    ? "Money: this factory pays per use (an API key). Dollar figures in the state are real spend."
+    : "Money: this factory runs on a plan the owner already pays for. Nothing was charged for these runs. The dollar figures in the state are only a guess at what pay-per-use pricing would have been. Say \"included in your plan\", never \"cost\" or \"spent\", and leave the figures out unless asked.";
+}
+
 function formatTurnForHistory(t: ChatTurn, billingMode: BillingMode): string {
   const parts: string[] = [
     `${t.role === "user" ? `User (${t.actor})` : t.actor === "factory-pipeline" ? "Factory Pipeline Result" : "Chief of Staff"}:\n${t.text}`,
@@ -604,6 +615,7 @@ async function handleChatTurn(opts: {
     const history = historyParts.join("\n\n---\n\n");
     const state = await opts.store.readState();
     const prompt = [
+      "## How money works here", billingNote(harness.billingMode), "",
       "## Current Factory State Summary",
       "```json", JSON.stringify({ metrics: state.metrics, open_items: state.open_items.slice(0, 10), recent_runs: state.recent_runs.slice(0, 10) }, null, 2), "```",
       ...(materializedFiles.length > 0 ? ["", "## Attached Files Available in $BSF_IN_DIR", ...materializedFiles] : []),

@@ -6,12 +6,12 @@ import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
-import { clock, dur, formatCost, pathFor, since, stepName, usd, outcomeName, stationName, trailAt } from "@/lib/view";
+import { clock, costWords, dur, formatCost, pathFor, since, stepName, outcomeName, stationName, trailAt } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 import { LiveFeed, lineText, useNow } from "@/components/live-feed";
 import { heartbeatState, nowWording, phaseTimes } from "@/lib/phase";
 import { elapsedText } from "@/lib/phase";
-import { useApp } from "@/components/app";
+import { useApp, useBilling } from "@/components/app";
 import { RunHistory } from "@/components/run-history";
 
 /**
@@ -24,6 +24,7 @@ const model = (m: string | undefined): string => (recordedModel(m) ?? "").replac
 
 /** Each step and each gate attempt, in the order they happened. Supports both v1 and v2 run shapes. */
 export function StepsAndGates({ run }: { run: RunFile }) {
+  const billing = useBilling();
   const steps: RunFile["steps"] = Array.isArray(run.steps) ? run.steps : [];
   const rawGates = (run as unknown as { gates?: unknown }).gates;
   const v1Gates = Array.isArray(rawGates) ? (rawGates as RunFile["gates"]) : [];
@@ -56,7 +57,7 @@ export function StepsAndGates({ run }: { run: RunFile }) {
                 const t = recordedTokens(s);
                 return t === null ? "" : `${(t.in + t.out).toLocaleString("en-US")} tokens`;
               })()}</span>
-              <span>{s.cost_usd === undefined ? "" : usd(s.cost_usd)}</span>
+              <span>{s.cost_usd === undefined ? "" : costWords(s.cost_usd, billing)}</span>
               <span className="exit">{s.exit === "ok" || s.exit === undefined ? "done" : s.exit}</span>
             </li>
           ))}
@@ -115,11 +116,12 @@ export function StepsAndGates({ run }: { run: RunFile }) {
 
 /** What talking the request through cost, on the run that built it. */
 export function ConversationSpend({ run }: { run: RunFile }) {
+  const billing = useBilling();
   const c = run.conversation;
   if (c === undefined) return null;
   return (
     <p className="muted small">
-      The conversation before this run cost {usd(c.cost_usd)}
+      {billing === "api_key" ? `The conversation before this run cost ${costWords(c.cost_usd, billing)}` : `The conversation before this run: ${costWords(c.cost_usd, billing)}`}
       {c.duration_sec === undefined ? "" : ` over ${dur(c.duration_sec)}`}, recorded as{" "}
       {c.runs.map((id, i) => (
         <span key={id}>
@@ -136,6 +138,7 @@ export function ConversationSpend({ run }: { run: RunFile }) {
 export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
   const { client } = useApp();
   const gap = costMismatch(run);
+  const billing = useBilling();
   // The activity is read only once the card has been opened.
   const [shown, setShown] = useState(open);
   return (
@@ -154,7 +157,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
       {run.summary !== undefined && <p className="small">{run.summary}</p>}
       <RunHistory run={run} title="Run" />
       {shown && (run.activity?.length ?? 0) > 0 && <RunActivity client={client} run={run} />}
-      {gap !== null && <p className="muted small">The steps add up to {usd(run.cost_usd - gap)}; the run recorded {usd(run.cost_usd)}, which is the figure used everywhere.</p>}
+      {gap !== null && <p className="muted small">The steps add up to {costWords(run.cost_usd - gap, billing)}; the run recorded {costWords(run.cost_usd, billing)}, which is the figure used everywhere.</p>}
       <div className="acts">
         <Link className="btn quiet" href={`/runs/?id=${encodeURIComponent(run.id)}`}>
           Open the run
@@ -204,6 +207,7 @@ export function PhaseTimes({ run }: { run: RunFile }) {
 
 /** A run that is going now: where it is, how long, what it has spent. */
 export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: string | undefined; requestKind?: string | null | undefined }) {
+  const billing = useBilling();
   const spent = live.cost_usd_so_far;
   const path = pathFor(live.pipeline, requestKind);
   const at = trailAt(live.step);
@@ -231,8 +235,8 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           <span>so far</span>
         </div>
         <div>
-          <span className="fig">{usd(spent)}</span>
-          <span>spent so far</span>
+          <span className="fig">{costWords(spent, billing)}</span>
+          <span>{billing === "api_key" ? "spent so far" : "so far"}</span>
         </div>
         {live.attempt !== undefined ? (
           <div>

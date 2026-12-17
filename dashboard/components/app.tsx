@@ -10,6 +10,7 @@ import type { GuardrailEntry } from "@/lib/guardrails";
 import type { CoverageFile, BaselinesFile, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
 import type { Need, Request, Signals } from "@/lib/view";
+import { billingFromSettings, type BillingKind } from "@/lib/settings";
 import { Dialog, autoGrow } from "@/components/ui";
 
 /**
@@ -97,6 +98,12 @@ export function useApp(): App {
   const app = useContext(Ctx);
   if (app === null) throw new Error("useApp outside the signed-in shell");
   return app;
+}
+
+/** How this repository's models are paid for. The one place every page asks, so a subscription never reads as spend. */
+export function useBilling(): BillingKind {
+  const app = useAppOrNull();
+  return billingFromSettings(app?.settings.state === "ready" ? app.settings.data : null);
 }
 
 export function explain(e: unknown): string {

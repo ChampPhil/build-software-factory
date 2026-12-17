@@ -252,3 +252,14 @@ describe("a request's run totals", () => {
     expect(t).toEqual({ count: 1, spentUsd: 0.4, going: false });
   });
 });
+
+describe("costWords: a plan never reads as spend", () => {
+  it("says included on a subscription and names real money only on an API key", async () => {
+    const { costWords } = await import("../lib/view");
+    expect(costWords(1.46, "subscription", "spent")).toBe("Included (~$1.46)");
+    expect(costWords(0, "subscription", "spent")).toBe("Included");
+    expect(costWords(1.46, "credits")).toBe("Credits (~$1.46)");
+    expect(costWords(1.46, "api_key", "spent")).toBe("$1.46 spent");
+    expect(costWords(1.46, "api_key")).toBe("$1.46");
+  });
+});

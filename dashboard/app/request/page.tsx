@@ -11,11 +11,11 @@ import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
 import { reasonText } from "@/lib/reasons";
 import { workItemOfNeed } from "@/lib/truth";
 import {
-  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, clock, dur, formatCost, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
+  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, clock, costWords, dur, formatCost, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, type Request,
 } from "@/lib/view";
 import type { RunFile, WorkItemDoc } from "@/lib/types";
 import type { IssueSummary } from "@/lib/github";
-import { useApp } from "@/components/app";
+import { useApp, useBilling } from "@/components/app";
 import { Conversation } from "@/components/conversation";
 import { PullPane } from "@/components/pull";
 import { LiveRun, RunCard } from "@/components/run-view";
@@ -47,6 +47,7 @@ function OneRequest() {
   const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
   const { client, ledger, issues, index, pendingRequests, version, ready, needs, live } = useApp();
+  const billing = useBilling();
   const factoryState = useFactoryState(client, version);
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
   const L = ledger.state === "ready" ? ledger.data : null;
@@ -187,7 +188,7 @@ function OneRequest() {
         <span>{r.issue === null ? "no issue" : `#${r.issue}`}</span>
         <span>{pipeName(r.pipeline)}</span>
         {r.pr !== null && <span>PR #{r.pr}</span>}
-        {spent > 0 && <span>{usd(spent)} spent</span>}
+        {spent > 0 && <span>{costWords(spent, billing, "spent")}</span>}
       </div>
       <h1 title={r.title}>{r.title}</h1>
     </header>
@@ -217,7 +218,7 @@ function OneRequest() {
         <details className="m-details">
           <summary>
             Details: {statusName(r.status).toLowerCase()}, {pipeName(r.pipeline).toLowerCase()}
-            {spent > 0 ? `, ${usd(spent)} spent` : ""}
+            {spent > 0 ? `, ${costWords(spent, billing, "spent")}` : ""}
           </summary>
           <Details request={r} spent={spent} runs={totals.count} going={totals.going} />
         </details>
@@ -512,7 +513,8 @@ function ReopenButton({ issue }: { issue: number }) {
 }
 
 function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
-  const { client, act, ask, issues, repo, held, heldAll, needs, settings, factoryState } = useApp();
+  const { client, act, ask, issues, repo, held, heldAll, needs, factoryState } = useApp();
+  const billing = useBilling();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const fixing = repairView(factoryState?.state === "ready" ? factoryState.data?.open_items.find((x) => x.id === r.id) : undefined)?.state === "fixing";
   const shownStatus = fixing ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
@@ -577,11 +579,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
         <dt>Spent</dt>
         <dd>
           {(() => {
-            const billing =
-              settings.state === "ready" && /\bauth:\s*["']?subscription["']?/m.test(settings.data ?? "")
-                ? "subscription"
-                : undefined;
-            if (spent === 0 && runs > 0 && !going && billing === undefined) return "Not measured yet";
+            if (spent === 0 && runs > 0 && !going && billing === "api_key") return "Not measured yet";
             return `${formatCost(spent, billing)} over ${runs} ${runs === 1 ? "run" : "runs"}${going ? ", with a step still running" : ""}`;
           })()}
         </dd>
@@ -673,6 +671,7 @@ function RunsPane({ request: r, runs, loading }: { request: Request; runs: reado
 
 /** What happened, in order, from the factory's own records. */
 function Activity({ request: r, runs }: { request: Request; runs: readonly RunFile[] }) {
+  const billing = useBilling();
   const doc = r.doc;
   const events: { at: string; who: string; text: string }[] = [];
   if (doc !== null) {
@@ -685,7 +684,7 @@ function Activity({ request: r, runs }: { request: Request; runs: readonly RunFi
   for (const x of runs) {
     events.push({ at: x.started_at, who: "The factory", text: `Started a run (${x.id}).` });
     if (x.ended_at != null) {
-      events.push({ at: x.ended_at, who: "The factory", text: `Finished: ${x.outcome.replace(/_/g, " ")}${x.pr != null ? `, PR #${x.pr}` : ""}, ${usd(x.cost_usd)}.` });
+      events.push({ at: x.ended_at, who: "The factory", text: `Finished: ${x.outcome.replace(/_/g, " ")}${x.pr != null ? `, PR #${x.pr}` : ""}, ${costWords(x.cost_usd, billing)}.` });
     }
   }
   if (r.merged_at !== null) events.push({ at: r.merged_at, who: "GitHub", text: `Merged${r.pr !== null ? ` #${r.pr}` : ""}.` });
