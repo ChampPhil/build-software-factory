@@ -4,15 +4,16 @@ import { extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   budgetAllowance,
-  renderGateBadges,
   type ChatTurn,
   type GateSummary,
+  type PausedInfo,
   type PipelineResultCard,
   type ProofMedia,
   type ProofMediaKind,
   type RunAttempt,
   type RunDoc,
   type RunMode,
+  type UsageLimit,
   type WorkItemDoc,
 } from "@bsf/shared";
 import { ulid } from "../lib/ids.js";
@@ -43,7 +44,11 @@ import {
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, reapStaleLiveRefs } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { startQueuedRuns } from "./dispatch.js";
-import { renderPrBody, type DiffStatSummary } from "./pr-body.js";
+import { ranLine, renderPrBody, type DiffStatSummary } from "./pr-body.js";
+import { decidePause } from "./pause.js";
+import { plainReason } from "./reasons.js";
+import { diffStatAgainst, findStackedOn, githubDiffStat, retargetChildren, sameStat } from "./stack.js";
+import { sayInChat } from "../sandbox/repair.js";
 import { runPrPresenter, type PresenterArtifactInput } from "./pr-presenter.js";
 import { buildTournamentVerifierSection, selectTournamentOutcome, type TournamentCandidateOutcome } from "./tournament.js";
 
@@ -108,6 +113,11 @@ function collectMediaFiles(
     uploads.push({ path, bytes });
   }
   return { records, uploads };
+}
+
+/** The saved copy of a work branch on the remote, or null when it was never pushed. */
+function remoteBranchTip(repoDir: string, branch: string): string | null {
+  try { return gitOut(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}^{commit}`]) || null; } catch { return null; }
 }
 
 function parseShortStat(shortstat: string): DiffStatSummary | null {
@@ -176,8 +186,8 @@ async function runOneWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     return await superviseWorkItem(opts);
   } catch (err) {
     // Whatever stopped the run, including a check made before it started, the item must not stay "queued".
-    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 600).replace(/\.+$/, "");
-    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason }).catch(() => false);
+    const why = plainReason(err);
+    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason: why.reason, ...(why.detail ? { detail: why.detail } : {}) }).catch(() => false);
     throw err;
   }
 }
@@ -194,12 +204,20 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
   const stored = await store.readWorkItem(opts.workItemId);
   // A new run starts clean: what the last sandbox repair said no longer applies.
-  const item = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
-  if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  const cleaned = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
+  if (!cleaned) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  // A run that carries on after a usage limit starts with the pause cleared (the item is running again), but remembers
+  // it, so a limit that keeps stopping the same work is counted.
+  const prevPaused: PausedInfo | undefined = cleaned.paused;
+  const item: WorkItemDoc = prevPaused ? (({ paused: _p, ...rest }) => rest)(cleaned) : cleaned;
   // A person dropped it before it started (or while it waited in the queue): nothing to run.
   if (item.status === "dropped") throw new Error(`Work item ${opts.workItemId} was dropped, so it does not run.`);
 
   const mode: RunMode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
+  // A resumed run carries on the saved session when there is one; a paused tournament starts its two builders again.
+  const resuming = mode === "resume";
+  const restoresSession = mode === "pr-revision" || resuming;
+  const tournamentFlow = mode === "tournament" || (resuming && item.dispatch_mode === "tournament" && !item.builder_session_id);
   const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   // Dollar caps limit money actually billed. On a subscription or credits plan the recorded cost is
   // only an estimate of what it would have been, so it must never stop a run.
@@ -255,15 +273,43 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
   mkdirSync(verifierHome, { recursive: true });
 
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
+  // One live line for each item of the sandbox's recipe while it starts, so a long step never looks frozen.
+  supervisor.setStepSink((key, text) => live.pushStep(key, text));
   const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads: { path: string; bytes: Buffer }[] = [];
   const attempts: RunAttempt[] = [];
   let totalSpent = 0;
-  let builderSessionId: string | null = mode === "pr-revision" ? (item.builder_session_id ?? null) : null;
-  let finalOutcome: RunDoc["outcome"] = "failed";
+  let builderSessionId: string | null = restoresSession ? (item.builder_session_id ?? null) : null;
+  let finalOutcome = "failed" as RunDoc["outcome"];
   let lastGates: GateSummary = { static: "skip", formal: "skip", prose: "skip", verifier: "skip" };
+  /** How many checks and rules each kind really ran in the last round, so the pull request never claims one that did nothing. */
+  let lastRan: { static: number; formal: number; prose: number } | undefined;
   let blockedReason: string | null = null;
+  /** What the machine really said behind `blockedReason`, redacted; shown only on demand. */
+  let blockedDetail: string | null = null;
+  const setBlocked = (raw: unknown): void => {
+    const r = plainReason(raw, forbiddenSecrets);
+    blockedReason = r.reason;
+    blockedDetail = r.detail;
+  };
+  /** Set when a usage limit stopped the work and it waits to carry on by itself. */
+  let pausedInfo = null as PausedInfo | null;
+  /**
+   * A usage limit stopped the work. Pause it to carry on by itself when the limit resets, or, when the limit has stopped it
+   * too many times or for too long, end it as blocked with one plain message.
+   */
+  const handleLimit = (limit: UsageLimit, progressed: boolean): void => {
+    const decision = decidePause({ prev: prevPaused, limit, driver: harness.driver, progressed, now: new Date() });
+    if (decision.kind === "stop") {
+      blockedReason = decision.reason;
+      blockedDetail = null;
+      finalOutcome = "blocked";
+    } else {
+      pausedInfo = decision.paused;
+      finalOutcome = "paused";
+    }
+  };
   let cancelled = false;
   const abortController = new AbortController();
 
@@ -330,12 +376,15 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     void reapStaleLiveRefs(opts.gh).catch(() => 0);
 
     if (!hasHarnessAuth(harness)) {
-      blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
+      blockedReason = `The factory has no login for the coding tool it is set to use (${harness.driver}). One thing to do: connect the tool again, then reply here to try again.`;
+      blockedDetail = `No credentials were found for the ${harness.driver} harness. Run bsf connect, or set FACTORY_HARNESS_AUTH in the repository secrets.`;
       finalOutcome = "blocked";
     } else {
       live.setStage("Starting the sandbox", undefined, undefined, "sandbox");
       await live.flush();
-      try { gitOut(opts.repoDir, ["checkout", "-B", workBranch]); } catch { /* ignore */ }
+      // Carrying on from earlier work starts from what is already on the branch, not from the default branch again.
+      const savedBranch = restoresSession ? remoteBranchTip(opts.repoDir, workBranch) : null;
+      try { gitOut(opts.repoDir, savedBranch ? ["checkout", "-B", workBranch, savedBranch] : ["checkout", "-B", workBranch]); } catch { /* ignore */ }
 
       // Always run setup on the host VM where checks and static/formal guardrails execute.
       try {
@@ -344,7 +393,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         await supervisor.startDaemons(opts.repoDir);
       } catch (err) {
         if (!isBootError(err)) throw err;
-        // The test machine will not start. A repair run fixes the recipe, then this work starts again.
+        // The sandbox will not start. A repair run fixes the recipe, then this work starts again.
         live.setStage(REPAIR_STAGE_LABEL);
         await live.flush();
         await supervisor.stopAll();
@@ -374,8 +423,11 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       }
     }
 
-    if (mode === "pr-revision" && builderSessionId && item.latest_session_run_id) {
+    // A session that was not saved (the owner keeps none) cannot be carried on: the builder starts again on the saved branch.
+    if (restoresSession && builderSessionId && !item.latest_session_run_id) builderSessionId = null;
+    if (restoresSession && builderSessionId && item.latest_session_run_id) {
       const rawB64 = await store.media.read(`runs/${item.latest_session_run_id}/sessions/builder-session.jsonl.gz`).catch(() => null);
+      if (!rawB64) builderSessionId = null;
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
@@ -394,19 +446,22 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       const storedFb = await store.data.readJson<{ feedback?: string }>(`feedback/${item.id}.json`).catch(() => null);
       if (storedFb?.feedback) feedbackForNextAttempt = storedFb.feedback;
     }
-    let lastCleanSha = baseSha;
+    // The branch as the builder finds it. Anything beyond this is progress, which starts the limit count again.
+    const startHead = gitOut(opts.repoDir, ["rev-parse", "HEAD"]);
+    let lastCleanSha = startHead;
     let winnerCandidate: "A" | "B" | null = null;
     let autoMerged = false;
 
-    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && !cancelled; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && finalOutcome !== "paused" && !cancelled; attempt++) {
       const attemptStart = Date.now();
 
       // 2x Tournament on Attempt 1: two independent parallel worktrees compete, deterministic gates filter, Blind Verifier judges.
-      if (mode === "tournament" && attempt === 1) {
+      if (tournamentFlow && attempt === 1) {
         live.setStage("Two builders are each building it", attempt, maxAttempts, "build");
         await live.flush();
 
         const createdWorktrees: string[] = [];
+        let tournamentLimit: UsageLimit | null = null;
         const runOneCandidate = async (candidate: "A" | "B"): Promise<{ outcome: TournamentCandidateOutcome; trajGz: Buffer; media: ReturnType<typeof collectMediaFiles>; deliveredSteers: readonly string[] }> => {
           const wtDir = join(scratchRoot, `tournament-${candidate}`);
           const cHome = join(scratchRoot, `tournament-home-${candidate}`);
@@ -433,6 +488,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           });
 
           const bRes = readBuilderResult(cOut, bOut.finalText);
+          if (bOut.limit && !existsSync(join(cOut, "result.json"))) tournamentLimit = bOut.limit;
           const bMedia = collectMediaFiles(cOut, "builder", runId, 1, sandboxSecrets);
           const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
 
@@ -508,6 +564,9 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
           mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
 
+          // A limit stopped a builder: neither result can be trusted, so wait and start the two builders again.
+          if (tournamentLimit) { handleLimit(tournamentLimit, false); break; }
+
           const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
           if (sel.mode === "both_failed") {
             feedbackForNextAttempt = sel.selected.failureSummary;
@@ -547,6 +606,13 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s),
           });
           totalSpent += vRun.spentUsd;
+          // The comparison stopped on a limit: keep the better result and compare again when it resets.
+          if (vRun.limit && !existsSync(join(judgeOutDir, "result.json"))) {
+            gitOut(opts.repoDir, ["reset", "--hard", sel.selected.sha]);
+            lastCleanSha = sel.selected.sha;
+            handleLimit(vRun.limit, true);
+            break;
+          }
           const vRes = readVerifierResult(judgeOutDir, vRun.finalText);
           const vMedia = collectMediaFiles(judgeOutDir, "verifier", runId, 1, sandboxSecrets);
           mediaUploads.push(...vMedia.uploads);
@@ -570,7 +636,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           });
 
           if (vRes.verdict === "pass") { finalOutcome = "passed"; break; }
-          if (vRes.verdict === "blocked") { blockedReason = vRes.owner_setup_needed ?? vRes.breakdown; finalOutcome = "blocked"; break; }
+          if (vRes.verdict === "blocked") { setBlocked(vRes.owner_setup_needed ?? vRes.breakdown); finalOutcome = "blocked"; break; }
           feedbackForNextAttempt = vRes.breakdown;
           continue;
         } finally {
@@ -587,8 +653,12 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       await live.flush();
 
       // A resumed session already holds the spec; a fresh one needs it alongside any feedback.
+      const carryOn = resuming && attempt === 1
+        ? "Your earlier work stopped because a usage limit was reached. The work you did is saved on this branch. Carry on where you left off and finish the task."
+        : "";
       const prompt = [
         builderSessionId ? "" : item.spec_markdown,
+        carryOn,
         feedbackForNextAttempt ? `## Defects / Feedback to Fix (Attempt ${attempt})\n\n${feedbackForNextAttempt}` : "",
         envSheet,
       ].filter(Boolean).join("\n\n");
@@ -627,14 +697,39 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
       rmSync(join(opts.repoDir, ".bsf-budget"), { force: true });
 
-      const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}\n${builderOut.stderr}\n${builderResult.report}`);
+      // A usage limit is not a failure: the work waits and carries on by itself. The driver says so from its own tool's
+      // output, and only when the tool really stopped, so a report that merely mentions a status code is never taken for one.
+      if (builderOut.limit && !existsSync(join(attemptOut, "result.json")) && !cancelled) {
+        const dirty = gitOut(opts.repoDir, ["status", "--porcelain"]) !== "";
+        const moved = dirty || gitOut(opts.repoDir, ["rev-parse", "HEAD"]) !== startHead;
+        handleLimit(builderOut.limit, moved);
+        if (dirty) {
+          // Keep the work so far on the branch, as long as it passes the same policy and secret checks as any other change.
+          gitOut(opts.repoDir, ["add", "-A"]);
+          gitOut(opts.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [work so far, waiting for a usage limit]`]);
+          const sofar = gitOut(opts.repoDir, ["diff", "--name-only", `${baseSha}..HEAD`]).split(/\r?\n/).filter(Boolean);
+          const unsafe = !checkDiffPolicy(sofar, item.pipeline, policy).ok || scanDiffForSecrets(gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]), forbiddenSecrets).length > 0;
+          if (unsafe) { try { gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]); } catch { /* ignore */ } }
+        }
+        const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
+        attempts.push({
+          attempt, builder_report: builderResult.report, builder_complete: false,
+          gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" }, verifier_verdict: "skip",
+          verifier_breakdown: note, steer_notes_delivered: [...builderOut.deliveredSteers],
+          media: builderMedia.records, trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+        });
+        break;
+      }
+
+      const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}\n${builderOut.stderr}\n${builderResult.report}`, { includeLimit: false });
       if (builderResult.owner_setup_needed || harnessErr) {
-        blockedReason = harnessErr ?? builderResult.owner_setup_needed ?? "Owner setup needed.";
+        setBlocked(harnessErr ?? builderResult.owner_setup_needed ?? "The factory needs something from you before it can go on.");
         finalOutcome = "blocked";
         attempts.push({
           attempt, builder_report: builderResult.report, builder_complete: false, owner_setup_needed: blockedReason,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "blocked" }, verifier_verdict: "blocked",
-          verifier_breakdown: blockedReason, steer_notes_delivered: [...builderOut.deliveredSteers],
+          verifier_breakdown: blockedReason ?? "", steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records, trajectories: { builder: builderTrajPath },
           cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });
@@ -702,6 +797,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, harness, model: config.models.prose })
         : { ok: false, ran: 0, failures: [] };
 
+      lastRan = { static: checksRes.results.length + staticGr.ran, formal: formalGr.ran, prose: proseGr.ran };
       if (!staticOk || !formalGr.ok || !proseGr.ok) {
         const failLines: string[] = [];
         for (const r of checksRes.results.filter((x) => x.result.code !== 0)) {
@@ -767,6 +863,19 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       }
 
       totalSpent += verifierOutRun.spentUsd;
+      // The check stopped on a limit before it said anything: wait, then check again.
+      if (verifierOutRun.limit && !existsSync(join(verifierOut, "result.json"))) {
+        handleLimit(verifierOutRun.limit, true);
+        attempts.push({
+          attempt, builder_report: builderResult.report, builder_complete: builderResult.complete,
+          gates: { static: "pass", formal: formalGr.ran === 0 ? "skip" : "pass", prose: proseGr.ran === 0 ? "skip" : "pass", verifier: "skip" },
+          verifier_verdict: "skip", verifier_breakdown: pausedInfo?.reason_plain ?? blockedReason ?? "",
+          steer_notes_delivered: [...builderOut.deliveredSteers], media: builderMedia.records,
+          trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round((builderOut.spentUsd + verifierOutRun.spentUsd) * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
+        });
+        break;
+      }
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
       const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
@@ -791,7 +900,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       });
 
       if (verifierResult.verdict === "pass") { finalOutcome = "passed"; break; }
-      if (verifierResult.verdict === "blocked") { blockedReason = verifierResult.owner_setup_needed ?? verifierResult.breakdown; finalOutcome = "blocked"; break; }
+      if (verifierResult.verdict === "blocked") { setBlocked(verifierResult.owner_setup_needed ?? verifierResult.breakdown); finalOutcome = "blocked"; break; }
       feedbackForNextAttempt = verifierResult.breakdown;
       await supervisor.stopDaemons();
       await supervisor.startDaemons(opts.repoDir);
@@ -818,15 +927,34 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     let prNumber = item.pr;
     let presenterSummary: string | null = null;
     const presenterMedia: ProofMedia[] = [];
+    const isPause = finalOutcome === "paused" && pausedInfo !== null;
+    let stack: { readonly pr: number; readonly branch: string } | null = item.stacked_on ?? null;
     if (!cancelled && headSha !== baseSha) {
+      // Where the pull request opens. Normally the default branch. When this work was built on another open pull request,
+      // it opens against that pull request's branch, so it shows only its own changes. A pull request that has merged or
+      // closed since is no longer open, so work that was built on it opens against the default branch again.
+      const repoInfo = await opts.gh.get<{ default_branch?: string }>(`repos/${opts.gh.repo}`).catch(() => null);
+      const defaultBranch = typeof repoInfo?.default_branch === "string" && repoInfo.default_branch !== "" ? repoInfo.default_branch : baseBranch;
+      stack = await findStackedOn({ gh: opts.gh, repoDir: opts.repoDir, workBranch, defaultBranch });
+      const prBase = stack?.branch ?? defaultBranch;
+
+      // A paused item is saved before the branch is pushed, so the checks the push starts already find it paused.
+      if (isPause && pausedInfo) {
+        await store.saveWorkAndRun({
+          ...item, status: await keepDropped(store, item.id, "queued"), waiting: pausedInfo.reason_plain, paused: pausedInfo,
+          dispatch_mode: tournamentFlow && !builderSessionId ? "tournament" : "standard",
+          branch: workBranch, builder_session_id: builderSessionId, blocked_reason: null,
+          ...(stack ? { stacked_on: stack } : {}), updated_at: new Date().toISOString(),
+        }).catch(() => undefined);
+      }
       await pushToOrigin(opts.gh, opts.repoDir, workBranch);
 
-      const diffShortStat = gitOut(opts.repoDir, ["diff", "--shortstat", `${baseSha}..HEAD`]);
-      const diffStat = parseShortStat(diffShortStat);
-      const diffStatText = gitOut(opts.repoDir, ["diff", "--stat", `${baseSha}..HEAD`]);
+      // Counted the way GitHub counts a pull request: from where the branch left its base to its last commit.
+      const { stat: diffStat, from: diffFrom } = diffStatAgainst(opts.repoDir, prBase, baseSha);
+      const diffStatText = gitOut(opts.repoDir, ["diff", "--stat", `${diffFrom}..HEAD`]);
       let diffExcerpt = "";
       try {
-        diffExcerpt = gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]);
+        diffExcerpt = gitOut(opts.repoDir, ["diff", `${diffFrom}..HEAD`]);
       } catch {
         diffExcerpt = diffStatText;
       }
@@ -843,14 +971,15 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       });
 
       const updatingExistingPr = prNumber !== null;
-      const presenter = await runPrPresenter({
+      // A pause writes a short plain body of its own: asking the presenter now would only meet the same limit.
+      const presenter = isPause ? null : await runPrPresenter({
         repoDir: opts.repoDir,
         repo: opts.gh.repo,
         runId,
         title: item.title,
         pipeline: item.pipeline,
         mode,
-        outcome: finalOutcome,
+        outcome: finalOutcome === "running" || finalOutcome === "paused" ? "failed" : finalOutcome,
         updatingExistingPr,
         specMarkdown: item.spec_markdown,
         diffStatText,
@@ -886,17 +1015,21 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
       const allMediaForPr = [...collectedMedia, ...presenterMedia];
       const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt.getTime()) / 1000));
-      const prBody = renderPrBody({
+      const bodyWith = (stat: DiffStatSummary | null): string => renderPrBody({
         repo: opts.gh.repo,
         runId,
         pipeline: item.pipeline,
-        outcome: finalOutcome,
+        outcome: finalOutcome === "running" ? "failed" : finalOutcome,
         gates: lastGates,
+        ...(lastRan ? { ran: lastRan } : {}),
         attempts,
         durationSec: elapsedSec,
         costUsd: Math.round(totalSpent * 100) / 100,
-        diffStat,
+        diffStat: stat,
         blockedReason,
+        pausedSentence: pausedInfo?.reason_plain ?? null,
+        stackedOn: stack ? { pr: stack.pr } : null,
+        defaultBranch,
         presenterMarkdown: presenter?.markdown ?? null,
         media: allMediaForPr,
         mediaCommitSha,
@@ -904,6 +1037,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         actionsRunId: opts.actionsRunId ?? null,
         issue: item.issue,
       });
+      const prBody = bodyWith(diffStat);
 
       const prTitle = presenter?.suggestedTitle ?? item.title;
       if (presenter?.markdown) {
@@ -911,7 +1045,9 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       }
 
       if (prNumber) {
-        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody });
+        // The base only changes when the stack does (built on a pull request now, or not any more).
+        const baseChanged = (stack?.branch ?? null) !== (item.stacked_on?.branch ?? null);
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody, ...(baseChanged ? { base: prBase } : {}) });
         if (presenter?.revisionNote) {
           await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${prNumber}/comments`, {
             body: `**Revision update:**\n\n${presenter.revisionNote}`,
@@ -919,13 +1055,23 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         }
       } else {
         const pr = await opts.gh.send<{ number: number }>("POST", `repos/${opts.gh.repo}/pulls`, {
-          title: prTitle, head: workBranch, base: baseBranch, body: prBody, draft: finalOutcome !== "passed",
+          title: prTitle, head: workBranch, base: prBase, body: prBody, draft: finalOutcome !== "passed",
         });
         prNumber = pr.number;
       }
 
+      // The numbers in the text must be the numbers GitHub shows on the pull request. When GitHub says something else
+      // (it counts from its own merge base), the text is rewritten with GitHub's own count.
+      if (prNumber !== null) {
+        const theirs = await githubDiffStat(opts.gh, prNumber);
+        if (theirs && !sameStat(theirs, diffStat)) {
+          await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { body: bodyWith(theirs) }).catch(() => undefined);
+        }
+      }
+
       // The pipeline's auto_merge setting is the only rule for merging by itself.
-      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge;
+      // Work built on another open pull request waits for that one: merging into its branch would not reach the default branch.
+      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge && stack === null;
       if (mayAutoMerge && prNumber !== null) {
         try {
           await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {
@@ -933,6 +1079,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             commit_title: `${prTitle} (#${prNumber})`,
           });
           autoMerged = true;
+          // Pull requests built on this one move to the default branch now, and do not wait for the branch to be deleted.
+          await retargetChildren({ gh: opts.gh, mergedBranch: workBranch, defaultBranch }).catch(() => []);
         } catch {
           // Branch protection or required external checks may still be running; leave PR open for GitHub/owner.
         }
@@ -956,11 +1104,14 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
     const nextItem: WorkItemDoc = {
       ...item,
-      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated"),
+      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : isPause ? "queued" : "escalated"),
       pr: prNumber, branch: workBranch, attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
       latest_session_run_id: sessionBlobPath ? runId : (item.latest_session_run_id ?? null),
       builder_session_id: builderSessionId, blocked_reason: blockedReason, updated_at: endedAt.toISOString(),
+      ...(blockedDetail !== null ? { blocked_detail: blockedDetail } : {}),
+      ...(stack ? { stacked_on: stack } : {}),
+      ...(isPause && pausedInfo ? { waiting: pausedInfo.reason_plain, paused: pausedInfo, dispatch_mode: tournamentFlow && !builderSessionId ? "tournament" as const : "standard" as const } : {}),
     };
 
     await store.recordSpend(totalSpent, endedAt);
@@ -980,20 +1131,29 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       : `$${runDoc.cost_usd.toFixed(2)}`;
     const replyText =
       cardOutcome === "passed"
-        ? `Finished **${item.title}**${prPart} — all checks and independent verification passed (${costLabel}). Reply here to review, request revisions, or start the next step.`
+        ? `Finished **${item.title}**${prPart} — the build finished and a second agent checked it (${costLabel}). Reply here to review, request revisions, or start the next step.`
         : cardOutcome === "blocked"
           ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.`
           : finalOutcome === "cancelled"
             ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.`
             : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
-    await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
+    if (isPause && pausedInfo) {
+      // A pause is not a result: one plain line in the chat, no result card.
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+    } else {
+      await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
+    }
 
     if (checkRunId) {
+      // A pause is neither a pass nor a failure, so its check is neutral and says so in plain words.
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
         status: "completed",
-        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : "failure",
+        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : isPause ? "neutral" : "failure",
         completed_at: endedAt.toISOString(),
-        output: { title: finalOutcome === "passed" ? "Factory verification passed" : `Factory run ${finalOutcome}`, summary: renderGateBadges(lastGates) },
+        output: {
+          title: finalOutcome === "passed" ? "Factory verification passed" : isPause ? "Paused until the usage limit resets" : finalOutcome === "blocked" ? "The factory needs something from you" : "The factory run did not finish",
+          summary: isPause && pausedInfo ? pausedInfo.reason_plain : ranLine({ gates: lastGates, attempts, ...(lastRan ? { ran: lastRan } : {}), outcome: finalOutcome === "running" ? "failed" : finalOutcome }),
+        },
       }).catch(() => undefined);
     }
 
@@ -1001,9 +1161,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
   } catch (err) {
     const endedAt = new Date();
     const isCancelled = cancelled;
-    const errText = isCancelled
-      ? "Run was cancelled before completion."
-      : (err instanceof Error ? err.message : String(err)).slice(0, 600);
+    const why =isCancelled ? null : plainReason(err, forbiddenSecrets);
+    const errText = why === null ? "Run was cancelled before completion." : why.reason;
     const failedOutcome: RunDoc["outcome"] = isCancelled ? "cancelled" : "failed";
     const failedRun: RunDoc = {
       schema: "run/2", id: runId, work_item: item.id, pipeline: item.pipeline, mode,
@@ -1021,13 +1180,14 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
       blocked_reason: errText,
+      ...(why?.detail ? { blocked_detail: why.detail } : {}),
       updated_at: endedAt.toISOString(),
     };
     await store.recordSpend(totalSpent, endedAt).catch(() => undefined);
     await store.saveWorkAndRun(failedItem, failedRun).catch(() => undefined);
     const replyText = isCancelled
       ? `**${item.title}** was cancelled before it finished. Reply here if you want to start a fresh run.`
-      : `**${item.title}** stopped unexpectedly: ${errText}. Reply here to retry or adjust the plan.`;
+      : `**${item.title}** stopped unexpectedly. ${errText} Reply here to retry or adjust the plan.`;
     await postChatSummary(endedAt, failedRun, "failed", item.pr, errText, replyText, []);
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
@@ -1060,7 +1220,10 @@ async function keepDropped(store: FactoryStore, id: string, next: WorkItemDoc["s
 export async function markWorkItemAborted(opts: {
   readonly gh: GitHub;
   readonly workItemId: string;
+  /** One plain sentence: the cause and the one next step. */
   readonly reason: string;
+  /** What the machine really said, already redacted, for a details fold. */
+  readonly detail?: string;
 }): Promise<boolean> {
   const store = new FactoryStore(opts.gh);
   const item = await store.readWorkItem(opts.workItemId);
@@ -1070,6 +1233,8 @@ export async function markWorkItemAborted(opts: {
     ...item,
     status: "escalated",
     blocked_reason: opts.reason,
+    ...(opts.detail ? { blocked_detail: opts.detail } : {}),
+    waiting: null,
     updated_at: now,
   });
   await reapStaleLiveRefs(opts.gh, { workItem: opts.workItemId }).catch(() => 0);
@@ -1087,7 +1252,7 @@ export async function markWorkItemAborted(opts: {
               role: "assistant",
               actor: "factory-pipeline",
               at: now,
-              text: `**${item.title}** stopped before finishing: ${opts.reason}. Reply here to retry.`,
+              text: `**${item.title}** stopped before finishing. ${opts.reason.replace(/\.*$/, ".")} Reply here to retry.`,
             },
           ],
         });

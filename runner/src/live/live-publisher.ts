@@ -45,6 +45,7 @@ export class LivePublisher {
   private step: LiveStep | undefined;
   private readonly startedAt = new Date().toISOString();
   private heartbeat: NodeJS.Timeout | undefined;
+  private lastStepKey: string | undefined;
 
   constructor(private readonly opts: LivePublisherOptions) {
     this.liveRef = `refs/factory/live/${opts.id}`;
@@ -65,7 +66,23 @@ export class LivePublisher {
     this.pushLine({ at: new Date().toISOString(), kind: "stage", text: stage }, this.spentUsd);
   }
 
+  /**
+   * One line about one recipe item (a setup command, a service, a daemon, a check). A later line about the same item
+   * replaces the earlier one while it is the newest, so a long step shows its progress without filling the list.
+   */
+  pushStep(key: string, text: string): void {
+    const line: LiveLine = { at: new Date().toISOString(), kind: "stage", text };
+    if (this.lastStepKey === key && this.lines.length > 0) {
+      this.lines = [...this.lines.slice(0, -1), line];
+      this.scheduleFlush();
+      return;
+    }
+    this.pushLine(line, this.spentUsd);
+    this.lastStepKey = key;
+  }
+
   pushLine(line: LiveLine, spentUsd: number): void {
+    this.lastStepKey = undefined;
     this.spentUsd = spentUsd;
     if (line.kind === "text") this.streamingMarkdown = line.text;
     // A chat shows what is being said as one growing reply; a run keeps every step, words included.

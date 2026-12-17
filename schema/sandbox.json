@@ -80,7 +80,7 @@
       }
     },
     "egress": {
-      "description": "Informational only. Nothing enforces it: the test machine can reach the internet. Optional, and accepted so existing files stay valid.",
+      "description": "Informational only. Nothing enforces it: the sandbox can reach the internet. Optional, and accepted so existing files stay valid.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },

@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # Reads the test machine's recipe from the base branch (or the install branch), never from the change
+  # Reads the sandbox's recipe from the base branch (or the install branch), never from the change
   # being checked, so a change cannot pick the machine it is tested on.
   plan:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/factory/install') || (github.event_name == 'pull_request_target' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
@@ -50,7 +50,7 @@ jobs:
           key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
           restore-keys: |
             bsf-harness-cli-${{ runner.os }}-
-      - name: Restore the test machine's caches
+      - name: Restore the sandbox's caches
         if: needs.plan.outputs.cache_paths != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -113,7 +113,7 @@ jobs:
           key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
           restore-keys: |
             bsf-harness-cli-${{ runner.os }}-
-      - name: Restore the test machine's caches
+      - name: Restore the sandbox's caches
         if: needs.plan.outputs.cache_paths != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

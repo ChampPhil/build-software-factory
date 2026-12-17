@@ -46,6 +46,13 @@ export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly rep
 export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repoDir: string; readonly prNumber: number; readonly headSha: string; readonly anthropicApiKey?: string }): Promise<{ readonly ok: boolean; readonly fastPath: boolean; readonly summary: string }> {
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
+  // Work that waits for a usage limit to reset is half done on purpose: it is neither cleared nor failed.
+  const waiting = state.open_items.find((i) => i.pr === opts.prNumber && i.status === "queued" && i.paused !== undefined);
+  if (waiting?.paused) {
+    const summary = `${waiting.paused.reason_plain} The checks run when the work is done.`;
+    await postClearCheck(opts.gh, opts.headSha, true, summary, "neutral");
+    return { ok: true, fastPath: false, summary };
+  }
   const matchedRun = state.recent_runs.find((r) => r.pr === opts.prNumber && r.outcome === "passed");
   if (matchedRun) {
     const fullRun = await store.readRun(matchedRun.id);
@@ -82,7 +89,7 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
       reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
     }
     reasons.push(...proseFailures);
-    const summary = ok ? "All static, formal, and prose checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
+    const summary = ok ? "All of the factory's checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
     await postClearCheck(opts.gh, opts.headSha, ok, summary);
     return { ok, fastPath: false, summary };
   } finally {
@@ -90,11 +97,12 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
   }
 }
 
-async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string): Promise<void> {
+async function postClearCheck(gh: GitHub, headSha: string, ok: boolean, summary: string, forced?: "neutral"): Promise<void> {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
-      name: CLEAR_CHECK, head_sha: headSha, status: "completed", conclusion: ok ? "success" : "failure",
-      completed_at: new Date().toISOString(), output: { title: ok ? "Factory-Clear passed" : "Factory-Clear failed", summary },
+      name: CLEAR_CHECK, head_sha: headSha, status: "completed", conclusion: forced ?? (ok ? "success" : "failure"),
+      completed_at: new Date().toISOString(),
+      output: { title: forced === "neutral" ? "Waiting for a usage limit to reset" : ok ? "Factory-Clear passed" : "Factory-Clear failed", summary },
     });
   } catch { /* ignore */ }
 }
@@ -153,23 +161,34 @@ export async function handlePrReviewRevision(opts: {
 
 interface SuiteRun { readonly name?: string | null; readonly path?: string; readonly conclusion?: string | null }
 
+/** A name the factory gives its own checks and workflows: its workflow files, its live check, its clear check, its policy job. */
+export function isFactoryCheckName(name: string | null | undefined): boolean {
+  return /^(factory([-/_ ]|$)|software[- ]factory|policy$)/i.test((name ?? "").trim());
+}
+
 /**
- * The workflow that failed in a check suite. GitHub's check_suite event names the app that owns the
- * suite, and for every Actions workflow that is "GitHub Actions", so the name says nothing about
- * which workflow broke. The workflow runs of the suite do: each has its own name and file path.
- * Returns null when every failing run is one of the factory's own workflows, which it never repairs.
+ * The failing check or workflow of a check suite that the factory should try to repair, or null when there is none to repair.
+ *
+ * A suite can be owned by GitHub Actions (each workflow run in it has its own name and file path) or by an app that posts
+ * checks itself, and the factory's own app is one of those: its live check, its clear check and its policy job are suites
+ * of that kind. Nothing the factory itself posts or runs is ever repaired, because a failed factory check is the factory
+ * telling someone something, not a bug in the repository. The suite's owner name says nothing about what failed, so it is never
+ * used as the name of the failing check: a suite where nothing explains the failure creates no work.
  */
 export async function failingWorkflowName(gh: GitHub, suiteId: number | undefined, fallback: string): Promise<string | null> {
-  if (suiteId === undefined || !Number.isInteger(suiteId) || suiteId <= 0) return /^factory-/i.test(fallback) ? null : fallback;
+  if (suiteId === undefined || !Number.isInteger(suiteId) || suiteId <= 0) return isFactoryCheckName(fallback) ? null : fallback;
+  const isFactoryRun = (r: SuiteRun): boolean => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || isFactoryCheckName(r.name);
+  const isFailure = (r: SuiteRun): boolean => r.conclusion === "failure" || r.conclusion === "timed_out";
   let runs: readonly SuiteRun[] = [];
-  try {
-    runs = (await gh.get<{ workflow_runs?: SuiteRun[] }>(`repos/${gh.repo}/actions/runs?check_suite_id=${suiteId}&per_page=30`)).workflow_runs ?? [];
-  } catch { return /^factory-/i.test(fallback) ? null : fallback; }
-  const isFactory = (r: SuiteRun): boolean => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || /^factory-/i.test(r.name ?? "");
-  const failed = runs.filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out");
-  const theirs = failed.filter((r) => !isFactory(r));
-  if (theirs.length > 0) return theirs.map((r) => r.name || (r.path ?? "").split("/").pop() || fallback).join(", ");
-  return failed.length > 0 ? null : fallback;
+  let checks: readonly SuiteRun[] = [];
+  try { runs = (await gh.get<{ workflow_runs?: SuiteRun[] }>(`repos/${gh.repo}/actions/runs?check_suite_id=${suiteId}&per_page=30`)).workflow_runs ?? []; } catch { /* fall through to the checks */ }
+  try { checks = (await gh.get<{ check_runs?: SuiteRun[] }>(`repos/${gh.repo}/check-suites/${suiteId}/check-runs?per_page=100`)).check_runs ?? []; } catch { /* fall through */ }
+  const theirs = [
+    ...runs.filter((r) => isFailure(r) && !isFactoryRun(r)).map((r) => r.name || (r.path ?? "").split("/").pop() || ""),
+    // Checks inside a workflow run are covered by the run; a suite with no workflow run is a suite of checks an app posted.
+    ...(runs.length === 0 ? checks.filter((r) => isFailure(r) && !isFactoryRun(r)).map((r) => r.name ?? "") : []),
+  ].filter((n) => n !== "");
+  return theirs.length > 0 ? [...new Set(theirs)].join(", ") : null;
 }
 
 export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; readonly repoDir: string; readonly suiteName: string; readonly suiteId?: number; readonly headSha: string; readonly defaultBranch: string }): Promise<{ readonly created: boolean; readonly workItemId?: string }> {
@@ -191,7 +210,7 @@ export async function handleMainlineCiFailure(opts: { readonly gh: GitHub; reado
   return { created: true, workItemId: id };
 }
 
-interface PullFacts { state?: string; merged?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { ref?: string } }
+interface PullFacts { state?: string; merged?: boolean; mergeable?: boolean | null; mergeable_state?: string; head?: { ref?: string }; base?: { ref?: string } }
 
 /**
  * A pull request, read again a few times while GitHub is still working out whether it merges
@@ -239,6 +258,18 @@ export async function handleMainlinePush(opts: {
       });
       if (pr.merged) syncedMerged.push(prNum);
       continue;
+    }
+
+    // Built on another pull request that has merged or closed since: GitHub moves it to the default branch only when
+    // it deletes the merged branch, so this makes sure it happens either way.
+    const base = pr.base?.ref;
+    if (base !== undefined && base !== opts.defaultBranch) {
+      const parent = await opts.gh.get<Array<{ merged_at?: string | null; state?: string }>>(`repos/${opts.gh.repo}/pulls?state=all&head=${encodeURIComponent(`${opts.gh.repo.split("/")[0]}:${base}`)}&per_page=1`).catch(() => []);
+      const gone = Array.isArray(parent) && parent[0] !== undefined && (parent[0].merged_at != null || parent[0].state === "closed");
+      if (gone) {
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNum}`, { base: opts.defaultBranch }).catch(() => undefined);
+        continue;
+      }
     }
 
     const isDirty = pr.mergeable === false || pr.mergeable_state === "dirty";

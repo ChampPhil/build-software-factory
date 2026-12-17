@@ -3,17 +3,19 @@ name: factory-schedule
 on:
   schedule:
     # Order matters: the runner reads the position, so moving a time never changes the job.
-    # 1 cleanup (daily), 2 hardening (every 2 days), 3 upgrade check (daily), 4 test machine check (daily).
+    # 1 cleanup (daily), 2 hardening (every 2 days), 3 upgrade check (daily), 4 sandbox check (daily),
+    # 5 carry on work that waits for a usage limit to reset (hourly; ends in seconds when nothing waits).
     - cron: "0 6 * * *"
     - cron: "0 8 */2 * *"
     - cron: "17 9 * * *"
     - cron: "30 5 * * *"
+    - cron: "41 * * * *"
   push:
     branches: [__DEFAULT_BRANCH__]
   workflow_dispatch:
     inputs:
       job:
-        description: "garden | harden | upgrade | sandbox | all"
+        description: "garden | harden | upgrade | sandbox | resume | all"
         required: false
         default: "all"
 
@@ -47,7 +49,7 @@ jobs:
             --job "$JOB" --cron "$CRON" \
             --default-branch "__DEFAULT_BRANCH__"
 
-  # Starts the test machine from its recipe every day, and on a push that changes the recipe or a
+  # Starts the sandbox from its recipe every day, and on a push that changes the recipe or a
   # file its caches are built from. When it will not start, the same repair run that work uses fixes it.
   sandbox-plan:
     if: github.event.schedule == '30 5 * * *' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.job == 'sandbox' || inputs.job == 'all'))
@@ -73,17 +75,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - name: Restore the test machine's caches
+      - name: Restore the sandbox's caches
         if: needs.sandbox-plan.outputs.cache_paths != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ needs.sandbox-plan.outputs.cache_paths }}
           key: bsf-sandbox-${{ runner.os }}-${{ needs.sandbox-plan.outputs.cache_key }}
-      - name: Did this push change the test machine?
+      - name: Did this push change the sandbox?
         id: touched
         if: github.event_name == 'push'
         run: echo "value=$(./.factory/bin/bsf sandbox touched --before "${{ github.event.before }}")" >> "$GITHUB_OUTPUT"
-      - name: Start the test machine
+      - name: Start the sandbox
         if: github.event_name != 'push' || steps.touched.outputs.value == 'true'
         env:
           FACTORY_APP_ID: ${{ vars.FACTORY_APP_ID }}

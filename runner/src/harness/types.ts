@@ -1,4 +1,4 @@
-import type { BillingMode, HarnessAuthMode, HarnessConfig, HarnessDriverId, LiveLine, TrajectoryEvent } from "@bsf/shared";
+import type { UsageLimit, BillingMode, HarnessAuthMode, HarnessConfig, HarnessDriverId, LiveLine, TrajectoryEvent } from "@bsf/shared";
 
 export interface HarnessSteerNote {
   readonly id: string;
@@ -38,6 +38,11 @@ export interface HarnessRunOutput {
   readonly deliveredSteers: readonly string[];
   readonly trajectory: readonly TrajectoryEvent[];
   readonly trajectoryGz: Buffer;
+  /**
+   * Set when the tool stopped because a usage limit was reached, filled by the driver from its own tool's output.
+   * Absent when no limit was hit.
+   */
+  readonly limit?: UsageLimit;
 }
 
 export interface OneShotTextOptions {

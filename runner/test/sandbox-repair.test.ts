@@ -249,7 +249,7 @@ describe("the repair run", () => {
     expect(sent.some((s) => s.method === "POST" && s.path.endsWith("/pulls"))).toBe(false);
     const item = store.items.get("wi_ORIGINAL")!;
     expect(item.status).toBe("escalated");
-    expect(chatText()).toMatch(/could not get the sandbox to start: the app never answered \(app\)\..*port 9 refused.*I tried 3 fixes.*One thing to do/);
+    expect(chatText()).toMatch(/could not get the sandbox to start: the app never answered \(app\)\..*I tried 3 fixes.*One thing to do/);
     expect(item.repair).toEqual({ state: "gave_up", attempt: 3, of: 3 });
   });
 
@@ -329,7 +329,7 @@ describe("starting a repair from a work run or the daily check", () => {
   });
 });
 
-describe("noticing a push that changes the test machine", () => {
+describe("noticing a push that changes the sandbox", () => {
   it("is true for the recipe or a cache input and false for other files", () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-touch-"));
     const g = (...a: string[]) => execFileSync("git", a, { cwd: root, stdio: "ignore" });

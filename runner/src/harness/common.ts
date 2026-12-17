@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import type { HarnessDriverId, LiveLine, TrajectoryEvent } from "@bsf/shared";
+import type { HarnessDriverId, LiveLine, TrajectoryEvent, UsageLimit } from "@bsf/shared";
 import { redactValues } from "../lib/redact.js";
 import type { HarnessRunOptions, HarnessRunOutput } from "./types.js";
+import { limitFromText, looksLikeLimit } from "./limits.js";
 
 const BLOCKED_ENV_PREFIXES = [
   "GITHUB_", "ACTIONS_", "RUNNER_", "FACTORY_", "AWS_", "AZURE_",
@@ -158,6 +159,8 @@ export async function spawnJsonlHarness(opts: {
   readonly runOpts: HarnessRunOptions;
   readonly secrets: readonly string[];
   readonly stdinText?: string;
+  /** Reads the tool's own output for a usage limit. Called only when the tool stopped with an error. */
+  readonly detectLimit?: (text: string) => UsageLimit | null;
 }): Promise<HarnessRunOutput> {
   mkdirSync(opts.runOpts.homeDir, { recursive: true });
   mkdirSync(opts.runOpts.outDir, { recursive: true });
@@ -172,6 +175,8 @@ export async function spawnJsonlHarness(opts: {
   let sessionId: string | null = opts.runOpts.resumeSessionId ?? null;
   const textChunks: string[] = [];
   const rawLines: string[] = [];
+  /** Lines that may say why the tool stopped (errors, failed turns), kept even when they are also events. */
+  const errorLines: string[] = [];
 
   let steerTimer: NodeJS.Timeout | undefined;
   if (opts.runOpts.pollSteer) {
@@ -245,6 +250,9 @@ export async function spawnJsonlHarness(opts: {
     const handleLine = (line: string): void => {
       const trimmed = line.trim();
       if (!trimmed) return;
+      if (errorLines.length < 100 && /"type"\s*:\s*"(?:error|turn\.failed|result)"|"error"\s*:|"is_error"\s*:\s*true/i.test(trimmed)) {
+        errorLines.push(redactValues(trimmed, opts.secrets).slice(0, 2000));
+      }
       const parsed = parseGenericJsonEvent(trimmed, opts.runOpts.role, turn, opts.secrets);
       if (parsed) {
         if (parsed.sessionId) sessionId = parsed.sessionId;
@@ -282,7 +290,10 @@ export async function spawnJsonlHarness(opts: {
       if (steerTimer) clearInterval(steerTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();
+      const signal = [...errorLines, stderr, rawLines.join("\n")].join("\n");
+      const limit = exitCode !== 0 && !timedOut && opts.detectLimit ? opts.detectLimit(signal) : null;
       resolveOut({
+        ...(limit ? { limit } : {}),
         exitCode,
         sessionId,
         finalText,
@@ -303,7 +314,7 @@ export async function spawnJsonlHarness(opts: {
   });
 }
 
-export function classifyHarnessError(driver: HarnessDriverId, text: string): string | null {
+export function classifyHarnessError(driver: HarnessDriverId, text: string, opts: { readonly includeLimit?: boolean } = {}): string | null {
   if (/credit balance is too low/i.test(text)) {
     return driver === "claude-code"
       ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`."
@@ -316,7 +327,8 @@ export function classifyHarnessError(driver: HarnessDriverId, text: string): str
     if (driver === "copilot") return "GitHub Copilot authentication failed. For org repos enable `copilot-requests: write`; for personal repos save a fine-grained PAT (Copilot Requests permission) in `FACTORY_HARNESS_AUTH`.";
     return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
   }
-  if (/rate limit|usage limit|quota exceeded|too many requests|429/i.test(text)) {
+  const limit = opts.includeLimit !== false && looksLikeLimit(text) ? limitFromText(driver, text) : null;
+  if (limit) {
     return `The ${driver} usage or rate limit was reached. Wait for your quota window to reset and re-run, or switch providers via \`./.factory/bin/bsf connect\`.`;
   }
   return null;

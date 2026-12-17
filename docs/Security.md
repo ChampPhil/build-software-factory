@@ -12,14 +12,14 @@ This page says what the factory does to keep your code, your secrets and your re
 
 1. **The model key** (`FACTORY_HARNESS_AUTH`, or `ANTHROPIC_API_KEY`). It lives in a repository secret. The factory's runner holds it and talks to the model company for the agent. The agent is given a one-time stand-in address and token that only point at the runner's own small local server (`runner/src/proxy/anthropic-proxy.ts`). That server adds the real key, counts the money, and stops the agent when its allowance is used up.
 2. **The factory app's key** (`FACTORY_APP_ID`, `FACTORY_APP_PRIVATE_KEY`). The runner turns it into a short GitHub token for the one job that needs it (`runner/src/lib/app-token.ts`). The app may change code, pull requests, issues and checks. GitHub does not give it permission to edit `.github/workflows/`, on purpose, so it cannot rewrite the rules it runs under.
-3. **Your app's own secrets** (`FACTORY_SANDBOX_ENV`). One repository secret holds them. The test machine reads them to start your app. Every line the runner shows an agent has these values replaced with `[redacted]` first (`runner/src/lib/redact.ts`).
+3. **Your app's own secrets** (`FACTORY_SANDBOX_ENV`). One repository secret holds them. The sandbox reads them to start your app. Every line the runner shows an agent has these values replaced with `[redacted]` first (`runner/src/lib/redact.ts`).
 
 ## What an agent can and cannot do
 
 The agent runs in a scratch folder, in its own process (in a container where Docker is there). Before it starts, the runner builds its environment from scratch and removes anything that looks like a key: names starting `GITHUB_`, `ACTIONS_`, `RUNNER_`, `FACTORY_`, `ANTHROPIC_`, `AWS_`, `AZURE_`, `GOOGLE_`, `OPENAI_`, `STRIPE_`, and tools that load code at start. Then it checks the result again and stops the run if one slipped through, or if any known secret value appears in it (`runner/src/isolate/agent-runner.ts`).
 
 - The agent has **no GitHub token**. It cannot push, open a pull request, or comment. The runner does those things after the work is checked.
-- The agent **can** run commands and reach the internet from the test machine. The factory does not keep or enforce a list of allowed sites (see [The Sandbox](<The Sandbox.md>)). The protection is that it holds nothing worth stealing.
+- The agent **can** run commands and reach the internet from the sandbox. The factory does not keep or enforce a list of allowed sites (see [The Sandbox](<The Sandbox.md>)). The protection is that it holds nothing worth stealing.
 - The **verifier** is a second agent that has not seen the builder's reasoning. It gets a fresh copy of the finished change and the written goal, and gives a pass or fail.
 
 ## What stops a bad change
@@ -40,6 +40,6 @@ A monthly dollar limit and a per-item limit are set in the settings. The proxy s
 
 ## What this does not do
 
-- It does not limit what the test machine can reach on the internet.
+- It does not limit what the sandbox can reach on the internet.
 - It does not stop a person with write access from changing the repository directly. GitHub's branch protection does that, and the factory's setup turns it on where the plan allows.
 - On a private repository on GitHub Free, GitHub cannot require checks. The factory still runs them and says so, but cannot make GitHub refuse a merge.

@@ -5,8 +5,8 @@
  * about what an official file looks like.
  */
 
-/** The cron times the schedule workflow ships with, in file order: cleanup, hardening, upgrade check, test machine check. */
-export const DEFAULT_SCHEDULE_CRONS: readonly string[] = ["0 6 * * *", "0 8 */2 * *", "17 9 * * *", "30 5 * * *"];
+/** The cron times the schedule workflow ships with, in file order: cleanup, hardening, upgrade check, sandbox check, carry on after a usage limit. */
+export const DEFAULT_SCHEDULE_CRONS: readonly string[] = ["0 6 * * *", "0 8 */2 * *", "17 9 * * *", "30 5 * * *", "41 * * * *"];
 
 const CRON_ANY = /^[ \t]*-[ \t]*cron:[ \t]*(.*?)[ \t\r]*$/gm;
 /** Digits, stars, slashes, commas, dashes and spaces: nothing a workflow could run. */

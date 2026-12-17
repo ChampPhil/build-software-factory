@@ -20,7 +20,7 @@ export interface SandboxPlan {
 
 /** GitHub stops a job on its own hosted machines after six hours whatever it is told. */
 export const MAX_JOB_MINUTES = 360;
-/** Time for checkout, installing the coding tool, the test machine's setup and the hand-off. */
+/** Time for checkout, installing the coding tool, the sandbox's setup and the hand-off. */
 const SETUP_MARGIN_MINUTES = 20;
 const DEFAULT_MINUTES = 90;
 

@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Reads the test machine's recipe from the default branch, so the machine it asks for, its caches and the time
+  # Reads the sandbox's recipe from the default branch, so the machine it asks for, its caches and the time
   # it may take are the owner's, and a work branch cannot change them.
   plan:
     if: github.event_name == 'workflow_dispatch'
@@ -60,7 +60,7 @@ jobs:
           key: bsf-harness-cli-${{ runner.os }}-${{ hashFiles('.factory/bin/VERSION', '.factory/definition/factory.yaml') }}
           restore-keys: |
             bsf-harness-cli-${{ runner.os }}-
-      - name: Restore the test machine's caches
+      - name: Restore the sandbox's caches
         if: needs.plan.outputs.cache_paths != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
