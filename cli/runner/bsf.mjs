@@ -17106,6 +17106,7 @@ async function runAgentSession(opts) {
     "{}",
     "--dangerously-skip-permissions"
   ];
+  if (opts.showThinking) claudeArgs.push("--thinking-display", "summarized");
   if (opts.systemPrompt) {
     if (Buffer.byteLength(opts.systemPrompt, "utf8") > 32768) {
       const sysPath = join6(opts.outDir, "system-prompt.md");
@@ -17865,6 +17866,7 @@ var claudeCodeDriver = {
         prompt: opts.prompt,
         ...opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {},
         workspaceDir: opts.workspaceDir,
+        showThinking: opts.omitThinking !== true,
         homeDir: opts.homeDir,
         outDir: opts.outDir,
         proxyUrl: proxy.url,
