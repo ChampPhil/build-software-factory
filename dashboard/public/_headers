@@ -1,8 +1,9 @@
 # Served by Cloudflare Pages with every response. The policy is what keeps the
 # sign-in token on GitHub's API: the page may only connect to itself and to
 # api.github.com, so even a bug could not send it anywhere else.
-# no-transform tells the host not to rewrite pages on the way out, which is how it adds its own
-# analytics script. That script is not ours and this page's policy rightly refuses it, so it is kept out.
+# Cloudflare Pages can add its own Web Analytics script to every page. That script is not ours, and this
+# page's policy refuses it (so the browser console shows one blocked request). no-transform was tried and does
+# not stop it: the switch is in the Cloudflare Pages project (Metrics, Web Analytics), not in this file.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' __INLINE_SCRIPT_HASHES__; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com; media-src 'self' blob:; connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
   Referrer-Policy: no-referrer
