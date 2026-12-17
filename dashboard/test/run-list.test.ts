@@ -94,3 +94,19 @@ describe("runs visible once a pull request exists", () => {
     ]);
   });
 });
+
+describe("a request that was retried shows when its present attempt began", () => {
+  it("reads the time it entered its state, not the time the request was first opened", () => {
+    const rows = visibleRuns({
+      live: [],
+      files: [],
+      open: [
+        { work_item: "wi-a", pipeline: "product_work", status: "running", created_at: "2026-11-02T18:00:00Z", updated_at: "2026-11-02T20:00:00Z" },
+        { work_item: "wi-b", pipeline: "product_work", status: "queued", created_at: "2026-11-02T18:00:00Z" },
+      ],
+    });
+    expect(rows.find((r) => r.work_item === "wi-a")?.started_at).toBe("2026-11-02T20:00:00Z");
+    // A record from before updated_at was carried still reads, from the one time it has.
+    expect(rows.find((r) => r.work_item === "wi-b")?.started_at).toBe("2026-11-02T18:00:00Z");
+  });
+});
