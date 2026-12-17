@@ -669,7 +669,7 @@ details.token summary { cursor: pointer; width: fit-content; }
   .table .tr { grid-template-columns: minmax(0, 1fr) !important; gap: .3rem; align-items: start; }
   .table .tr > * { grid-column: 1 !important; grid-row: auto !important; justify-self: start !important; min-width: 0; max-width: 100%; overflow: visible; overflow-wrap: anywhere; white-space: normal; }
   .table .tr > :not(.t):not(:first-child) { font-size: .9rem; color: var(--ink-3); }
-  .table .tr .t b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .table .tr .t b { display: block; -webkit-line-clamp: none; line-clamp: none; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .table .tr .nw, .table .tr .r { white-space: normal; text-align: left; justify-content: flex-start; }
   .table .tr .badge { white-space: normal; overflow-wrap: anywhere; }
   .guard-row { grid-template-columns: minmax(0, 1fr); }

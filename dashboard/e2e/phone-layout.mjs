@@ -109,6 +109,22 @@ function inspect({ vw, vh }) {
       problems.push(`lines cut off at the bottom with no way to read them: ${name(el)}`);
     }
 
+    // 2c. Words spilling out of their own box, onto whatever is next to or under it.
+    if (cs.display !== "inline" && cs.overflowY === "visible" && !/^(button|input|select|textarea|svg|img|video|details|summary)$/i.test(el.tagName)) {
+      const own = [...el.childNodes].filter((n) => n.nodeType === 3 && (n.textContent ?? "").trim() !== "");
+      if (own.length > 0) {
+        const range = document.createRange();
+        range.setStartBefore(own[0]);
+        range.setEndAfter(own[own.length - 1]);
+        const t = range.getBoundingClientRect();
+        // Tight line spacing lets a big letter poke out a little; a real spill is a whole line or more.
+        const slack = Math.max(4, parseFloat(cs.fontSize) * 0.6);
+        if (t.bottom > r.bottom + slack || (t.right > r.right + 4 && !scroller(el) && cs.overflowX === "visible" && cs.whiteSpace !== "pre")) {
+          problems.push(`words spill out of their box: ${name(el)}`);
+        }
+      }
+    }
+
     // 3. A tall box with few words: a column squeezed until its text runs down the page.
     const text = (el.textContent ?? "").trim();
     if (r.height > 1.5 * vh && text.length < 250 && el.matches("body *:not(main):not(.wrap)") && el.querySelector("img,video,canvas,svg,iframe,pre,table") === null && cs.position !== "fixed") {
