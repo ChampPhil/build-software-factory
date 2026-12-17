@@ -120,19 +120,6 @@ function remoteBranchTip(repoDir: string, branch: string): string | null {
   try { return gitOut(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}^{commit}`]) || null; } catch { return null; }
 }
 
-function parseShortStat(shortstat: string): DiffStatSummary | null {
-  const filesMatch = /(\d+)\s+files?\s+changed/.exec(shortstat);
-  if (!filesMatch) return null;
-  const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(shortstat);
-  const delMatch = /(\d+)\s+deletions?\(-\)/.exec(shortstat);
-  return {
-    filesChanged: Number(filesMatch[1] ?? 0),
-    insertions: Number(insMatch?.[1] ?? 0),
-    deletions: Number(delMatch?.[1] ?? 0),
-    summaryLine: shortstat.trim(),
-  };
-}
-
 function loadPromptTemplate(repoDir: string, name: "builder.md" | "verifier.md"): string {
   for (const p of [join(repoDir, ".factory", "prompts", name), join(repoDir, "templates", "prompts", name)]) {
     if (existsSync(p)) return readFileSync(p, "utf8").trim();

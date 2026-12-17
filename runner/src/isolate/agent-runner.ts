@@ -110,7 +110,7 @@ function noteLimitEvent(ev: Record<string, unknown>, into: { rejected: ClaudeStr
     const info = ev["rate_limit_info"] as Record<string, unknown> | undefined;
     if (info && info["status"] === "rejected") {
       into.rejected = {
-        resetsAt: typeof info["resetsAt"] === "number" || typeof info["resetsAt"] === "string" ? (info["resetsAt"] as number | string) : null,
+        resetsAt: typeof info["resetsAt"] === "number" || typeof info["resetsAt"] === "string" ? (info["resetsAt"]) : null,
         rateLimitType: typeof info["rateLimitType"] === "string" ? info["rateLimitType"] : null,
       };
     }
@@ -258,7 +258,7 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
         try {
           const ev = JSON.parse(line) as { type?: string; session_id?: string; result?: string; message?: { content?: Array<{ type?: string; text?: string }> } };
           if (typeof ev.session_id === "string" && ev.session_id.length > 0) sessionId = ev.session_id;
-          noteLimitEvent(ev as Record<string, unknown>, limitNotes);
+          noteLimitEvent(ev, limitNotes);
           if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
           if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
             const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
@@ -276,7 +276,7 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
       if (stdoutBuf.trim()) {
         try {
           const ev = JSON.parse(stdoutBuf) as { session_id?: string; result?: string };
-          noteLimitEvent(ev as Record<string, unknown>, limitNotes);
+          noteLimitEvent(ev, limitNotes);
           if (typeof ev.session_id === "string") sessionId = ev.session_id;
           if (typeof ev.result === "string") finalText = ev.result;
         } catch {

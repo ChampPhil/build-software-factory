@@ -31,8 +31,8 @@ export function decidePause(opts: {
   readonly now: Date;
 }): PauseDecision {
   const keep = opts.prev !== undefined && !opts.progressed;
-  const hits = keep ? opts.prev!.hits + 1 : 1;
-  const firstHitAt = keep ? opts.prev!.first_hit_at : opts.now.toISOString();
+  const hits = keep ? opts.prev.hits + 1 : 1;
+  const firstHitAt = keep ? opts.prev.first_hit_at : opts.now.toISOString();
   const stop = stopReason(opts.driver, hits, firstHitAt, opts.now);
   if (stop !== null) return { kind: "stop", reason: stop };
   const until = resumeAt(opts.limit, hits, opts.now);

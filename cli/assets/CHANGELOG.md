@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Usage limits pause the work.** A limit on Claude, Codex, Copilot or Antigravity now waits and resumes by itself (new hourly job, `mode: resume`), instead of blocking. Optional `paused` field on work items; run outcome `paused`.
+- **Live sandbox steps.** One plain live line per recipe item, with retries and a heartbeat. "Test machine" is now "sandbox" everywhere.
+- **Stacked pull requests.** Work built on an unmerged pull request opens against that branch and says so; it moves to the default branch when the lower one merges or closes.
+- **Plain block reasons**, with the raw detail kept apart and redacted. PR text shows what really ran, and file counts come from the same diff GitHub shows. The factory's own checks never create "Fix failing CI check" work.
+
 ## 1.0.0 — Streamlined Universal Software Factory
 
 - **Zero-dead-weight 4-workflow architecture:** Replaced 27 workflows and 8 `gh-aw` compiled `.lock.yml` files (`1.28 MB`) with 4 clean GitHub Actions workflows (`factory-chat.yml`, `factory-work.yml`, `factory-check.yml`, `factory-schedule.yml`) and 3 ~200-word freehand prompts in `.factory/prompts/`.
