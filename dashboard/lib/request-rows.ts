@@ -9,6 +9,7 @@ import type { StateDoc } from "@bsf/shared";
 import type { IssueSummary } from "./github";
 import type { PendingRequest } from "./request";
 import type { LedgerFile, LiveFile, WorkItemDoc } from "./types";
+import { isPausedItem, viewStatus } from "./paused";
 import { repairView } from "./sandbox-repair";
 import { signalsFrom } from "./truth";
 import { OPEN_STATUSES, REQUEST_FILTERS, needsYou, requestsFrom, type Need, type Request, type Signals } from "./view";
@@ -46,7 +47,7 @@ export function requestRows(input: {
     .map((item) => ({
       id: item.id,
       title: item.title,
-      status: repairView(item)?.state === "fixing" ? "repairing" : item.status,
+      status: repairView(item)?.state === "fixing" ? "repairing" : viewStatus(item),
       pipeline: item.pipeline,
       issue: item.issue,
       pr: item.pr,
@@ -54,6 +55,7 @@ export function requestRows(input: {
       created_at: item.created_at,
       merged_at: null,
       open: OPEN_STATUSES.includes(item.status),
+      ...(isPausedItem(item) ? { pause: { paused: item.paused, updated_at: item.updated_at } } : {}),
       ...(item.blocked_reason && repairView(item) === null
         ? { blocked: { kind: "person" as const, who: "you" as const, reason: item.blocked_reason, action: "Review in chat or PR", since: item.updated_at, ref: null } }
         : {}),

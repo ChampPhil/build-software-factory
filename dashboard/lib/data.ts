@@ -516,6 +516,9 @@ export function useActions(client: GitHubClient | null, version = 0): Loaded<{
 
 interface RequestWaiting {
   readonly status?: string;
+  /** Set while the request waits for a usage limit to reset. */
+  readonly paused?: import("@bsf/shared").PausedInfo;
+  readonly updated_at?: string;
   /** Why the factory is holding the request, in a sentence, as `items/<id>.json` carries it. */
   readonly waiting?: string | null;
 }

@@ -104,7 +104,7 @@ describe("every action on a request shows done at once", () => {
     };
     walk(join(root, "app"));
     walk(join(root, "components"));
-    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|turnOnGuardrail|setIssueState)\(/;
+    const CHANGES = /act\(\(\) => client\.(retryRequest|resumeRequest|dropRequests|mergePull|closePull|turnOnGuardrail|setIssueState)\(/;
     const missing: string[] = [];
     for (const f of files) {
       const lines = readFileSync(f, "utf8").split("\n");
@@ -116,6 +116,16 @@ describe("every action on a request shows done at once", () => {
       });
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe("continuing a paused request", () => {
+  it("shows 'Resuming…' until the records no longer call the request paused", () => {
+    const open = (status: string) => data({ open: [{ work_item: "wi-7", status }] });
+    expect(isConfirmed("resume:wi-7", open("paused"))).toBe(false);
+    expect(isConfirmed("resume:wi-7", open("running"))).toBe(true);
+    expect(isConfirmed("resume:wi-7", data({ open: [] }))).toBe(true);
+    expect(isConfirmed("resume:wi-7", data({ open: null }))).toBe(false);
   });
 });
 

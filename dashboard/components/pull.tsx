@@ -10,7 +10,8 @@ import { useApp } from "@/components/app";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
-import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
+import { Check, Cross, Loading, Out, Pending, PauseMark, Problem, Spin, autoGrow } from "@/components/ui";
+import { isPausedItem } from "@/lib/paused";
 
 type Method = "squash" | "merge" | "rebase";
 const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
@@ -36,7 +37,9 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
     rawWaiting !== null && typeof rawWaiting === "object"
       ? (rawWaiting as { readonly acting: boolean; readonly state: string; readonly for: string; readonly ends_when: string; readonly since: string })
       : null;
-  const waitingText = typeof rawWaiting === "string" && rawWaiting.trim() !== "" ? rawWaiting : null;
+  // Waiting for a usage limit: the request page says so once, above every tab. Here it is only not an error.
+  const paused = request.state === "ready" && isPausedItem(request.data);
+  const waitingText = !paused && typeof rawWaiting === "string" && rawWaiting.trim() !== "" ? rawWaiting : null;
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -109,7 +112,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         <section>
           <h2 className="sect">Checks</h2>
           {checks.state === "loading" && <Loading what="the checks" />}
-          {checks.state === "ready" && <ChecksList checks={checks.data} />}
+          {checks.state === "ready" && <ChecksList checks={checks.data} paused={paused} />}
           {open && (
             <div className="check">
               {p.mergeable_state === "dirty" ? <Cross /> : p.mergeable_state === "behind" ? <Pending /> : <Check />}
@@ -242,7 +245,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       {open && p.draft && (
         <div className="mergebar draft">
           <div className="in">
-            <span className="what">{waitingObj?.for ?? waitingText ?? (request.state === "ready" && request.data?.status === "running" ? "The builder is working on this change." : "The factory is still working on this draft.")}{waitingObj && !waitingObj.acting ? ` ${waitingObj.ends_when}` : ""}</span>
+            <span className="what">{paused ? "Paused until the usage limit resets. Nothing is wrong with this change." : waitingObj?.for ?? waitingText ?? (request.state === "ready" && request.data?.status === "running" ? "The builder is working on this change." : "The factory is still working on this draft.")}{waitingObj && !waitingObj.acting ? ` ${waitingObj.ends_when}` : ""}</span>
             <button className="btn quiet" type="button" onClick={() => void close()}>
               Close without merging
             </button>
@@ -288,12 +291,15 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   );
 }
 
-export function ChecksList({ checks }: { checks: readonly CheckRunSummary[] }) {
+/** `paused`: the request waits for a usage limit. Its checks wait too: a neutral one is that wait, not "does not apply", and is never drawn as a failure. */
+export function ChecksList({ checks, paused = false }: { checks: readonly CheckRunSummary[]; paused?: boolean }) {
   if (checks.length === 0) return <p className="muted">No checks reported on this commit yet.</p>;
-  const { applicable, notApplicable } = groupChecks(checks);
+  const grouped = groupChecks(checks);
+  const applicable = paused ? [...grouped.applicable, ...grouped.notApplicable.filter((c) => c.conclusion === "neutral")] : grouped.applicable;
+  const notApplicable = paused ? grouped.notApplicable.filter((c) => c.conclusion !== "neutral") : grouped.notApplicable;
   const line = (c: CheckRunSummary) => (
     <div className="check" key={c.id}>
-      {c.status !== "completed" ? <Spin /> : c.conclusion === "success" || c.conclusion === "neutral" || c.conclusion === "skipped" ? <Check /> : c.conclusion === "action_required" ? <Pending /> : <Cross />}
+      {c.status !== "completed" ? <Spin /> : paused && c.conclusion === "neutral" ? <PauseMark /> : c.conclusion === "success" || c.conclusion === "neutral" || c.conclusion === "skipped" ? <Check /> : c.conclusion === "action_required" ? <Pending /> : <Cross />}
       <span>
         <b>{c.name}</b>
         {c.output?.title != null && c.output.title !== "" ? `. ${c.output.title}` : c.status !== "completed" ? ". Running." : ""}

@@ -1,4 +1,4 @@
-import type { Problem, PromiseAnswer } from "@bsf/shared";
+import type { PausedInfo, Problem, PromiseAnswer } from "@bsf/shared";
 /**
  * Purpose:
  *   TypeScript data models for the JSON documents stored on `refs/factory/data` and in `.factory/`
@@ -115,6 +115,8 @@ export interface LedgerOpenItem {
   readonly last_error?: string | null;
   /** Set while the factory holds the item; the work item file carries it too. */
   readonly blocked?: Blocked;
+  /** Set while the item waits for a usage limit to reset (its status then reads `paused`). */
+  readonly paused?: PausedInfo;
 }
 
 export interface LedgerRecentItem {
@@ -331,6 +333,8 @@ export interface WorkItemDoc {
   readonly last_error?: string | null;
   readonly triage_reason?: string | null;
   readonly blocked?: Blocked;
+  readonly paused?: PausedInfo;
+  readonly updated_at?: string;
   /** Why the factory parked this request, what ends the wait, and since when (written when it decides). */
   readonly waiting?: { readonly state: string; readonly for: string; readonly ends_when: string; readonly since: string; readonly acting?: true };
   readonly build_anyway?: boolean;

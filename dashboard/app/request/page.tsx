@@ -23,6 +23,8 @@ import { Badge, Cross, Dialog, Loading, Out, Problem } from "@/components/ui";
 import { Prose } from "@/components/prose";
 import { RepairProgress } from "@/components/sandbox-repair";
 import { repairView } from "@/lib/sandbox-repair";
+import { PausedCard } from "@/components/paused";
+import { isPausedItem, viewStatus } from "@/lib/paused";
 import { useTitle } from "@/components/title";
 
 type Tab = "talk" | "pr" | "runs" | "activity";
@@ -46,7 +48,7 @@ function OneRequest() {
   const issueParam = params.get("issue");
   const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
-  const { client, ledger, issues, index, pendingRequests, version, ready, needs, live } = useApp();
+  const { client, ledger, issues, index, pendingRequests, version, ready, needs, live, held } = useApp();
   const billing = useBilling();
   const factoryState = useFactoryState(client, version);
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
@@ -74,7 +76,7 @@ function OneRequest() {
     request = {
       id: stateItem.id,
       title: stateItem.title,
-      status: stateItem.status,
+      status: viewStatus(stateItem),
       pipeline: stateItem.pipeline,
       pr: stateItem.pr,
       issue: stateItem.issue,
@@ -82,6 +84,7 @@ function OneRequest() {
       created_at: stateItem.created_at,
       merged_at: null,
       open: true,
+      ...(isPausedItem(stateItem) ? { pause: { paused: stateItem.paused, updated_at: stateItem.updated_at } } : {}),
       ...(stateItem.blocked_reason && repairView(stateItem) === null
         ? { blocked: { kind: "person" as const, who: "you" as const, reason: stateItem.blocked_reason, action: "Review in chat or PR", since: stateItem.updated_at, ref: null } }
         : {}),
@@ -147,7 +150,7 @@ function OneRequest() {
   // What the page calls this request: the ledger's word, unless the factory's own records say it has stopped or failed.
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const repair = repairView(stateDoc?.open_items.find((x) => x.id === r.id));
-  const shownStatus = repair?.state === "fixing" ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
+  const shownStatus = repair?.state === "fixing" ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status === "paused" && held(`resume:${r.id}`) ? "resuming" : r.status;
   const mine = runs.state === "ready" ? runsFor(runs.data, r.id) : [];
   const totals = runTotals(mine, live.state === "ready" ? live.data : [], r.id);
   const spent = totals.spentUsd;
@@ -163,7 +166,7 @@ function OneRequest() {
       r.status === "needs_info" ||
       r.status === "in_conversation" ||
       (r.status === "running" && r.pr === null && (r.request_kind === "feature" || r.request_kind === "bug")));
-  const fallback: Tab = prefersTalk ? "talk" : r.pr !== null ? "pr" : r.status === "running" || r.status === "escalated" ? "runs" : hasTalk ? "talk" : "activity";
+  const fallback: Tab = prefersTalk ? "talk" : r.status === "paused" ? "runs" : r.pr !== null ? "pr" : r.status === "running" || r.status === "escalated" || r.status === "paused" ? "runs" : hasTalk ? "talk" : "activity";
   const tab: Tab = asked !== null && tabs.some((t) => t.id === asked) ? asked : fallback;
 
   const baseHref =
@@ -236,7 +239,7 @@ function OneRequest() {
 
 function TalkLayout({ request, head, tabRow, spent, runs, going, pane }: { request: Request; head: ReactNode; tabRow: ReactNode; spent: number; runs: number; going: boolean; pane: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
-  const built = request.status === "queued" || request.status === "running";
+  const built = request.status === "queued" || request.status === "running" || request.status === "paused";
   return (
     <main className="wrap talking">
       <Link className="back" href="/requests/">All requests</Link>
@@ -411,6 +414,9 @@ function Callout({ request: r }: { request: Request }) {
       />
     );
   }
+  if (r.status === "paused" && r.pause !== undefined) {
+    return <PausedCard id={r.id} pipeline={r.pipeline} paused={r.pause.paused} updated_at={r.pause.updated_at} />;
+  }
   if (r.status === "queued") {
     if ((r.requeues ?? 0) > 0 && r.last_error != null) {
       return (
@@ -517,7 +523,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
   const billing = useBilling();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const fixing = repairView(factoryState?.state === "ready" ? factoryState.data?.open_items.find((x) => x.id === r.id) : undefined)?.state === "fixing";
-  const shownStatus = fixing ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
+  const shownStatus = fixing ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status === "paused" && held(`resume:${r.id}`) ? "resuming" : r.status;
   const doc = r.doc;
   const issue = r.issue === null || issues.state !== "ready" ? undefined : issues.data.find((i) => i.number === r.issue);
   return (

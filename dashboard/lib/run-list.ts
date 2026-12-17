@@ -200,6 +200,25 @@ export function visibleRuns(input: {
     const issueMatch = /^#(\d+)$/.exec((item.source_ref ?? "").trim());
     const issue = issueMatch === null ? null : Number(issueMatch[1]);
 
+    // A request waiting for a usage limit is not an opened pull request, whatever it has open: it is paused.
+    if (item.status === "paused" && !shownWorkItems.has(item.work_item)) {
+      shownWorkItems.add(item.work_item);
+      rows.unshift({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: "paused",
+        step: "paused",
+        started_at: ledgerRowStart(item),
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        source: "ledger",
+      });
+      continue;
+    }
+
     if (!shownWorkItems.has(item.work_item) && pr !== null) {
       shownWorkItems.add(item.work_item);
       rows.push({

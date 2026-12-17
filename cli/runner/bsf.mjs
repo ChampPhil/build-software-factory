@@ -16357,6 +16357,17 @@ function appendFeedLine(lines, line) {
   return [...lines, line];
 }
 
+// ../node_modules/@bsf/shared/dist/pause.js
+var GROWING_GAPS_HOURS = [1, 2, 4, 8];
+function growingGapHours(hits) {
+  return GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1];
+}
+function pausedDueAt(item) {
+  if (item.paused.until !== null)
+    return Date.parse(item.paused.until);
+  return Date.parse(item.updated_at) + growingGapHours(item.paused.hits) * 36e5;
+}
+
 // src/lib/ids.ts
 import { randomBytes } from "node:crypto";
 var ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -16580,15 +16591,13 @@ function limitFromText(driver, text, now = /* @__PURE__ */ new Date()) {
       return genericLimit(text, now);
   }
 }
-var GROWING_GAPS_HOURS = [1, 2, 4, 8];
 function resumeAt(limit2, hits, now) {
   if (limit2.resetsAt !== null) {
     const t = Date.parse(limit2.resetsAt);
     if (Number.isFinite(t)) return toIso(Math.max(t, now.getTime()) + 6e4);
   }
   if (limit2.kind === "burst" && hits <= 1) return toIso(now.getTime() + 10 * 6e4);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1];
-  return toIso(now.getTime() + gap * 36e5);
+  return toIso(now.getTime() + growingGapHours(hits) * 36e5);
 }
 var DRIVER_NAME = {
   "claude-code": "Claude",
@@ -24041,11 +24050,7 @@ function stopReason(driver, hits, firstHitAt, now) {
   }
   return null;
 }
-function dueAt(item) {
-  if (item.paused.until !== null) return Date.parse(item.paused.until);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(item.paused.hits, 1), GROWING_GAPS_HOURS.length) - 1];
-  return Date.parse(item.updated_at) + gap * 36e5;
-}
+var dueAt = pausedDueAt;
 
 // src/work/stack.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
@@ -25061,12 +25066,13 @@ ${feedbackForNextAttempt}` : "",
         }
         const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
         attempts.push({
+          // The builder's own words here are the tool's limit message, which is raw text. The page shows the plain sentence instead.
           attempt,
-          builder_report: builderResult.report,
+          builder_report: note,
           builder_complete: false,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" },
           verifier_verdict: "skip",
-          verifier_breakdown: note,
+          verifier_breakdown: "",
           steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
@@ -25513,7 +25519,7 @@ ${presenter.revisionNote}`
     const costLabel = harness.billingMode === "subscription" ? `Included (~$${runDoc.cost_usd.toFixed(2)} est.)` : `$${runDoc.cost_usd.toFixed(2)}`;
     const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 the build finished and a second agent checked it (${costLabel}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : finalOutcome === "cancelled" ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
     if (isPause && pausedInfo) {
-      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain.replace(/ \([^)]*\)\.$/, ".")} Your work, its branch and its draft pull request are kept.`);
     } else {
       await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
     }

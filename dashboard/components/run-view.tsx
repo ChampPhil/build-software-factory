@@ -30,7 +30,7 @@ export function StepsAndGates({ run }: { run: RunFile }) {
   const v1Gates = Array.isArray(rawGates) ? (rawGates as RunFile["gates"]) : [];
   const v2Gates =
     !Array.isArray(rawGates) && rawGates !== null && typeof rawGates === "object"
-      ? (Object.entries(rawGates as Record<string, unknown>).filter(([, v]) => typeof v === "string") as [string, string][])
+      ? (Object.entries(rawGates as Record<string, unknown>).filter(([, v]) => typeof v === "string" && v !== "skip") as [string, string][])
       : [];
   const v2GateLabel: Record<string, string> = {
     static: "Static checks",

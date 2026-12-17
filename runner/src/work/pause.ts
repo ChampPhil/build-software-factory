@@ -1,5 +1,5 @@
-import type { HarnessDriverId, PausedInfo, UsageLimit } from "@bsf/shared";
-import { GROWING_GAPS_HOURS, pausedSentence, resumeAt } from "../harness/limits.js";
+import { pausedDueAt, type HarnessDriverId, type PausedInfo, type UsageLimit } from "@bsf/shared";
+import { pausedSentence, resumeAt } from "../harness/limits.js";
 
 /** After this many limit stops with no progress in between, the factory stops waiting. */
 export const MAX_PAUSE_HITS = 5;
@@ -51,9 +51,5 @@ export function stopReason(driver: HarnessDriverId, hits: number, firstHitAt: st
   return null;
 }
 
-/** When a paused item is due again. A missing time means the growing gaps (1, 2, 4, then 8 hours) counted from the last change. */
-export function dueAt(item: { readonly paused: PausedInfo; readonly updated_at: string }): number {
-  if (item.paused.until !== null) return Date.parse(item.paused.until);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(item.paused.hits, 1), GROWING_GAPS_HOURS.length) - 1]!;
-  return Date.parse(item.updated_at) + gap * 3600_000;
-}
+/** When a paused item is due again (the one rule, shared with the dashboard). */
+export const dueAt = pausedDueAt;

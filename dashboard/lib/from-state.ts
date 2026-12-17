@@ -1,3 +1,4 @@
+import { isPausedItem, viewStatus } from "./paused";
 import type { RunDoc, StateDoc, WorkItemDoc as ItemDoc } from "@bsf/shared";
 import type {
   Blocked, DailyPoint, IndexFile, LedgerFile, LedgerOpenItem, PipelineMetrics, StoredRoleReport, WorkItemDoc,
@@ -18,7 +19,9 @@ export function ledgerFromState(state: StateDoc | null): LedgerFile | null {
   const open: LedgerOpenItem[] = state.open_items.map((i) => ({
     work_item: i.id,
     pipeline: i.pipeline,
-    status: i.status,
+    // A request waiting for a usage limit is queued in the records, but it is not waiting for a slot: it has its own name.
+    status: viewStatus(i),
+    ...(isPausedItem(i) ? { paused: i.paused } : {}),
     created_at: i.created_at,
     updated_at: i.updated_at,
     pr: i.pr,

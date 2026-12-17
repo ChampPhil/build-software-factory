@@ -2,7 +2,7 @@
  * The demo's runs that are going, and the sandbox repair in each of its three states, written exactly
  * as the runner writes them: `live/2` on `refs/factory/live/<runId>`, `state.json` and `chats/`.
  */
-import type { ChatDoc, LiveDoc, LiveLine, StateDoc, WorkItemDoc } from "@bsf/shared";
+import type { ChatDoc, LiveDoc, LiveLine, RunDoc, StateDoc, WorkItemDoc } from "@bsf/shared";
 
 const MIN = 60_000;
 const STEP_MS = 6_000;
@@ -101,6 +101,89 @@ export function withDemoRepairs(data: Readonly<Record<string, unknown>>, now: nu
       recent_chats: REQUESTS.map((r) => ({ id: r.chat, title: r.title, updated_at: iso(now - MIN), spent_usd: 0.1, active_work_item: r.id })),
     },
     ...Object.fromEntries(repairs.map((r) => [`items/${r.id}.json`, r])),
+    ...chats,
+  };
+}
+
+/* ------------------------------------------------------------ paused for a usage limit */
+
+const HOUR = 3_600_000;
+
+/** The runner's own words for a reset time: its clock times are UTC, because it cannot know where the person is. */
+function resetWords(until: string, now: number): string {
+  const t = new Date(until);
+  const hh = t.getUTCHours();
+  const mm = t.getUTCMinutes();
+  const clock = `${hh % 12 === 0 ? 12 : hh % 12}${mm >= 10 ? `:${String(mm).padStart(2, "0")}` : mm > 0 ? `:0${mm}` : ""} ${hh < 12 ? "am" : "pm"} UTC`;
+  return t.toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? `around ${clock}` : `tomorrow around ${clock}`;
+}
+
+const PAUSED = [
+  { id: "wi-0165", chat: "chat_demo_paused", title: "Add a wishlist to the account page", issue: 52, pr: 65, hours: 3 as number | null, hits: 1 },
+  { id: "wi-0166", chat: "chat_demo_paused_open", title: "Show stock levels on product pages", issue: null, pr: 66, hours: null, hits: 2 },
+] as const;
+
+/** The run each paused request ended in, as the runner records it: outcome `paused`, the pull request kept, the plain sentence as the report. */
+export function demoPausedRuns(now: number): readonly RunDoc[] {
+  return PAUSED.map((r, i): RunDoc => ({
+    schema: "run/2", id: `run-004${1 + i}`, work_item: r.id, pipeline: "product_work", pr: r.pr, issue: r.issue, head_sha: String(65 + i).repeat(20),
+    actions_run_id: 4200 + i, started_at: iso(now - 80 * MIN), ended_at: iso(now - 20 * MIN), duration_sec: 3600, cost_usd: 0.9, outcome: "paused",
+    gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" },
+    attempts: [{
+      attempt: 1, builder_report: pausedWords(r.hours === null ? null : "later"), builder_complete: false,
+      gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" }, verifier_verdict: "skip", verifier_breakdown: "",
+      media: [], trajectories: {}, cost_usd: 0.9, duration_sec: 3600,
+    }],
+    sandbox_edits: [], harness_driver: "claude-code", billing_mode: "subscription",
+  }));
+}
+
+function pausedWords(until: string | null): string {
+  return until === null
+    ? "Claude's usage limit was reached. The factory carries on by itself and tries again every few hours."
+    : "Claude's usage limit was reached. The factory carries on by itself when it resets.";
+}
+
+/**
+ * Two requests a usage limit stopped, written as the runner writes them: still `queued`, with `paused`, its plain
+ * sentence in `waiting`, the branch and draft pull request kept, and one plain line in the chat. One has a reset time; one has none.
+ */
+export function withDemoPauses(data: Readonly<Record<string, unknown>>, now: number): Record<string, unknown> {
+  const state = data["state.json"] as StateDoc;
+  const docs = PAUSED.map((r): WorkItemDoc => {
+    const until = r.hours === null ? null : iso(now + r.hours * HOUR);
+    const sentence = until === null
+      ? "Claude's usage limit was reached. The factory carries on by itself and tries again every few hours."
+      : `Claude's usage limit was reached. The factory carries on by itself when it resets (${resetWords(until, now)}).`;
+    return {
+      schema: "work-item/2", id: r.id, pipeline: "product_work", status: "queued", title: r.title, chat_id: r.chat,
+      issue: r.issue, pr: r.pr, branch: `factory/${r.id}`, spec_markdown: "", spec_version: 1, agreed_at: iso(now - 2 * HOUR), attempts: 1,
+      spent_usd: 0.9, blocked_reason: null, builder_session_id: "session_demo_paused", dispatch_mode: "standard",
+      waiting: sentence, paused: { until, reason_plain: sentence, hits: r.hits, first_hit_at: iso(now - 25 * MIN) },
+      created_at: iso(now - 2 * HOUR), updated_at: iso(now - 20 * MIN),
+    };
+  });
+  const chats = Object.fromEntries(PAUSED.map((r, i): [string, ChatDoc] => [`chats/${r.chat}.json`, {
+    schema: "chat/1", id: r.chat, title: r.title, created_at: iso(now - 2 * HOUR), updated_at: iso(now - 20 * MIN), spent_usd: 0.9,
+    turns: [
+      { id: "t1", role: "user", actor: "maya", at: iso(now - 2 * HOUR), text: `${r.title}. Go ahead and build it.` },
+      { id: "t2", role: "assistant", actor: "factory", at: iso(now - 2 * HOUR + MIN), text: "Starting now.", launched_work_item: r.id },
+      { id: "t3", role: "assistant", actor: "factory-pipeline", at: iso(now - 20 * MIN), text: `**${r.title}** (PR #${r.pr}): ${docs[i]!.waiting} Your work, its branch and its draft pull request are kept.` },
+    ],
+  }]));
+  return {
+    ...data,
+    "state.json": {
+      ...state,
+      open_items: [...state.open_items, ...docs],
+      recent_runs: [
+        ...demoPausedRuns(now).map((d) => ({ id: d.id, work_item: d.work_item, pipeline: d.pipeline, title: PAUSED.find((r) => r.id === d.work_item)!.title, pr: d.pr, outcome: d.outcome, cost_usd: d.cost_usd, duration_sec: d.duration_sec, started_at: d.started_at, ended_at: d.ended_at, gates: d.gates, harness_driver: "claude-code" as const, billing_mode: "subscription" as const })),
+        ...state.recent_runs,
+      ],
+      recent_chats: [...state.recent_chats, ...PAUSED.map((r) => ({ id: r.chat, title: r.title, updated_at: iso(now - 20 * MIN), spent_usd: 0.9, active_work_item: r.id }))],
+    },
+    ...Object.fromEntries(docs.map((d) => [`items/${d.id}.json`, d])),
+    ...Object.fromEntries(demoPausedRuns(now).map((d) => [`runs/${d.id}.json`, d])),
     ...chats,
   };
 }

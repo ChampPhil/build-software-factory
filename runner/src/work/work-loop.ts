@@ -700,9 +700,10 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         }
         const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
         attempts.push({
-          attempt, builder_report: builderResult.report, builder_complete: false,
+          // The builder's own words here are the tool's limit message, which is raw text. The page shows the plain sentence instead.
+          attempt, builder_report: note, builder_complete: false,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" }, verifier_verdict: "skip",
-          verifier_breakdown: note, steer_notes_delivered: [...builderOut.deliveredSteers],
+          verifier_breakdown: "", steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records, trajectories: { builder: builderTrajPath },
           cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });
@@ -1126,7 +1127,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
     if (isPause && pausedInfo) {
       // A pause is not a result: one plain line in the chat, no result card.
-      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain.replace(/ \([^)]*\)\.$/, ".")} Your work, its branch and its draft pull request are kept.`);
     } else {
       await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
     }

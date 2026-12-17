@@ -16,6 +16,7 @@
  *   answered:<work item>   the request is no longer waiting on an answer
  *   guardrail-decided:<id> the proposed guardrail is no longer waiting
  *   retry:<work item>      the request is moving again, or finished
+ *   resume:<work item>     the request is no longer paused for a usage limit
  *   dropped:<work item>    the request is no longer open
  *   issue-open:<n>         a closed issue is open again
  *   label-added:<n>:<name>   that label is on the issue
@@ -118,6 +119,8 @@ export function isConfirmed(key: string, d: HeldData, at?: number): boolean {
       return d.open !== null && !d.open.some((o) => o.work_item === id && o.status === "needs_info");
     case "retry":
       return d.open !== null && !d.open.some((o) => o.work_item === id && (o.status === "escalated" || o.status === "needs_info" || o.status === "failed"));
+    case "resume":
+      return d.open !== null && !d.open.some((o) => o.work_item === id && o.status === "paused");
     case "issue-open":
       return d.issues !== null && d.issues.some((i) => String(i.number) === id);
     case "dropped":

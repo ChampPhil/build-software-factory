@@ -17,6 +17,8 @@ import { RunHistory } from "@/components/run-history";
 import { LiveRun, PhaseLine, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
+import { isPausedItem, pausedShort } from "@/lib/paused";
+import { PausedCard } from "@/components/paused";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
@@ -162,6 +164,8 @@ function AllRuns() {
                     ? `/request/?issue=${r.issue}&tab=talk`
                     : `/request/?id=${encodeURIComponent(r.work_item)}&tab=${r.step === "talk" || r.step === "brainstorm" ? "talk" : "runs"}`;
               const rowTitle = title(r);
+              const waiting = r.outcome === "paused" ? stateItemById.get(r.work_item) : undefined;
+              const pausedNote = isPausedItem(waiting) ? pausedShort(waiting, new Date()) : null;
               return (
                 <Link className="tr" role="row" key={`${r.source}:${r.id}`} href={rowHref}>
                   <span role="cell" className="t">
@@ -169,7 +173,7 @@ function AllRuns() {
                     <small>
                       {r.issue != null ? `#${r.issue}` : r.id}
                       {r.pr !== null ? `, PR #${r.pr}` : ""}
-                      {r.reason != null ? ` · ${r.reason}` : r.step !== undefined ? ` · ${stepName(r.step)}` : ""}
+                      {pausedNote !== null ? ` · ${pausedNote}` : r.reason != null ? ` · ${r.reason}` : r.step !== undefined && !(r.outcome === "paused" && r.step === "paused") ? ` · ${stepName(r.step)}` : ""}
                     </small>
                     {live.state === "ready" && live.data.filter((l) => l.run === r.id).map((l) => <small key={l.run}><PhaseLine live={l} /></small>)}
                   </span>
@@ -263,6 +267,7 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
   const wi = run.state === "ready" && run.data !== null ? run.data.work_item : (going?.work_item ?? stoppedLive?.work_item ?? null);
   const docs = useWorkItems(client, wi === null ? [] : [wi]);
   const doc = wi === null || docs.state !== "ready" ? undefined : docs.data[wi];
+  const waitingItem = wi === null ? undefined : stateDoc?.open_items.find((i) => i.id === wi);
   const proof = useProofReports(client, wi);
 
   if (run.state === "loading") return <main className="wrap"><Link className="back" href="/runs/">All runs</Link><Loading what="the run" /></main>;
@@ -307,6 +312,9 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
       <div className="req-cols">
         <div className="req-main">
           {going !== undefined && <LiveRun live={going} />}
+          {r?.outcome === "paused" && (isPausedItem(waitingItem)
+            ? <PausedCard id={waitingItem.id} pipeline={waitingItem.pipeline} paused={waitingItem.paused} updated_at={waitingItem.updated_at} />
+            : <p className="rest">This run stopped because a usage limit was reached. The factory carried on from where it left off afterwards.</p>)}
           {r !== null && (
             <>
               {r.summary !== undefined && <p className="rest">{r.summary}</p>}

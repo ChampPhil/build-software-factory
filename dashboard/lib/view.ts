@@ -1,4 +1,4 @@
-import { CLEAR_CHECK } from "@bsf/shared";
+import { CLEAR_CHECK, type PausedInfo } from "@bsf/shared";
 import type { GuardrailEntry } from "./guardrails";
 import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, RunFile, Blocked, RepoBlock } from "./types";
 import { heldByRepo } from "./blocked";
@@ -29,6 +29,8 @@ export const STATUS: Readonly<Record<string, string>> = {
   proposed: "Proposed",
   starting: "Picking this up",
   queued: "Queued",
+  paused: "Paused",
+  resuming: "Resuming…",
   running: "Running",
   in_review: "In review",
   in_review_ready: "Ready to merge",
@@ -90,7 +92,7 @@ export function isFactoryHealthIssue(i: { readonly title: string; readonly label
   return isGhAwIssue(i) || i.labels.some((l) => l.name === "factory:health");
 }
 
-export type Tone = "you" | "stop" | "busy" | "done" | "";
+export type Tone = "you" | "stop" | "busy" | "done" | "calm" | "";
 export function toneOf(status: string): Tone {
   switch (status) {
     case "needs_info":
@@ -103,8 +105,11 @@ export function toneOf(status: string): Tone {
     case "stalled":
     case "verify_failed":
       return "stop";
+    case "paused":
+      return "calm";
     case "starting":
     case "running":
+    case "resuming":
     case "repairing":
     case "queued_to_merge":
       return "busy";
@@ -117,7 +122,7 @@ export function toneOf(status: string): Tone {
   }
 }
 
-export const OPEN_STATUSES: readonly string[] = ["proposed", "starting", "queued", "running", "in_review", "pr_open", "blocked", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"];
+export const OPEN_STATUSES: readonly string[] = ["proposed", "starting", "queued", "paused", "running", "in_review", "pr_open", "blocked", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"];
 export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_conversation", "in_review", "pr_open", "blocked", "escalated", "waiting_trust"];
 
 /**
@@ -131,6 +136,7 @@ export const CLOSED_STATUSES: readonly string[] = ["duplicate", "rejected", "dro
 export const OUTCOME: Readonly<Record<string, string>> = {
   running: "Running",
   queued: "Queued",
+  paused: "Paused",
   needs_info: "Question for you",
   draft_pr: "Opened a PR",
   pr_open: "PR open",
@@ -154,6 +160,7 @@ export function outcomeTone(o: string): Tone {
   if (o === "failed" || o === "escalated" || o === "stalled") return "stop";
   if (o === "needs_info" || o === "in_conversation" || o === "blocked") return "you";
   if (o === "running") return "busy";
+  if (o === "paused") return "calm";
   return "";
 }
 
@@ -163,6 +170,7 @@ export const STEP: Readonly<Record<string, string>> = {
   build: "Building",
   check: "Checking the work",
   queued: "Waiting for a slot",
+  paused: "Paused for a usage limit",
   talk: "Conversation",
   triage: "Reading the request",
   brainstorm: "Talking it through",
@@ -294,6 +302,8 @@ export interface Request {
   readonly pending?: PendingRequest;
   /** Set while the factory holds the request (see `lib/blocked.ts`). */
   readonly blocked?: Blocked;
+  /** Set while the request waits for a usage limit to reset (its status then reads `paused`). */
+  readonly pause?: { readonly paused: PausedInfo; readonly updated_at: string };
 }
 
 /** The title a person would recognise: the work item's own, else the issue's, else the id. */
@@ -369,6 +379,7 @@ export function requestsFrom(
       title: titleOf(doc, issueObj, o.work_item),
       status: o.status,
       pipeline: o.pipeline,
+      ...(o.paused !== undefined && o.updated_at !== undefined ? { pause: { paused: o.paused, updated_at: o.updated_at } } : {}),
       ...(rk === undefined ? {} : { request_kind: rk }),
       pr: o.pr ?? doc?.pr ?? null,
       issue,
@@ -414,7 +425,7 @@ export function requestIds(ledger: LedgerFile | null, cap = 40): readonly string
   return [...new Set(ids)].slice(0, cap);
 }
 
-const ORDER = ["starting", "needs_info", "in_conversation", "blocked", "escalated", "in_review", "pr_open", "waiting_trust", "proposed", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "dropped", "closed"];
+const ORDER = ["starting", "needs_info", "in_conversation", "blocked", "escalated", "in_review", "pr_open", "waiting_trust", "proposed", "running", "queued_to_merge", "paused", "queued", "merged", "duplicate", "rejected", "dropped", "closed"];
 export function sortRequests(list: readonly Request[]): readonly Request[] {
   const rank = (s: string): number => {
     const i = ORDER.indexOf(s);

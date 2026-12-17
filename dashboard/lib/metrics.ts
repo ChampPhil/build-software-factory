@@ -213,6 +213,7 @@ export function board(
 function stationForStatus(status: string): Station {
   switch (status) {
     case "queued":
+    case "paused":
     case "waiting_trust":
     case "needs_info":
       return "Queued";

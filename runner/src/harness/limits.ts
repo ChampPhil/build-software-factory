@@ -1,4 +1,4 @@
-import type { HarnessDriverId, UsageLimit } from "@bsf/shared";
+import { GROWING_GAPS_HOURS, growingGapHours, type HarnessDriverId, type UsageLimit } from "@bsf/shared";
 
 /**
  * How each subscription tool tells the factory that its usage limit was reached.
@@ -218,7 +218,7 @@ export function limitFromText(driver: HarnessDriverId, text: string, now: Date =
 }
 
 /** The gaps tried one after another when a tool gives no reset time. */
-export const GROWING_GAPS_HOURS: readonly number[] = [1, 2, 4, 8];
+export { GROWING_GAPS_HOURS };
 
 /** When to try again. The tool's own time when it gave one (plus a minute so it has really reset), else a growing gap. */
 export function resumeAt(limit: UsageLimit, hits: number, now: Date): string {
@@ -227,8 +227,7 @@ export function resumeAt(limit: UsageLimit, hits: number, now: Date): string {
     if (Number.isFinite(t)) return toIso(Math.max(t, now.getTime()) + 60_000);
   }
   if (limit.kind === "burst" && hits <= 1) return toIso(now.getTime() + 10 * 60_000);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1]!;
-  return toIso(now.getTime() + gap * 3600_000);
+  return toIso(now.getTime() + growingGapHours(hits) * 3600_000);
 }
 
 const DRIVER_NAME: Record<HarnessDriverId, string> = {
