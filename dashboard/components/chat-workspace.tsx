@@ -1376,7 +1376,7 @@ export function ChatWorkspace() {
               ref={textareaRef}
               rows={1}
               className="chat-textarea"
-              placeholder={app.demo ? "Demo mode — sign in to chat with Chief of Staff…" : "Message Chief of Staff…"}
+              placeholder={app.demo ? "Demo: sign in to chat" : "Message Chief of Staff…"}
               value={input}
               disabled={app.demo || sending}
               onFocus={() => setComposerFocused(true)}

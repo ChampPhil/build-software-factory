@@ -338,6 +338,30 @@ function defaultBranchOf(root) {
   const remote = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(tryGit("ls-remote", "--symref", "origin", "HEAD"));
   return remote?.[1] ?? null;
 }
+/**
+ * Keeps the owner's cron times. A workflow with cron times is replaced whole on an upgrade, which
+ * would put the shipped times back over ones the owner (or the dashboard's settings) moved. The
+ * times are matched by position, and only when they hold nothing but a time. This is the same rule
+ * as renderShippedFile in shared/src/upgrade.ts, which the automatic upgrade and the policy check
+ * use; a test keeps the two equal.
+ */
+const CRON_ANY = /^[ \t]*-[ \t]*cron:[ \t]*(.*?)[ \t\r]*$/gm;
+const SAFE_CRON = /^[\d*/,\- ]{5,40}$/;
+const cronSlots = (text) => [...text.matchAll(CRON_ANY)].map((m) => /^"([^"\n]*)"\s*(?:#.*)?$/.exec(m[1])?.[1] ?? null);
+const cronsOf = (text) => cronSlots(text).filter((c) => c !== null);
+function keepCrons(shippedText, currentText) {
+  const shippedCrons = cronsOf(shippedText);
+  if (shippedCrons.length === 0 || currentText === null) return shippedText;
+  const kept = cronSlots(currentText);
+  const swap = new Map();
+  shippedCrons.forEach((def, i) => {
+    const mine = kept[i];
+    if (mine !== undefined && mine !== null && mine !== def && SAFE_CRON.test(mine)) swap.set(def, mine);
+  });
+  if (swap.size === 0) return shippedText;
+  const any = [...swap.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return shippedText.replace(new RegExp(`(["'])(${any})\\1`, "g"), (_m, q, t) => `${q}${swap.get(t) ?? t}${q}`);
+}
 const BRANCH_MARK = "__DEFAULT_BRANCH__";
 let defaultBranch;
 /** A shipped file with the default branch filled in. Stops plainly when the branch cannot be read. */
@@ -381,7 +405,9 @@ for (const [src, dest] of PLAN) {
     const withRepo = raw.toString("utf8").includes("__RUNNER_REPO__")
       ? Buffer.from(raw.toString("utf8").replaceAll("__RUNNER_REPO__", runnerRepo))
       : raw;
-    const data = withBranch(withRepo);
+    const filled = withBranch(withRepo);
+    const withCrons = owned && existsSync(target) ? Buffer.from(keepCrons(filled.toString("utf8"), readFileSync(target, "utf8"))) : filled;
+    const data = withCrons.equals(filled) ? filled : withCrons;
     if (unchanged(target, data)) {
       same++;
       continue;

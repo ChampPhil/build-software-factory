@@ -22,7 +22,9 @@ const IMAGE = /\.(png|jpe?g|webp|gif|svg)$/i;
  * later run's verifier would otherwise show on an earlier run that never had one.
  */
 export function reportOfRun(run: Pick<RunFile, "steps" | "started_at" | "ended_at">, role: string, report: StoredRoleReport): boolean {
-  if (!run.steps.some((s) => s.role === role)) return false;
+  // Records from today's runner keep no step list: their proof is shown from the attempts instead.
+  const steps: RunFile["steps"] | undefined = run.steps;
+  if (!steps?.some((s) => s.role === role)) return false;
   const at = Date.parse(report.stored_at ?? "");
   return !Number.isFinite(at) || (at >= Date.parse(run.started_at) && at <= Date.parse(run.ended_at) + 60_000);
 }

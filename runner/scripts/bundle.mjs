@@ -89,6 +89,13 @@ await build({
 });
 
 cpSync(join(repo, "schema"), join(out, "schema"), { recursive: true });
+// Git stores these files with LF (.gitattributes), so the digest has to be taken
+// of LF bytes. A source file saved with CRLF (a Windows editor or script does
+// that) otherwise gave a VERSION that matched this machine and no other one.
+for (const rel of treeFiles(out)) {
+  const file = join(out, rel);
+  writeFileSync(file, readFileSync(file, "latin1").replace(/\r\n/g, "\n"), "latin1");
+}
 chmodSync(join(out, "bsf.mjs"), 0o755);
 
 const version = JSON.parse(readFileSync(join(runner, "package.json"), "utf8")).version;

@@ -1660,3 +1660,13 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
   .chat-scroll { padding: 1rem .85rem 8.5rem; }
   .chat-composer-wrap { padding: .5rem .75rem .85rem; }
 }
+
+/* The top bar stays on one line on a phone: the repository name gives way first, and the blocked pill says less. */
+.blocked-flag .short { display: none; }
+@media (max-width: 480px) {
+  .top-in { column-gap: .5rem; }
+  .top .repo { flex: 1 1 0; }
+  .top .gap { display: none; }
+  .blocked-flag .long { display: none; }
+  .blocked-flag .short { display: inline; }
+}

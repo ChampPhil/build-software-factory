@@ -143,11 +143,11 @@ The skill writes the factory definition and installs the workflows.
 
 1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its hard-stop grace from phase 6, and the repo's own test check (if any).
 2. **`policy.yaml`** with trust settings, guardrail paths (including existing tool configs found in phase 1) and per-pipeline path rules.
-3. **Seven role files** from templates, with the repo name, languages and conventions filled in.
+3. **The five prompts** in `.factory/prompts/`.
 4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted proposals, `history.md` seeded from mined corrections.
-5. **Rubrics** from templates (one per pipeline plus shared).
-6. **The workflows:** one gh-aw workflow per role (`factory-role-<role>.md`), compiled with `gh aw compile` into `.lock.yml` files (the skill installs the `gh aw` CLI extension locally if it's missing), and the trigger workflows under `.github/workflows/factory-*.yml`, pinned to the runner's commit SHA with the version in a trailing comment (`runner@<sha> # v0.1.0`). None of them runs on a polling timer except nightly gardening, the daily review check and the daily rollup sweep. The journey look runs on a merge, and again on that daily sweep. It does not add a timer of its own.
-7. **Runner upgrades:** the `factory-runner-pin.yml` workflow, one job that names the repository the factory's releases are trusted from (`FACTORY_REPOSITORY`) and nothing else. `install-factory.mjs` writes it from `skill/RUNNER_PIN` (`<owner/repo> <version>`, set in the same commit as the release it names, before the tag is made). From then on the daily upgrade finds each new release and opens one pull request for it; the user approves it with one click ([Architecture](Architecture.md)).
+5. **Guardrails** from templates.
+6. **The workflows:** the four `factory-*.yml` workflows under `.github/workflows/`, each of which only starts `./.factory/bin/bsf`.
+7. **Runner upgrades:** `FACTORY_REPOSITORY` in `factory-schedule.yml` names the repository the factory's releases come from, and is the one place to change it. `install-factory.mjs` writes it from `skill/RUNNER_PIN` (`<owner/repo> <version>`). From then on the daily upgrade check finds each new release and upgrades the factory by itself, keeping your cron times ([Architecture](Architecture.md)).
 8. **The local correction hook** for the coding agents on the setup user's computer (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent, OpenAI Codex, Gemini CLI), only if they said yes to a question asked at the very start, next to the merge question. No answer means no hook, and a public repository never gets one. It records one redacted message when they correct an agent, for the next scheduled hardening review to read in batch — it never opens a run or a PR by itself; `bsf local-hook --sent` lists everything it has recorded. It also keeps every message they send in a private file on their own computer, never sent anywhere, which mining reads (`bsf local-hook --forget` deletes it). Codex runs a new hook only after the person trusts it in its `/hooks` screen, so setup tells them to.
 9. **Trigger sources:** if the GitHub app for Slack or Linear's GitHub integration is already installed, the skill notes it; otherwise it prints the two-minute steps to connect them (both free).
 
@@ -159,7 +159,6 @@ The skill sets up everything the factory needs to record itself and measure its 
 2. **Create the factory GitHub App** through GitHub's manifest flow: the skill prints one localhost link and does not open a browser; the user opens it once and GitHub shows the App creation page pre-filled with the name, permissions (no `workflows`) and events; the user clicks **Create**; a short-lived local server receives the confirmation and redirects that same tab to the install page for this repo; the user clicks **Install**; the skill stores the App's ID and private key as repo secrets. A second visit to the localhost link does not submit another manifest.
 3. **Store the Anthropic API key** as the repo secret `ANTHROPIC_API_KEY` (`gh secret set`), and suggest making it in its own Console workspace with a monthly spend limit just above the factory's budget.
 4. **Estimate spend:** from the last 90 days of PRs and issues, estimate monthly product runs; add nightly gardening (up to 5 runs a night while baselines remain), scheduled reviews; estimate Actions minutes and model cost for each, and compare the minutes with the plan's included minutes (a private Free-plan repo gets 2,000 a month; public repos have no limit on standard runners). If gardening would exceed its minutes share, the skill lowers the default PRs per night. The user confirms or changes the suggested model budget, minutes limit and shares (default product work 60%, gardening 25%, review and benchmarks 15%).
-5. **Scorers** are installed with their rubrics; they first run at the first scheduled review.
 6. **Record the starting point:** current guardrail counts, coverage floor and open issue count go into `index.json`, so the dashboard can show progress from day one.
 
 ## Phase 7: Switch it on
@@ -168,7 +167,7 @@ The factory goes live when the user merges the setup PR.
 
 1. **Open the setup PR** from the `factory/setup` branch, pushed with the user's own credentials (the App can't push workflow files). It contains the guardrails, the mechanical fixes (the formatter as its own commit), the factory definition, workflows, hooks and `assessment.md`.
 2. **Run the gates on the setup PR itself,** so the user sees every gate pass before merging.
-3. **The user merges it.** On merge, `factory-sync` adds the factory's required checks where the plan allows it, keeping every existing protection rule, and `factory-garden` picks up the seeded cleanup work that night.
+3. **The user merges it.** The factory's daily jobs then start: the cleanup, hardening, upgrade check and test machine check in `factory-schedule.yml`.
 4. **First request:** setup saves one small, safe, visible suggestion drawn from the repo to `.factory/first-request.json` (title, details, goal), which the dashboard offers on an empty factory, and creates the `factory:accept`, `factory:harden` and `factory:tidy` labels so the issue forms (installed under `.github/ISSUE_TEMPLATE/`) never lose one.
 5. **Smoke test:** the skill opens that request (or a small one such as "Add a factory badge to the README") as an issue, waits for the factory's comment that it has read it and for a draft PR, and shows the user the dashboard link.
 5. **Hand-off message:** what's running, where to watch it (the dashboard), how to request work (issues, Slack, Linear), that all auto-merge toggles start off, how to change how it runs (the dashboard's Factory page, or the Ask the factory box; never a file), and the enforcement level for their plan. The tools the hand-off uses (`node`, `git`, `gh`, `jq`, `curl`, a shell that keeps a leading `/`) each have a fallback, listed in the skill's `phase-7-switch-on.md`, so no operating system or shell is assumed.
@@ -184,7 +183,7 @@ The skill is safe to run again: it detects an existing factory and switches to u
 **Re-run on a repo that already has a factory**
 
 - Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new proposals only), or repair (re-check the sandbox, App, secrets, workflows and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: the daily upgrade opens them.
-- Never overwrites edited context, roles or rubrics; changes arrive as a PR with a diff.
+- Never overwrites edited settings, guardrails or the sandbox recipe; changes arrive as a PR with a diff.
 
 **Failure handling during setup**
 

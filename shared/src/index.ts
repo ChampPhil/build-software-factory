@@ -7,3 +7,4 @@ export * from "./job-facts.js";
 export * from "./mermaid.js";
 export * from "./types.js";
 export * from "./spec.js";
+export * from "./upgrade.js";

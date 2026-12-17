@@ -25,6 +25,7 @@ import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
 import { BrandCredit } from "@/components/brand-credit";
+import { UpdateBanner } from "@/components/update-banner";
 import { AppProvider, explain, useApp, useTalkBack, type App } from "@/components/app";
 import { Chev, Dialog, Mark, SearchIcon } from "@/components/ui";
 
@@ -607,6 +608,7 @@ function SignedIn({
             )}
           </div>
         )}
+        <UpdateBanner />
         <div id="content">{children}</div>
         {!isChatPage && (
           <footer className="foot">
@@ -730,8 +732,9 @@ function TopBar({
         </nav>
         <span className="gap" />
         {blockedIndicator(blocked) !== null && (
-          <Link className="blocked-flag" href="/requests/?filter=needs" title="Open Requests, where each block says what clears it">
-            {blockedIndicator(blocked)}
+          <Link className="blocked-flag" href="/requests/?filter=needs" title="Open Requests, where each block says what clears it" aria-label={blockedIndicator(blocked) ?? undefined}>
+            <span className="long">{blockedIndicator(blocked)}</span>
+            <span className="short">{blocked} blocked</span>
           </Link>
         )}
         <button className="btn search" type="button" onClick={onPalette}>

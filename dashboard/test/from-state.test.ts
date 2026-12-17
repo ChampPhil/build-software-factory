@@ -3,6 +3,8 @@ import type { RunDoc, StateDoc, WorkItemDoc } from "@bsf/shared";
 import { indexFromState, ledgerFromState, reportsFromRun, workItemFromItem } from "../lib/from-state";
 import { countEnvKeys } from "../lib/env-view";
 import { sampleFactory } from "../lib/demo";
+import { reportOfRun } from "../lib/evidence";
+import type { RunFile } from "../lib/types";
 
 const NOW = Date.parse("2026-06-10T12:00:00Z");
 const gates = { static: "pass", formal: "pass", prose: "pass", verifier: "pass" } as const;
@@ -63,6 +65,11 @@ describe("panels worked out from the records the factory really writes", () => {
     const reports = reportsFromRun(run);
     expect(reports.map((r) => r.role)).toContain("verifier");
     expect(reportsFromRun(null)).toEqual([]);
+  });
+
+  it("opens a run the runner really writes, which has no step list", () => {
+    const run = sampleFactory(NOW).data["runs/run-0028.json"] as RunFile;
+    expect(reportOfRun(run, "verifier", { role: "verifier", report: {} } as never)).toBe(false);
   });
 
   it("the demo factory writes only records the dashboard reads", () => {

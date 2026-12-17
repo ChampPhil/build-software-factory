@@ -17,7 +17,8 @@ import { runCheckLocal } from "./commands/check-local.js";
 import { runConnectCommand, runHarnessSmokeTest } from "./commands/connect.js";
 import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/index.js";
 import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
-import { runScheduleJob, sandboxFilesTouched, type ScheduleJob } from "./commands/schedule.js";
+import { planOutput, planSandbox } from "./sandbox/plan.js";
+import { jobForCron, runScheduleJob, sandboxFilesTouched, type ScheduleJob } from "./commands/schedule.js";
 import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "./sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "./state/store.js";
@@ -114,7 +115,7 @@ function printHelp(): void {
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
-      "  bsf schedule --job garden|harden|upgrade|sandbox|all [--default-branch NAME]",
+      "  bsf schedule [--job garden|harden|upgrade|sandbox|all] [--cron \"TIME\"] [--default-branch NAME]",
       "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
@@ -208,6 +209,11 @@ async function main(): Promise<number> {
 
     case "sandbox": {
       const sub = positionals[1] ?? "checks";
+      if (sub === "plan") {
+        // Written to a workflow step's output file: where the job runs, what it caches, how long it may take.
+        process.stdout.write(planOutput(planSandbox(repoDir)));
+        return 0;
+      }
       if (sub === "touched") {
         // Did the pushed change touch the test machine's recipe or a file its cache is built from?
         const touched = sandboxFilesTouched(repoDir, strFlag(flags, "before"));
@@ -449,6 +455,7 @@ async function main(): Promise<number> {
           gh,
           repoDir,
           suiteName: strFlag(flags, "suite") ?? "CI",
+          ...(strFlag(flags, "suite-id") !== undefined ? { suiteId: Number(strFlag(flags, "suite-id")) } : {}),
           headSha: strFlag(flags, "sha") ?? "",
           defaultBranch: strFlag(flags, "default-branch") ?? "main",
         });
@@ -470,7 +477,18 @@ async function main(): Promise<number> {
     case "schedule": {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const gh = await makeGitHubClient(repo);
-      const job = strFlag(flags, "job") ?? "all";
+      const cron = strFlag(flags, "cron") ?? "";
+      // A named job wins. Otherwise the time that woke the workflow says which one, and a manual run does all three.
+      let job = strFlag(flags, "job") ?? "";
+      if (job === "" && cron !== "") {
+        const found = jobForCron(repoDir, cron);
+        if (found === null) {
+          process.stdout.write(`schedule: nothing to do for the time "${cron}", it is not one of the times in factory-schedule.yml\n`);
+          return 0;
+        }
+        job = found;
+      }
+      if (job === "") job = "all";
       const defaultBranch = strFlag(flags, "default-branch") ?? "main";
       const jobs: readonly ScheduleJob[] =
         job === "all" ? ["garden", "harden", "upgrade"] : [job as ScheduleJob];
