@@ -1,70 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports, useRequestWaiting } from "@/lib/data";
+import { useCheckRuns, useIssueComments, usePull, usePullFiles, useRequestWaiting } from "@/lib/data";
 import type { CheckRunSummary, PullFile } from "@/lib/github";
 import { groupChecks } from "@/lib/checks";
-import { clock, summaryOf, ago } from "@/lib/view";
+import { clock, ago } from "@/lib/view";
 import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
-import { shownBefore } from "@/components/evidence";
-import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
-import { promiseLineKind, promiseLineReason, promiseOverview, reportSummary, type PromiseLineKind } from "@bsf/shared";
-import { Check, Cross, Loading, Out, Pending, PauseMark, Problem, Spin, Unchecked, autoGrow } from "@/components/ui";
+import { Check, Cross, Loading, Out, Pending, PauseMark, Problem, Spin, autoGrow } from "@/components/ui";
 import { isPausedItem } from "@/lib/paused";
 
 type Method = "squash" | "merge" | "rebase";
 const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
-
-/** One checklist line of the promise overview, split into what a reader sees first and what folds away. */
-function promiseRow(line: string): { readonly kind: PromiseLineKind; readonly title: string; readonly more: string; readonly reason: { readonly kind: string; readonly label: string } | null } {
-  const m = /^- \[( |x)\] ([\s\S]*)$/.exec(line);
-  const kind = promiseLineKind(line);
-  const reason = promiseLineReason(line);
-  const text = (m?.[2] ?? line).replace(/\*\*/g, "");
-  const at = text.indexOf(" — ");
-  return at < 0 ? { kind, title: text, more: "", reason } : { kind, title: text.slice(0, at), more: text.slice(at + 3).replace(/^Not checked\. [^:]+: /, ""), reason };
-}
-
-/** Held is green, failed is red, not checked is amber: a promise nobody could check has not failed. */
-function Mark({ kind }: { readonly kind: PromiseLineKind }) {
-  return kind === "held" ? <Check /> : kind === "failed" ? <Cross /> : kind === "unchecked" ? <Unchecked /> : <Pending />;
-}
-
-/** The promises, one short line each; the evidence for a promise folds under that line. */
-function PromiseRows({ lines }: { readonly lines: readonly string[] }) {
-  return (
-    <ul className="pr-rows">
-      {lines.map((l, i) => {
-        const r = promiseRow(l);
-        return (
-          <li key={i} className={r.kind === "held" ? "ok" : "open"} data-kind={r.kind}>
-            <span className="mark"><Mark kind={r.kind} /></span>
-            <div>
-              <span className="row-title">{r.title}</span>
-              {r.reason !== null && <span className="row-reason" data-reason={r.reason.kind}>{r.reason.label}</span>}
-              {r.more !== "" && (
-                <details className="row-more">
-                  <summary>{r.kind === "held" ? "How it was checked" : "Why"}</summary>
-                  <p>{r.more}</p>
-                </details>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** The places a reviewer must look, as the briefer wrote them; the other roles' only when there is no briefing. */
-function focusOf(reports: readonly { readonly role: string; readonly report: { readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[] } | null }[]) {
-  const briefed = reports.find((r) => r.role === "briefer")?.report?.focus ?? [];
-  return briefed.length > 0 ? briefed : reports.flatMap((r) => r.report?.focus ?? []);
-}
 
 /**
  * A pull request, read and merged here rather than on GitHub.
@@ -81,7 +31,6 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const files = usePullFiles(client, number, version);
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
-  const proof = useProofReports(client, workItem);
   const request = useRequestWaiting(client, workItem);
   const rawWaiting: unknown = request.state === "ready" ? request.data?.waiting : undefined;
   const waitingObj =
@@ -101,14 +50,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const p = pr.data;
   if (p === null) return <p className="muted">Pull request #{number} isn&rsquo;t on GitHub any more. It may have been deleted with its branch.</p>;
 
-  // The PR's lead lines from the record the PR text was drawn from; a PR the factory did not write has only its text.
-  const stored = proof.state === "ready" ? reportSummary(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
-  const summary = stored.length > 0 ? stored : summaryOf(p.body);
-  // The same failed, not-checked and count lines the PR prints under its summary, from the same records.
-  const promised = promiseOverview(proof.state === "ready" ? proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null })) : []);
-  const focus = proof.state === "ready" ? focusOf(proof.data.map((q) => ({ role: q.role, report: (q.report?.report ?? null) as never }))) : [];
-  // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
-  const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
+  // The pictures and recordings in the description are drawn once, there; a comment that only repeats them is folded.
+  const seenProof = new Set<string>(mediaNames(p.body));
   const open = p.state === "open";
   const grouped = groupChecks(checks.state === "ready" ? checks.data : []);
   const { failing, running, waitingOnYou } = grouped;
@@ -134,50 +77,12 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
 
   return (
     <div className="pr">
-      {summary.length > 0 && (
-        <ul className="pr-summary">
-          {summary.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ul>
-      )}
-      {(promised.failed.length > 0 || promised.notChecked.length > 0 || promised.count !== null || promised.guardrailCount !== null) && (
-        <section className="pr-promised" aria-label="What was promised">
-          {promised.failed.length > 0 && (
-            <>
-              <h3 className="failed">Failed ({promised.failed.length})</h3>
-              <Prose text={promised.failed.map((l) => `- ${l}`).join("\n")} breaks={false} />
-            </>
-          )}
-          {promised.notChecked.length > 0 && (
-            <>
-              <h3 className="unchecked-h">Not checked ({promised.notChecked.length})</h3>
-              <Prose text={promised.notChecked.map((l) => `- ${l}`).join("\n")} breaks={false} />
-            </>
-          )}
-          {promised.count !== null && <p className="pr-count">{promised.count}.</p>}
-          {promised.details.length > 0 && <PromiseRows lines={promised.details} />}
-          {promised.guardrailCount !== null && <p className="pr-count">{promised.guardrailCount}.</p>}
-          {promised.guardrailDetails.length > 0 && (
-            <details className="pr-fold">
-              <summary>Each guardrail check</summary>
-              <PromiseRows lines={promised.guardrailDetails} />
-            </details>
-          )}
+      {p.body !== null && p.body.trim() !== "" ? (
+        <section className="pr-text" aria-label="What the pull request says">
+          <Prose text={p.body} breaks={false} />
         </section>
-      )}
-      {focus.length > 0 && (
-        <section className="pr-focus" aria-label="Key things to focus on">
-          <h2 className="sect">Look at these</h2>
-          <ul>
-            {focus.map((f, i) => (
-              <li key={i}>
-                <b>{f.title}</b> <span>{f.detail}</span>
-                {(f.files ?? []).length > 0 && <small>{(f.files ?? []).join(", ")}</small>}
-              </li>
-            ))}
-          </ul>
-        </section>
+      ) : (
+        <p className="muted">This pull request has no description.</p>
       )}
       {p.merged && (
         <div className="merged-note">
@@ -202,8 +107,6 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         </section>
       )}
 
-
-      <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
       <div className="two">
         <section>
@@ -239,12 +142,6 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
             <dt>Opened</dt>
             <dd>{ago(p.created_at)} by {p.user?.login ?? "someone"}</dd>
           </dl>
-          {p.body !== null && p.body.trim() !== "" && (
-            <details className="past">
-              <summary>The whole description</summary>
-              <Prose text={p.body} />
-            </details>
-          )}
           <p className="read-more">
             <Out href={p.html_url}>Open on GitHub</Out>
             <Out href={`https://github.com/${repo}/pull/${number}/files`}>The diff on GitHub</Out>

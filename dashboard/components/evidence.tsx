@@ -198,9 +198,4 @@ export function Evidence({ client, report, max, skip }: { client: GitHubClient; 
   );
 }
 
-/** The file names the given reports already show, lower-cased, so a later report leaves them out. */
-export function shownBefore(reports: readonly (StoredRoleReport | null)[]): ReadonlySet<string> {
-  return new Set(reports.flatMap((r) => evidenceOf(r).filter((i) => i.kind !== "text").map((i) => i.file.toLowerCase())));
-}
-
 export const hasEvidence =(report: StoredRoleReport | null): boolean => evidenceOf(report).some((i) => i.kind !== "text");

@@ -200,6 +200,11 @@ jobs:
         env:
           PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright
         run: node dashboard/e2e/check-site.mjs
+      # Every page on three phone widths, light and dark, filled with awkward made-up text.
+      - name: run the phone-layout check
+        env:
+          PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright
+        run: node dashboard/e2e/phone-layout.mjs
 
   # The gates, run for real against the fixture repos and their actual tools.
   # Separate because it installs the fixtures, which the main job does not:
