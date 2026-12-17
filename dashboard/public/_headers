@@ -4,6 +4,7 @@
 # Cloudflare Pages can add its own Web Analytics script to every page. That script is not ours, and this
 # page's policy refuses it (so the browser console shows one blocked request). no-transform was tried and does
 # not stop it: the switch is in the Cloudflare Pages project (Metrics, Web Analytics), not in this file.
+# It is switched off there now, so no script should be added to new deployments.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' __INLINE_SCRIPT_HASHES__; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com; media-src 'self' blob:; connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
   Referrer-Policy: no-referrer
