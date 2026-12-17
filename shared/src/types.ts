@@ -544,6 +544,15 @@ export type InboxEnvelope =
       readonly edit: ProposedDefinitionEdit;
       readonly actor: string;
       readonly at: string;
+    }
+  | {
+      /** A person dropped these requests from the dashboard: stop the work, close the pull requests. */
+      readonly id: string;
+      readonly kind: "drop";
+      readonly work_items: readonly string[];
+      readonly why: string;
+      readonly actor: string;
+      readonly at: string;
     };
 
 /* --------------------------------------------------- freehand agent outputs */

@@ -194,6 +194,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
   const item = await store.readWorkItem(opts.workItemId);
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  // A person dropped it before it started (or while it waited in the queue): nothing to run.
+  if (item.status === "dropped") throw new Error(`Work item ${opts.workItemId} was dropped, so it does not run.`);
 
   const mode: RunMode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
   const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
@@ -950,7 +952,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
     const nextItem: WorkItemDoc = {
       ...item,
-      status: autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
+      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated"),
       pr: prNumber, branch: workBranch, attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
       latest_session_run_id: sessionBlobPath ? runId : (item.latest_session_run_id ?? null),
@@ -1010,7 +1012,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     };
     const failedItem: WorkItemDoc = {
       ...item,
-      status: "escalated",
+      status: await keepDropped(store, item.id, "escalated"),
       branch: workBranch,
       attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
@@ -1040,6 +1042,15 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
     await live.close();
     rmSync(scratchRoot, { recursive: true, force: true });
   }
+}
+
+/**
+ * A person may drop a request while its run is still going. The run then ends and would write its own status over
+ * "dropped", so the end of a run asks what is stored now and leaves a dropped request dropped.
+ */
+async function keepDropped(store: FactoryStore, id: string, next: WorkItemDoc["status"]): Promise<WorkItemDoc["status"]> {
+  const stored = await store.readWorkItem(id).catch(() => null);
+  return stored?.status === "dropped" ? "dropped" : next;
 }
 
 export async function markWorkItemAborted(opts: {

@@ -1,11 +1,10 @@
 "use client";
 
-import type { ChatDoc, LiveDoc, StateDoc } from "@bsf/shared";
-import type { BudgetFile, StepRecord } from "./spend";
-import type { AuditFile } from "./audit";
+import type { ChatDoc, LiveDoc, RunDoc, StateDoc, WorkItemDoc as ItemDoc } from "@bsf/shared";
+import type { BudgetFile } from "./spend";
 import { isFactoryHealthIssue } from "./view";
 import { verdictOf } from "./truth";
-import { routingCandidates } from "./routing";
+import { reportsFromRun, workItemFromItem } from "./from-state";
 import { FACTORY_YAML } from "./settings";
 
 import { questionFrom, type Waiting } from "./questions";
@@ -15,11 +14,8 @@ import type { Summary } from "./talk";
 import { GitHubClient, GitHubHttpError, type Auth, type PullSummary, type IssueSummary, type PullDetail, type PullFile, type CheckRunSummary, type WorkflowSummary, type WorkflowRunSummary } from "./github";
 import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
-import { parseAudit, parseGuardrailList, type GardenAudit, type GuardrailEntry } from "./guardrails";
-import type {
-  IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile,
-  ReviewFile, StoredRoleReport, WorkItemDoc, StandingGoalsFile, LedgerOpenItem, RepoBlock,
-} from "./types";
+import { parseGuardrailList, type GuardrailEntry } from "./guardrails";
+import type { LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile, StoredRoleReport, WorkItemDoc } from "./types";
 
 /**
  * Reading the factory's records, with the refresh rates the spec asks for:
@@ -110,70 +106,12 @@ export function usePolled<T>(
   return result;
 }
 
-/** One row on the settings screen. It has a name and where it was read. No value. */
-export interface WaitingSetting {
-  readonly name: string;
-  readonly where: string;
-  readonly decision: "missing" | "use" | "fake" | "ignore" | "replace" | "sandbox";
-  readonly client: boolean;
-}
-
-/** The file the settings screen reads. It has no secret values. */
-export interface WaitingSettings {
-  readonly names: readonly WaitingSetting[];
-  readonly dynamic: readonly string[];
-  readonly sign_in: readonly string[];
-  readonly waiting: number;
-}
-
-/**
- * The settings that are waiting on a decision.
- *
- * client: the signed-in dashboard, or null before sign-in.
- * version: bumps after a save so the list is read again.
- * Returns the wait file, or null when this repository has not scanned yet.
- */
-export function useWaitingSettings(client: GitHubClient | null, version: number): Loaded<WaitingSettings | null> {
-  const load = client === null ? null : () => client.fileFromRef<WaitingSettings>("env/wait.json");
-  return usePolled(load, 15_000, [client?.repo, version]);
-}
-
-export function useIndex(client: GitHubClient | null, version = 0): Loaded<IndexFile | null> {
-  const load = client === null ? null : () => client.fileFromRef<IndexFile>("index.json");
-  return usePolled(load, 60_000, [client?.repo, version]);
-}
-
-/**
- * The runner's monthly spend ledger, `budget.json` on the factory data ref.
- *
- * Same read as index.json and ledger.json. Null when the file is not there
- * yet. The Spend page uses it so an empty `recent_runs` list cannot hide
- * charges that were written here, including setup.
- *
- * client: the signed-in GitHub client, or null before sign-in.
- */
-/** The latest audit's verdict, as `bsf audit` records it. */
-export function useAuditFile(client: GitHubClient | null, version = 0): Loaded<AuditFile | null> {
-  const load = client === null ? null : () => client.fileFromRef<AuditFile>("audit.json").catch(() => null);
-  return usePolled(load, 60_000, [client?.repo, version]);
-}
-
 export function useBudget(client: GitHubClient | null, version = 0): Loaded<BudgetFile | null> {
   const load = client === null ? null : () => client.fileFromRef<BudgetFile>("budget.json");
   return usePolled(load, 60_000, [client?.repo, version]);
 }
 
 /** The block that covers every request, when GitHub is refusing to start jobs (`blocks/repo.json`). */
-export function useRepoBlock(client: GitHubClient | null, version = 0): Loaded<RepoBlock | null> {
-  const load = client === null ? null : () => client.fileFromRef<RepoBlock>("blocks/repo.json").catch(() => null);
-  return usePolled(load, 30_000, [client?.repo, version]);
-}
-
-export function useLedger(client: GitHubClient | null, fast = false, version = 0): Loaded<LedgerFile | null> {
-  const load = client === null ? null : () => client.fileFromRef<LedgerFile>("ledger.json");
-  return usePolled(load, fast ? 15_000 : 60_000, [client?.repo, fast, version]);
-}
-
 /**
  * Polls active run records (`live/<runId>.json` on `refs/factory/data`), falling back to legacy
  * `refs/factory/live/*` refs when no files are listed under `live/` on the data ref.
@@ -228,47 +166,20 @@ export function useGuardrails(client: GitHubClient | null): Loaded<{
   readonly list: readonly GuardrailEntry[] | null;
   readonly baselines: BaselinesFile | null;
   readonly coverage: CoverageFile | null;
-  /** The last whole-codebase check, or null when none has run. */
-  readonly audit: GardenAudit | null;
 }> {
   const load =
     client === null
       ? null
       : async () => {
-          // The list, the old cases and the coverage floor are files in the repo, changed by reviewed
-          // PRs. The last audit is the factory's own record, on the data ref.
-          const [listFile, baselines, coverage, audit] = await Promise.all([
+          // The list, the old cases and the coverage floor are files in the repo, changed by reviewed PRs.
+          const [listFile, baselines, coverage] = await Promise.all([
             client.textFromRepo(".factory/guardrails/guardrails.yaml"),
             client.fileFromRepo<BaselinesFile>(".factory/guardrails/baselines.json"),
             client.fileFromRepo<CoverageFile>(".factory/guardrails/coverage.json"),
-            client.fileFromRef<unknown>("garden/audit.json"),
           ]);
-          return { list: parseGuardrailList(listFile?.text ?? null), baselines, coverage, audit: parseAudit(audit) };
+          return { list: parseGuardrailList(listFile?.text ?? null), baselines, coverage };
         };
   return usePolled(load, 60_000, [client?.repo]);
-}
-
-/**
- * What the Improvement page needs: the recent reviews.
- *
- * Polled slowly, because a review happens every few days, not every minute,
- * and only the most recent few are read in full: a factory a year old would
- * otherwise fetch hundreds of files to draw one page.
- */
-export function useImprovement(client: GitHubClient | null): Loaded<{
-  readonly reviews: readonly ReviewFile[];
-}> {
-  const load =
-    client === null
-      ? null
-      : async () => {
-          const reviewNames = await client.listFromRef("reviews");
-          const reviews = await Promise.all(
-            reviewNames.slice(0, 10).map((n) => client.fileFromRef<ReviewFile>(`reviews/${n}`)),
-          );
-          return { reviews: reviews.filter((r): r is ReviewFile => r !== null) };
-        };
-  return usePolled(load, 300_000, [client?.repo]);
 }
 
 /** What each step of a finished run showed. The files never change once written. */
@@ -289,22 +200,25 @@ export function useRun(client: GitHubClient | null, id: string | null): Loaded<R
   return usePolled(load, 60_000, [client?.repo, id]);
 }
 
-/** What the verifier kept as proof for a work item: screenshots, recordings, logs. */
+/** The newest finished run of a request, read from `state.json` and `runs/<id>.json`; null when it has none. */
+async function latestRunOf(client: GitHubClient, workItem: string): Promise<RunDoc | null> {
+  const state = await client.fileFromRef<StateDoc>("state.json").catch(() => null);
+  const summary = state?.recent_runs.find((r) => r.work_item === workItem && r.outcome !== "running");
+  return summary === undefined ? null : await client.fileFromRef<RunDoc>(`runs/${summary.id}.json`).catch(() => null);
+}
+
+/** What the verifier kept as proof for a work item, from its newest finished run: screenshots, recordings, notes. */
 export function useVerifierReport(client: GitHubClient | null, workItem: string | null): Loaded<StoredRoleReport | null> {
   const load =
     client === null || workItem === null
       ? null
-      : () => client.fileFromRef<StoredRoleReport>(`reports/${workItem}/verifier.json`);
+      : async () => reportsFromRun(await latestRunOf(client, workItem)).find((r) => r.role === "verifier")?.report ?? null;
   return usePolled(load, 60_000, [client?.repo, workItem]);
 }
 
-/** The roles whose stored reports carry proof media, in the order a reviewer reads them. */
-export const PROOF_ROLES = ["verifier", "builder", "hardener", "briefer"] as const;
-
 /**
- * Every stored report with proof for a request: the verifier's, then the
- * builder's and the hardener's. The dashboard plays each one's recordings,
- * because GitHub only plays videos uploaded to it and the PR shows a poster.
+ * Every report with proof for a request: the verifier's, then the builder's. The dashboard plays each
+ * one's recordings, because GitHub only plays videos uploaded to it and the PR shows a poster.
  *
  * client: the signed-in GitHub client, or null before sign-in.
  * workItem: the request's id, or null when it has none.
@@ -313,32 +227,16 @@ export function useProofReports(client: GitHubClient | null, workItem: string | 
   const load =
     client === null || workItem === null
       ? null
-      : async () => {
-          const found = await Promise.all(
-            PROOF_ROLES.map(async (role) => ({ role, report: await client.fileFromRef<StoredRoleReport>(`reports/${workItem}/${role}.json`).catch(() => null) })),
-          );
-          return found.filter((f): f is { role: (typeof PROOF_ROLES)[number]; report: StoredRoleReport } => f.report !== null);
-        };
-  return usePolled(load, 60_000, [client?.repo, workItem]);
-}
-
-/**
- * The evidence manifest the verifier and builder wrote for a request (`reports/<id>/manifest.json`), or null when none was written.
- *
- * client: the signed-in GitHub client, or null before sign-in.
- * workItem: the request's id, or null when it has none.
- */
-export function useProofManifest(client: GitHubClient | null, workItem: string | null): Loaded<unknown> {
-  const load = client === null || workItem === null ? null : () => client.fileFromRef<unknown>(`reports/${workItem}/manifest.json`).catch(() => null);
+      : async () => reportsFromRun(await latestRunOf(client, workItem));
   return usePolled(load, 60_000, [client?.repo, workItem]);
 }
 
 /**
  * The failing verifier lines for a set of requests, keyed by work item id.
  *
- * Reads `reports/<id>/verifier.json` for each id and keeps only the lines the verifier marked FAIL
- * (see `verdictOf`). A request whose report is missing or has no failing line is simply absent. Null
- * load, so no read at all, when `ids` is empty; callers treat that as "nothing to wait for".
+ * Reads each request's newest finished run and keeps only the lines the verifier marked FAIL
+ * (see `verdictOf`). A request with no failing line is simply absent. Null load, so no read at
+ * all, when `ids` is empty.
  *
  * client: the signed-in GitHub client, or null before sign-in.
  * ids: work items to read, usually in-review requests whose pull request is still a draft.
@@ -349,7 +247,7 @@ export function useVerdicts(client: GitHubClient | null, ids: readonly string[])
     client === null || ids.length === 0
       ? null
       : async () => {
-          const reports = await Promise.all(ids.map(async (id) => [id, await client.fileFromRef<StoredRoleReport>(`reports/${id}/verifier.json`).catch(() => null)] as const));
+          const reports = await Promise.all(ids.map(async (id) => [id, reportsFromRun(await latestRunOf(client, id)).find((r) => r.role === "verifier")?.report ?? null] as const));
           return Object.fromEntries(reports.flatMap(([id, r]) => {
             const failures = verdictOf(r).failures;
             return failures.length === 0 ? [] : [[id, failures] as const];
@@ -400,24 +298,6 @@ export function useWriters(client: GitHubClient | null): Loaded<readonly { login
           try { return await client.writers(); } catch { return null; }
         };
   return usePolled(load, 300_000, [client?.repo]);
-}
-
-/** Routing detail for each open work item, keyed by id. */
-export function useRouting(client: GitHubClient | null, open: readonly LedgerOpenItem[]): Loaded<Readonly<Record<string, WorkItemDoc>>> {
-  const ids = routingCandidates(open);
-  const load =
-    client === null || ids.length === 0
-      ? null
-      : async () => {
-          const docs = await Promise.all(ids.map((id) => client.fileFromRef<WorkItemDoc>(`work-items/${id}.json`)));
-          return Object.fromEntries(docs.flatMap((d) => (d === null ? [] : [[d.id, d] as const])));
-        };
-  return usePolled(load, 60_000, [client?.repo, ids.join(",")]);
-}
-
-export function useStandingGoals(client: GitHubClient | null): Loaded<StandingGoalsFile | null> {
-  const load = client === null ? null : () => client.fileFromRef<StandingGoalsFile>("standing-goals.json");
-  return usePolled(load, 60_000, [client?.repo]);
 }
 
 /**
@@ -584,8 +464,8 @@ export function useWorkItems(client: GitHubClient | null, ids: readonly string[]
     client === null
       ? null
       : async () => {
-          const docs = await Promise.all(ids.map((id) => client.fileFromRef<WorkItemDoc>(`work-items/${id}.json`).catch(() => null)));
-          return Object.fromEntries(docs.flatMap((d) => (d === null ? [] : [[d.id, d] as const])));
+          const docs = await Promise.all(ids.map((id) => client.fileFromRef<ItemDoc>(`items/${id}.json`).catch(() => null)));
+          return Object.fromEntries(docs.flatMap((d) => (d === null ? [] : [[d.id, workItemFromItem(d)] as const])));
         };
   return usePolled(load, 60_000, [client?.repo, key]);
 }
@@ -605,50 +485,6 @@ export function useRunFiles(client: GitHubClient | null, ids: readonly string[])
       : async () => {
           const runs = await Promise.all(ids.map((id) => client.fileFromRef<RunFile>(`runs/${id}.json`).catch(() => null)));
           return runs.filter((r): r is RunFile => r !== null);
-        };
-  return usePolled(load, 60_000, [client?.repo, key]);
-}
-
-/**
- * The most recent step records (`steps/<Actions run id>/*.json`), the ledger
- * of what was actually spent. The folders are named by the Actions run that
- * charged them, not the factory's run id, so they are listed rather than
- * derived; newest (highest id) first.
- */
-export function useRecentStepRecords(client: GitHubClient | null, limit = 60): Loaded<readonly StepRecord[]> {
-  const load =
-    client === null
-      ? null
-      : async () => {
-          const dirs = await client.listDirsFromRef("steps").catch(() => [] as readonly string[]);
-          const ids = [...dirs].filter((d) => /^\d+$/.test(d)).sort((a, b) => Number(b) - Number(a)).slice(0, limit);
-          const perRun = await Promise.all(
-            ids.map(async (id) => {
-              const names = await client.listFromRef(`steps/${id}`).catch(() => [] as readonly string[]);
-              const docs = await Promise.all(names.map((n) => client.fileFromRef<StepRecord>(`steps/${id}/${n}`).catch(() => null)));
-              return docs.filter((d): d is StepRecord => d !== null);
-            }),
-          );
-          return perRun.flat();
-        };
-  return usePolled(load, 60_000, [client?.repo, limit]);
-}
-
-/** Every step record for the given runs (`steps/<run>/*.json`), the ledger of what was actually spent. */
-export function useStepRecords(client: GitHubClient | null, runIds: readonly string[]): Loaded<readonly StepRecord[]> {
-  const key = runIds.join(",");
-  const load =
-    client === null
-      ? null
-      : async () => {
-          const perRun = await Promise.all(
-            runIds.map(async (id) => {
-              const names = await client.listFromRef(`steps/${id}`).catch(() => [] as readonly string[]);
-              const docs = await Promise.all(names.map((n) => client.fileFromRef<StepRecord>(`steps/${id}/${n}`).catch(() => null)));
-              return docs.filter((d): d is StepRecord => d !== null);
-            }),
-          );
-          return perRun.flat();
         };
   return usePolled(load, 60_000, [client?.repo, key]);
 }
@@ -706,11 +542,12 @@ export function useActions(client: GitHubClient | null, version = 0): Loaded<{
 
 interface RequestWaiting {
   readonly status?: string;
-  readonly waiting?: { readonly for: string; readonly ends_when: string; readonly since: string; readonly state: string; readonly acting?: boolean };
+  /** Why the factory is holding the request, in a sentence, as `items/<id>.json` carries it. */
+  readonly waiting?: string | null;
 }
 
 export function useRequestWaiting(client: GitHubClient | null, workItem: string | null): Loaded<RequestWaiting | null> {
-  const load = client === null || workItem === null ? null : () => client.fileFromRef<RequestWaiting>(`work-items/${workItem}.json`).catch(() => null);
+  const load = client === null || workItem === null ? null : () => client.fileFromRef<RequestWaiting>(`items/${workItem}.json`).catch(() => null);
   return usePolled(load, 30_000, [client?.repo, workItem]);
 }
 

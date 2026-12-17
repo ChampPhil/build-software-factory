@@ -29,12 +29,13 @@ import { renderGuardrailsMarkdown, scanDiffForSecrets } from "../guardrails/engi
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, type InboxRefItem } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
 import { dispatchOrQueue } from "../work/dispatch.js";
+import { dropWorkItems } from "../work/drop.js";
 import { renderDefinitionEditPrBody } from "../work/pr-body.js";
 
 export interface ChatRunOptions {
   readonly gh: GitHub;
   readonly repoDir: string;
-  readonly mode: "warm" | "turn" | "approve" | "apply-edit";
+  readonly mode: "warm" | "turn" | "approve" | "apply-edit" | "drop";
   readonly chatId?: string;
   readonly inboxId?: string;
   readonly issueNumber?: number;
@@ -292,14 +293,15 @@ export async function applyDefinitionEdit(opts: {
     sha: commit.sha,
   });
 
-  const prBody = renderDefinitionEditPrBody({
+  // Written before the merge is tried, so it never claims one that has not happened.
+  const bodyInput = {
     repo: opts.gh.repo,
     actor: opts.actor,
     summary: opts.edit.summary,
     edits: check.resolvedEdits,
-    autoMerged: config.pipelines.definition.auto_merge,
     chatId: opts.chat.id,
-  });
+  };
+  const prBody = renderDefinitionEditPrBody({ ...bodyInput, autoMerged: false });
 
   const pr = await opts.gh.send<{ number: number }>("POST", `repos/${opts.gh.repo}/pulls`, {
     title: `factory(definition): ${opts.edit.summary}`,
@@ -317,6 +319,12 @@ export async function applyDefinitionEdit(opts: {
       merged = true;
     } catch {
       /* Branch protection may require CI checks first; PR stays open cleanly */
+    }
+    if (merged) {
+      // Only now is "Applied automatically" true.
+      await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${pr.number}`, {
+        body: renderDefinitionEditPrBody({ ...bodyInput, autoMerged: true }),
+      }).catch(() => undefined);
     }
   }
 
@@ -720,14 +728,17 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
   /** Act on one inbox message. It is deleted only once its effect (or the failure notice) is saved. */
   const handleInboxItem = async (item: InboxRefItem, maxTries: number): Promise<void> => {
     const env: InboxEnvelope = item.envelope;
-    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit") return;
+    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit" && env.kind !== "drop") return;
     let consumed = false;
     const consume = async (): Promise<void> => {
       await deleteInboxRef(opts.gh, item.ref);
       consumed = true;
     };
     try {
-      if (env.kind === "approve") {
+      if (env.kind === "drop") {
+        await dropWorkItems({ gh: opts.gh, store, ids: env.work_items, why: env.why, actor: env.actor });
+        await consume();
+      } else if (env.kind === "approve") {
         const chat = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, env.spec.title);
         const state = await store.readState();
         const existing = state.open_items.find(
@@ -776,6 +787,11 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
       failures.set(item.ref, tries);
       if (!consumed && tries < maxTries && !(err instanceof LaunchError)) return;
       const nowIso = new Date().toISOString();
+      // A drop has no chat to tell: a failed one is logged and kept in the inbox to try again.
+      if (env.kind === "drop") {
+        if (!consumed && tries >= maxTries) await consume();
+        return;
+      }
       const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
       const cur = (await store.readChat(env.chat_id)) ?? emptyChat(env.chat_id, asked.slice(0, 80));
       await store.saveChat({
@@ -811,7 +827,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
       }
       return;
     }
-    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : "apply_definition_edit";
+    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : opts.mode === "drop" ? "drop" : "apply_definition_edit";
     if (opts.mode === "turn" && !opts.inboxId) return;
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match = envelopes.find((e) => e.envelope.kind === kind && (!opts.inboxId || e.envelope.id === opts.inboxId));
@@ -836,7 +852,7 @@ export async function runChiefOfStaff(opts: ChatRunOptions): Promise<void> {
     while (Date.now() - lastActivity < warmMs) {
       const items = await pollInboxEnvelopes(opts.gh);
       for (const item of items) {
-        if (!["chat_turn", "approve", "apply_definition_edit"].includes(item.envelope.kind)) continue;
+        if (!["chat_turn", "approve", "apply_definition_edit", "drop"].includes(item.envelope.kind)) continue;
         await handleInboxItem(item, MAX_TRIES);
         lastActivity = Date.now();
       }

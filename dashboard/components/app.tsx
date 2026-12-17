@@ -6,7 +6,7 @@ import type { LiveDoc, StateDoc } from "@bsf/shared";
 import type { GitHubClient, IssueSummary, PullSummary } from "@/lib/github";
 import { GitHubHttpError } from "@/lib/github";
 import type { Loaded } from "@/lib/data";
-import type { GardenAudit, GuardrailEntry } from "@/lib/guardrails";
+import type { GuardrailEntry } from "@/lib/guardrails";
 import type { CoverageFile, BaselinesFile, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
 import type { Need, Signals } from "@/lib/view";
@@ -47,7 +47,7 @@ export interface App {
   readonly ready: boolean;
   readonly pulls: Loaded<readonly PullSummary[]>;
   readonly issues: Loaded<readonly IssueSummary[]>;
-  readonly guardrails: Loaded<{ readonly list: readonly GuardrailEntry[] | null; readonly baselines: BaselinesFile | null; readonly coverage: CoverageFile | null; readonly audit: GardenAudit | null }>;
+  readonly guardrails: Loaded<{ readonly list: readonly GuardrailEntry[] | null; readonly baselines: BaselinesFile | null; readonly coverage: CoverageFile | null }>;
   /** The factory's settings file as text; null when there is none. */
   readonly settings: Loaded<string | null>;
   readonly installed: boolean | null;

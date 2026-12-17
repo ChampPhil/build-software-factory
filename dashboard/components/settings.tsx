@@ -6,13 +6,12 @@ import { applySettingsChange, type SettingsOutcome, type Stage } from "@/lib/app
 import { SETTINGS, applySettings, changesFrom, describeValue, readSettings, type Setting, type SettingValue } from "@/lib/settings";
 import { saveButtonLabel, saveHint } from "@/lib/save-copy";
 import { storedEnforcement } from "@/lib/settings";
-import { GOAL_LANES, liveGoals } from "@/lib/routing";
-import { day, hourLabel, pipeName } from "@/lib/view";
-import type { StandingGoalsFile } from "@/lib/types";
+import { hourLabel } from "@/lib/view";
 import { useApp, explain } from "@/components/app";
 import { usePull, useCheckRuns } from "@/lib/data";
 import { Out } from "@/components/ui";
 import { useNotifySetting } from "@/lib/notify";
+import { CLEAR_CHECK } from "@bsf/shared";
 
 const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   reading: "Reading the current settings…",
@@ -56,7 +55,7 @@ export function HarnessSummaryCard({ yaml }: { yaml: string }) {
 /**
  * The settings a person may change, each with its own control. Saving opens a
  * pull request that changes the factory's settings file and merges it once the
- * policy check passes, as the signed-in person: nobody opens a file.
+ * checks pass, as the signed-in person: nobody opens a file.
  */
 export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement: "branch_protection" | "audit" | null }) {
   const { client, toast, bump, demo } = useApp();
@@ -221,16 +220,16 @@ export function SettingsForm({ yaml, enforcement }: { yaml: string; enforcement:
   );
 }
 
-/** After saving on an audit repository: a Merge button once the pull request is a non-draft with factory/gates green, else the pending check. */
+/** After saving on an audit repository: a Merge button once the pull request is a non-draft with the factory's checks green, else the pending check. */
 function MergeIt({ pr, onDone }: { pr: number; onDone: () => void }) {
   const { client, act, version, held } = useApp();
   const pull = usePull(client, pr, version);
   const sha = pull.state === "ready" && pull.data !== null ? pull.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
   if (pull.state !== "ready" || pull.data === null || checks.state !== "ready") return null;
-  // A settings change has no verification step: Factory-Clear (v2) or factory/gates (v1) is the check that matters.
-  const gates = checks.data.find((c) => c.name === "Factory-Clear") ?? checks.data.find((c) => c.name === "factory/gates");
-  const checkName = gates?.name ?? "Factory-Clear";
+  // A settings change has no verification step: Factory-Clear is the check that matters.
+  const gates = checks.data.find((c) => c.name === CLEAR_CHECK);
+  const checkName = CLEAR_CHECK;
   const label = pull.data.draft
     ? "In review: still a draft"
     : gates === undefined || gates.status !== "completed"
@@ -250,74 +249,6 @@ function MergeIt({ pr, onDone }: { pr: number; onDone: () => void }) {
       >
         {held(`pr-gone:${pr}`) ? "Merging…" : "Merge it"}
       </button>
-    </>
-  );
-}
-
-/** A focus the factory holds for a while. Added and removed through intake, so it is recorded like everything else. */
-export function Goals({ file }: { file: StandingGoalsFile | null }) {
-  const { client, act, heldAll } = useApp();
-  const [text, setText] = useState("");
-  const [lane, setLane] = useState("");
-  // A goal just added or removed shows so at once, until the factory's record agrees.
-  const real = liveGoals(file);
-  const sentGoals = Object.keys(heldAll)
-    .filter((k) => k.startsWith("goal-added:"))
-    .map((k) => {
-      const rest = k.slice("goal-added:".length);
-      const cut = rest.indexOf(":");
-      return { lane: rest.slice(0, cut), text: rest.slice(cut + 1) };
-    })
-    .filter((g) => !real.some((r) => r.text === g.text));
-  const goals = [
-    ...real.filter((g) => !(`goal-removed:${g.id}` in heldAll)).map((g) => ({ ...g, sending: false })),
-    ...sentGoals.map((g, i) => ({ id: `sending-${i}`, text: g.text, lane: g.lane === "" ? null : g.lane, by: "you", at: new Date().toISOString(), until: null as string | null, sending: true })),
-  ];
-  return (
-    <>
-      <ul className="goals">
-        {goals.length === 0 && <li className="muted">No goals. The factory works on requests in the order they come.</li>}
-        {goals.map((g) => (
-          <li key={g.id}>
-            <span>
-              <b>{g.text}</b>
-              <small>
-                {g.sending ? "Sending…" : (
-                  <>
-                    {g.lane === null ? "Any kind of work" : pipeName(g.lane)}, set by {g.by} {day(g.at)}
-                    {g.until !== null ? `, until ${day(g.until)}` : ""}
-                  </>
-                )}
-              </small>
-            </span>
-            <button className="btn small" type="button" disabled={g.sending} onClick={() => void act(() => client.removeStandingGoal(g.id), "Removing the goal. It goes once the factory has recorded it.", `goal-removed:${g.id}`)}>
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="goal-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const words = text.trim();
-          if (words === "") return;
-          void act(() => client.addStandingGoal(words, lane === "" ? null : lane), "Goal sent. It shows here once the factory has recorded it.", `goal-added:${lane}:${words}`).then((ok) => ok && setText(""));
-        }}
-      >
-        <input className="field" value={text} maxLength={200} placeholder="For example: harden sign-in this month" aria-label="New goal" onChange={(e) => setText(e.target.value)} />
-        <select className="field narrow" value={lane} aria-label="For which kind of work" onChange={(e) => setLane(e.target.value)}>
-          {GOAL_LANES.map((l) => (
-            <option key={l.value} value={l.value}>
-              {l.label.charAt(0).toUpperCase() + l.label.slice(1)}
-            </option>
-          ))}
-        </select>
-        <button className="btn" type="submit" disabled={text.trim() === ""}>
-          Add goal
-        </button>
-      </form>
-      <p className="muted small">You can also write /focus followed by a goal in any issue comment.</p>
     </>
   );
 }

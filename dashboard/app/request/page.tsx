@@ -6,13 +6,12 @@ import type { ReactNode } from "react";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useBrainstorm, useFactoryState, useIssue, useIssueComments, useRunFiles, useWorkItems } from "@/lib/data";
-import { canMove, MOVABLE } from "@/lib/routing";
 import { questionFrom } from "@/lib/questions";
 import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
-import { reasonText, routingSentence } from "@/lib/reasons";
+import { reasonText } from "@/lib/reasons";
 import { workItemOfNeed } from "@/lib/truth";
 import {
-  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, formatCost, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
+  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, clock, dur, formatCost, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
 } from "@/lib/view";
 import type { RunFile, WorkItemDoc } from "@/lib/types";
 import type { IssueSummary } from "@/lib/github";
@@ -479,7 +478,7 @@ function DropButton({ id }: { id: string }) {
       disabled={held(`dropped:${id}`)}
       onClick={() => void (async () => {
         const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
-        if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
+        if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. The factory stops working on it, and closes its pull request if it has one, in about a minute.", `dropped:${id}`);
       })()}
     >
       {held(`dropped:${id}`) ? "Dropping…" : "Drop the request"}
@@ -502,13 +501,9 @@ function ReopenButton({ issue }: { issue: number }) {
 function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
   const { client, act, ask, issues, repo, held, heldAll, needs, settings } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
-  // The kind of work the person just chose shows at once, until the factory's records agree.
-  const movedTo = Object.keys(heldAll).filter((k) => k.startsWith(`moved:${r.id}:`)).sort((a, b) => (heldAll[a] ?? 0) - (heldAll[b] ?? 0)).at(-1)?.slice(`moved:${r.id}:`.length);
-  const pipelineShown = movedTo ?? r.pipeline;
   const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const doc = r.doc;
   const issue = r.issue === null || issues.state !== "ready" ? undefined : issues.data.find((i) => i.number === r.issue);
-  const movable = canMove(r.status);
   return (
     <>
       <dl>
@@ -517,38 +512,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
           <Badge status={shownStatus} blocked={r.blocked} />
         </dd>
         <dt>Kind of work</dt>
-        <dd>
-          {movable && (MOVABLE as readonly string[]).includes(r.pipeline) ? (
-            <select
-              className="field"
-              aria-label="Move to another kind of work"
-              value={pipelineShown}
-              onChange={(e) => {
-                const to = e.target.value;
-                void act(() => client.moveRequest(r.id, to), `Moving it to ${pipeName(to).toLowerCase()}. It updates once the factory has applied it.`, `moved:${r.id}:${to}`);
-              }}
-            >
-              {MOVABLE.map((p) => (
-                <option key={p} value={p}>
-                  {pipeName(p)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            pipeName(pipelineShown)
-          )}
-          {doc?.routing !== undefined && (
-            <small>
-              {routingSentence(doc.routing, pipeName(r.pipeline).toLowerCase())}
-            </small>
-          )}
-          {(doc?.routing?.overrides ?? []).map((o) => (
-            <small key={o.at}>
-              {o.by} moved it from {pipeName(o.from).toLowerCase()} to {pipeName(o.to).toLowerCase()}, {ago(o.at)}
-            </small>
-          ))}
-          {!movable && OPEN_STATUSES.includes(r.status) && <small>It can&rsquo;t move once work has started.</small>}
-        </dd>
+        <dd>{pipeName(r.pipeline)}</dd>
         <dt>Priority</dt>
         <dd>{r.priority === "high" ? "High" : "Normal"}</dd>
         {issue !== undefined && (
@@ -578,9 +542,9 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
         )}
         {doc !== null && doc.source != null && (
           <>
-            <dt>Asked by</dt>
+            <dt>{doc.source.actor === "" ? "Started from" : "Asked by"}</dt>
             <dd>
-              {doc.source.actor === "factory" ? "The factory" : doc.source.actor}, from {SOURCE[doc.source.kind] ?? doc.source.kind}
+              {doc.source.actor === "" ? (SOURCE[doc.source.kind] ?? doc.source.kind) : `${doc.source.actor === "factory" ? "The factory" : doc.source.actor}, from ${SOURCE[doc.source.kind] ?? doc.source.kind}`}
             </dd>
           </>
         )}
@@ -701,8 +665,6 @@ function Activity({ request: r, runs }: { request: Request; runs: readonly RunFi
     } else {
       events.push({ at: doc.created_at, who: "You", text: "Created from Chief of Staff chat." });
     }
-    if (doc.routing !== undefined) events.push({ at: doc.routing.at, who: doc.routing.by === "person" ? "A person" : "The factory", text: routingSentence(doc.routing, pipeName(doc.pipeline).toLowerCase()) });
-    for (const o of doc.routing?.overrides ?? []) events.push({ at: o.at, who: o.by, text: `Moved it from ${pipeName(o.from).toLowerCase()} to ${pipeName(o.to).toLowerCase()}.` });
   }
   for (const x of runs) {
     events.push({ at: x.started_at, who: "The factory", text: `Started a run (${x.id}).` });

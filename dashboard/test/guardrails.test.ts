@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditSummary, groupByKind, oldCasesFor, oldCasesTotal, originWords, parseAudit, parseGuardrailList, proposedOf, scopeWords } from "../lib/guardrails";
+import { groupByKind, oldCasesFor, oldCasesTotal, originWords, parseGuardrailList, proposedOf, scopeWords } from "../lib/guardrails";
 import type { BaselinesFile } from "../lib/types";
 
 const LIST = [
@@ -87,31 +87,5 @@ describe("old cases left", () => {
   it("adds up what is left, ignoring rules with none left", () => {
     expect(oldCasesTotal(baselines)).toBe(7);
     expect(oldCasesTotal(null)).toBe(0);
-  });
-});
-
-describe("the last audit", () => {
-  const raw = { schema: "garden-audit/1", commit: "abcdef1234567", list_version: 4, files: { "a.ts": { hash: "h", list_version: 4 }, "b.ts": { hash: "h", list_version: 3 } }, parts: { Cart: "abcdef1" } };
-  it("says it has not run when there is no record, or the record is not an audit", () => {
-    expect(auditSummary(null).said).toMatch(/^Not yet audited/);
-    expect(parseAudit(null)).toBeNull();
-    expect(parseAudit("text")).toBeNull();
-    expect(parseAudit({ schema: "other/1" })).toBeNull();
-  });
-  it("counts what the run that wrote the record said was waiting", () => {
-    const s = auditSummary(parseAudit({ ...raw, files_behind: 1 }));
-    expect([s.files, s.current, s.parts]).toEqual([2, 1, 1]);
-    expect(s.partNames).toEqual(["Cart"]);
-    expect(s.said).toBe("1 of 2 files were checked against today's list at change abcdef1. 1 is waiting for the next pass.");
-  });
-  it("does not call a file behind because its own version differs from the whole list's (real records always differ; this showed 0 of 1691)", () => {
-    const real = { schema: "garden-audit/1", commit: "225bd8f5cb4af", list_version: "35dfa2260d2eacad", files: { "a.ts": { hash: "h", list_version: "1cfec2486a313768" }, "b.ts": { hash: "h", list_version: "a022942ffe7fb10f" } }, parts: {}, last_run: { at: "2026-12-10T00:00:00Z", found: 0, filed: 0, waiting: 0 } };
-    expect(auditSummary(parseAudit(real)).said).toBe("All 2 files were checked against today's list at change 225bd8f.");
-  });
-  it("copes with missing or odd fields", () => {
-    const a = parseAudit({ schema: "garden-audit/1", files: [1, 2], parts: { A: 5 } })!;
-    expect(a.files).toEqual({});
-    expect(a.parts).toEqual({ A: "" });
-    expect(auditSummary(a).said).toBe("The whole codebase was last checked.");
   });
 });

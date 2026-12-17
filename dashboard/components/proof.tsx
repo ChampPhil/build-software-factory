@@ -1,7 +1,6 @@
 "use client";
 
 import type { GitHubClient } from "@/lib/github";
-import { useProofManifest } from "@/lib/data";
 import { briefedProof, currencyLabel, groupProof, NOT_VIEWED_WORDS, observedWords, proofArtifacts, type ProofArtifact } from "@/lib/proof";
 import type { EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
@@ -75,15 +74,14 @@ function Artifact({ client, a, head, notLooked }: { client: GitHubClient; a: Pro
 /**
  * The Proof view for a request's pull request.
  *
- * reports: the stored role reports, used when no manifest exists.
+ * reports: the role reports drawn from the request's newest finished run.
  * head: the pull request's head commit, to mark artifacts taken against older code.
  * body: the pull request description, whose pictures count as used by the briefer.
  */
-export function Proof({ client, workItem, reports, head, body }: { client: GitHubClient; workItem: string | null; reports: readonly { readonly role: string; readonly report: StoredRoleReport }[]; head: string | null; body: string | null }) {
-  const manifest = useProofManifest(client, workItem);
-  if (manifest.state === "loading") return null;
-  const artifacts = proofArtifacts(manifest.state === "ready" ? manifest.data : null, reports);
-  const unlooked = notLookedIds(manifest.state === "ready" ? manifest.data : null);
+export function Proof({ client, reports, head, body }: { client: GitHubClient; workItem: string | null; reports: readonly { readonly role: string; readonly report: StoredRoleReport }[]; head: string | null; body: string | null }) {
+  // No file lists what was looked at: the proof is what the run itself kept.
+  const artifacts = proofArtifacts(null, reports);
+  const unlooked = notLookedIds(null);
   const briefed = briefedProof(reports, artifacts);
   if (artifacts.length === 0 && briefed.items.length === 0) return null;
   const { groups, rest } = groupProof(artifacts.filter((a) => !briefed.used.has(a.id)), body);

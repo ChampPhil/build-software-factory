@@ -54,7 +54,7 @@ describe("the prefilled token link", () => {
 describe("naming the permission a refused request needed", () => {
   it("maps the requests the dashboard makes", () => {
     const cases: [string, string, string][] = [
-      ["POST", "repos/o/r/actions/workflows/factory-intake.yml/dispatches", "actions"],
+      ["POST", "repos/o/r/actions/workflows/factory-chat.yml/dispatches", "actions"],
       ["POST", "repos/o/r/pulls/3/reviews", "pull_requests"],
       ["PUT", "repos/o/r/pulls/3/merge", "pull_requests"],
       ["POST", "repos/o/r/issues", "issues"],

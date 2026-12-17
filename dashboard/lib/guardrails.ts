@@ -12,7 +12,6 @@
  *   - `groupByKind`, `proposedOf`: the active entries by kind, and the ones waiting for a person.
  *   - `originWords`, `scopeWords`: where an entry came from and where it applies, in plain words.
  *   - `oldCasesFor`, `oldCasesTotal`: how many old violations are left for a rule, and in all.
- *   - `GardenAudit`, `parseAudit`, `auditSummary`: the last whole-codebase check, read defensively.
  */
 import { parse as parseYaml } from "yaml";
 import type { BaselinesFile } from "./types";
@@ -135,67 +134,4 @@ export function oldCasesFor(g: Pick<GuardrailEntry, "toolRule">, baselines: Base
 /** Old violations left across every rule. */
 export function oldCasesTotal(baselines: BaselinesFile | null): number {
   return Object.values(baselines?.rules ?? {}).reduce((n, r) => n + (r.retired === true ? 0 : r.count), 0);
-}
-
-/** The last whole-codebase check, as the gardening run writes it. */
-export interface GardenAudit {
-  readonly commit: string;
-  readonly listVersion: string;
-  /** The version of the list each file was last checked under, by path. */
-  readonly files: Readonly<Record<string, string>>;
-  /** Files still waiting to be read, as the run that wrote the record counted them; null in a record that predates the count. */
-  readonly filesBehind: number | null;
-  /** The commit each part of the product was last tried at, by part. */
-  readonly parts: Readonly<Record<string, string>>;
-}
-
-const stringMap = (v: unknown, pick: (x: unknown) => string): Readonly<Record<string, string>> => {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pick(x)]));
-};
-
-/**
- * How many files the run that wrote the record said were still waiting. A record from before the count was kept has only the
- * last run's "waiting" (files and parts together), which setup writes as 0 and which is the best answer there is.
- */
-function waitingFiles(a: Record<string, unknown>): number | null {
-  const own = a["files_behind"];
-  if (typeof own === "number" && own >= 0) return own;
-  const waiting = (a["last_run"] as { waiting?: unknown } | null | undefined)?.waiting;
-  return typeof waiting === "number" && waiting >= 0 ? waiting : null;
-}
-
-/** Reads `garden/audit.json` without trusting its shape. Null when it is missing or is not an audit. */
-export function parseAudit(raw: unknown): GardenAudit | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const a = raw as Record<string, unknown>;
-  if (a["schema"] !== "garden-audit/1") return null;
-  const version = a["list_version"];
-  return {
-    commit: text(a["commit"]),
-    listVersion: typeof version === "number" || typeof version === "string" ? String(version) : "",
-    files: stringMap(a["files"], (x) => {
-      const v = (x as { list_version?: unknown } | null)?.list_version;
-      return typeof v === "number" || typeof v === "string" ? String(v) : "";
-    }),
-    filesBehind: waitingFiles(a),
-    parts: stringMap(a["parts"], text),
-  };
-}
-
-/** The audit as one plain sentence and the numbers behind it. `null` audit means it has not run yet. */
-export function auditSummary(audit: GardenAudit | null): { readonly said: string; readonly files: number; readonly current: number; readonly parts: number; readonly partNames: readonly string[] } {
-  if (audit === null) return { said: "Not yet audited. The first check of the whole codebase runs with the next night's upkeep.", files: 0, current: 0, parts: 0, partNames: [] };
-  const paths = Object.keys(audit.files);
-  // Each file's own list_version covers only the rules that apply to that file, so it is never equal to the whole list's. The run that wrote the record counted what is still waiting.
-  const behind = Math.min(paths.length, audit.filesBehind ?? 0);
-  const current = paths.length - behind;
-  const at = audit.commit === "" ? "" : ` at change ${audit.commit.slice(0, 7)}`;
-  const said =
-    paths.length === 0
-      ? `The whole codebase was last checked${at}.`
-      : behind === 0
-        ? `All ${paths.length} files were checked against today's list${at}.`
-        : `${current} of ${paths.length} files were checked against today's list${at}. ${behind} ${behind === 1 ? "is" : "are"} waiting for the next pass.`;
-  return { said, files: paths.length, current, parts: Object.keys(audit.parts).length, partNames: Object.keys(audit.parts) };
 }

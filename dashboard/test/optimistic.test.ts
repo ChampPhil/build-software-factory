@@ -104,7 +104,7 @@ describe("every action on a request shows done at once", () => {
     };
     walk(join(root, "app"));
     walk(join(root, "components"));
-    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|decideGuardrail|setIssueState)\(/;
+    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|turnOnGuardrail|setIssueState)\(/;
     const missing: string[] = [];
     for (const f of files) {
       const lines = readFileSync(f, "utf8").split("\n");

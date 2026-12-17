@@ -11,7 +11,6 @@
  *   - Legacy reason: the prose an older runner stored. Recognised by its wording until old records age out.
  *
  * Exports:
- *   - `routingSentence`: one sentence saying who chose the kind of work and why.
  *   - `reasonText`: a recorded reason as words with no internal file names or codes in them.
  */
 
@@ -32,8 +31,6 @@ const LEGACY_FAILURE = /unusable|no json|triage failed|\(triage failed\)|could n
 /** Internal file names that mean nothing to a person. */
 const FILE_NAME = /\b[\w-]+\.(?:json|ya?ml|md|lock)\b/gi;
 
-const sentenceOf = (t: string): string => (t === "" ? "" : /[.!?]$/.test(t) ? t : `${t}.`);
-const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
  * A recorded reason as plain words.
@@ -54,17 +51,3 @@ export function reasonText(reason: string | null | undefined): string {
   return words;
 }
 
-/**
- * One sentence about how a request got its kind of work.
- *
- * routing: the work item's `routing` record (`by` is who chose, `reason` is the recorded reason).
- * kind: the kind of work it was sent to, already named for a person, for example "product work".
- */
-export function routingSentence(routing: { readonly by: string; readonly reason?: string | null | undefined }, kind: string): string {
-  const why = reasonText(routing.reason);
-  const failed = why === "the router could not answer";
-  if (failed) return `Sent to ${kind} by default because the router could not answer.`;
-  if (routing.by === "person") return sentenceOf(why === "" ? "Chosen by a person" : `Chosen by a person: ${why}`);
-  if (routing.by === "table") return sentenceOf(why === "" ? "Matched a routing rule" : cap(why));
-  return sentenceOf(why === "" ? "Chosen by the chief of staff" : `Chosen by the chief of staff: ${why}`);
-}

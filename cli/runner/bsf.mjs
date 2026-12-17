@@ -16263,6 +16263,9 @@ import { existsSync as existsSync11, mkdirSync as mkdirSync10, readdirSync as re
 import { extname, join as join19 } from "node:path";
 import { tmpdir as tmpdir9 } from "node:os";
 
+// ../node_modules/@bsf/shared/dist/checks.js
+var CLEAR_CHECK = "Factory-Clear";
+
 // ../node_modules/@bsf/shared/dist/spend.js
 function budgetAllowance(b) {
   const mult = b.pipeline === "product_work" || b.pipeline === "conflict" ? b.hardStopPct / 100 : 1;
@@ -23869,6 +23872,7 @@ async function superviseWorkItem(opts) {
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
   const item = await store.readWorkItem(opts.workItemId);
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  if (item.status === "dropped") throw new Error(`Work item ${opts.workItemId} was dropped, so it does not run.`);
   const mode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
   const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const metered = harness.billingMode === "api";
@@ -24698,7 +24702,7 @@ ${presenter.revisionNote}`
     };
     const nextItem = {
       ...item,
-      status: autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated",
+      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated"),
       pr: prNumber,
       branch: workBranch,
       attempts: item.attempts + attempts.length,
@@ -24755,7 +24759,7 @@ ${presenter.revisionNote}`
     };
     const failedItem = {
       ...item,
-      status: "escalated",
+      status: await keepDropped(store, item.id, "escalated"),
       branch: workBranch,
       attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
@@ -24783,6 +24787,10 @@ ${presenter.revisionNote}`
     await live.close();
     rmSync10(scratchRoot, { recursive: true, force: true });
   }
+}
+async function keepDropped(store, id, next) {
+  const stored = await store.readWorkItem(id).catch(() => null);
+  return stored?.status === "dropped" ? "dropped" : next;
 }
 async function markWorkItemAborted(opts) {
   const store = new FactoryStore(opts.gh);
@@ -24831,6 +24839,61 @@ import { existsSync as existsSync12, mkdirSync as mkdirSync11, readdirSync as re
 import { basename, extname as extname2, join as join20, posix } from "node:path";
 import { tmpdir as tmpdir10 } from "node:os";
 var import_yaml3 = __toESM(require_dist2(), 1);
+
+// src/work/drop.ts
+var OVER = /* @__PURE__ */ new Set(["merged", "dropped"]);
+async function dropWorkItems(opts) {
+  const out = [];
+  const reason = opts.why.trim() === "" ? "No reason was given." : opts.why.trim();
+  for (const id of opts.ids) {
+    const item = await opts.store.readWorkItem(id);
+    if (item === null) {
+      out.push({ id, outcome: "not_found", stopped_run: false, closed_pr: null });
+      continue;
+    }
+    if (OVER.has(item.status)) {
+      out.push({ id, outcome: "already_over", stopped_run: false, closed_pr: null });
+      continue;
+    }
+    const state = await opts.store.readState();
+    const live = state.recent_runs.filter((r) => r.work_item === id && r.outcome === "running");
+    await opts.store.saveWorkAndRun({
+      ...item,
+      status: "dropped",
+      waiting: null,
+      blocked_reason: null,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    let stopped = false;
+    for (const r of live) {
+      const run2 = await opts.store.readRun(r.id).catch(() => null);
+      const actionsRun = run2?.actions_run_id ?? null;
+      if (actionsRun === null) continue;
+      try {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${actionsRun}/cancel`, {});
+        stopped = true;
+      } catch {
+      }
+    }
+    let closed = null;
+    if (item.pr !== null) {
+      try {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${item.pr}/comments`, {
+          body: `Dropped from the dashboard by ${opts.actor}. The factory has stopped working on this.
+
+Reason: ${reason}`
+        });
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${item.pr}`, { state: "closed" });
+        closed = item.pr;
+      } catch {
+      }
+    }
+    out.push({ id, outcome: "dropped", stopped_run: stopped, closed_pr: closed });
+  }
+  return out;
+}
+
+// src/chat/chief-of-staff.ts
 var MAX_ARTIFACT_FILE_BYTES = 25 * 1024 * 1024;
 var MAX_ARTIFACT_TOTAL_BYTES = 50 * 1024 * 1024;
 function loadChiefPrompt(repoDir) {
@@ -25025,14 +25088,14 @@ async function applyDefinitionEdit(opts) {
     ref: `refs/heads/${branchName}`,
     sha: commit.sha
   });
-  const prBody = renderDefinitionEditPrBody({
+  const bodyInput = {
     repo: opts.gh.repo,
     actor: opts.actor,
     summary: opts.edit.summary,
     edits: check.resolvedEdits,
-    autoMerged: config.pipelines.definition.auto_merge,
     chatId: opts.chat.id
-  });
+  };
+  const prBody = renderDefinitionEditPrBody({ ...bodyInput, autoMerged: false });
   const pr = await opts.gh.send("POST", `repos/${opts.gh.repo}/pulls`, {
     title: `factory(definition): ${opts.edit.summary}`,
     head: branchName,
@@ -25047,6 +25110,11 @@ async function applyDefinitionEdit(opts) {
       });
       merged = true;
     } catch {
+    }
+    if (merged) {
+      await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${pr.number}`, {
+        body: renderDefinitionEditPrBody({ ...bodyInput, autoMerged: true })
+      }).catch(() => void 0);
     }
   }
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -25461,14 +25529,17 @@ async function runChiefOfStaff(opts) {
   };
   const handleInboxItem = async (item, maxTries) => {
     const env = item.envelope;
-    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit") return;
+    if (env.kind !== "chat_turn" && env.kind !== "approve" && env.kind !== "apply_definition_edit" && env.kind !== "drop") return;
     let consumed = false;
     const consume = async () => {
       await deleteInboxRef(opts.gh, item.ref);
       consumed = true;
     };
     try {
-      if (env.kind === "approve") {
+      if (env.kind === "drop") {
+        await dropWorkItems({ gh: opts.gh, store, ids: env.work_items, why: env.why, actor: env.actor });
+        await consume();
+      } else if (env.kind === "approve") {
         const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.spec.title);
         const state = await store.readState();
         const existing = state.open_items.find(
@@ -25535,6 +25606,10 @@ async function runChiefOfStaff(opts) {
       failures.set(item.ref, tries);
       if (!consumed && tries < maxTries && !(err instanceof LaunchError)) return;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      if (env.kind === "drop") {
+        if (!consumed && tries >= maxTries) await consume();
+        return;
+      }
       const asked = env.kind === "chat_turn" ? env.text : env.kind === "approve" ? env.spec.title : env.edit.summary;
       const cur = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, asked.slice(0, 80));
       await store.saveChat({
@@ -25585,7 +25660,7 @@ You asked: "${asked.slice(0, 500)}". Please send it again.`
       }
       return;
     }
-    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : "apply_definition_edit";
+    const kind = opts.mode === "turn" ? "chat_turn" : opts.mode === "approve" ? "approve" : opts.mode === "drop" ? "drop" : "apply_definition_edit";
     if (opts.mode === "turn" && !opts.inboxId) return;
     const envelopes = await pollInboxEnvelopes(opts.gh);
     const match2 = envelopes.find((e) => e.envelope.kind === kind && (!opts.inboxId || e.envelope.id === opts.inboxId));
@@ -25612,7 +25687,7 @@ You asked: "${asked.slice(0, 500)}". Please send it again.`
     while (Date.now() - lastActivity < warmMs) {
       const items = await pollInboxEnvelopes(opts.gh);
       for (const item of items) {
-        if (!["chat_turn", "approve", "apply_definition_edit"].includes(item.envelope.kind)) continue;
+        if (!["chat_turn", "approve", "apply_definition_edit", "drop"].includes(item.envelope.kind)) continue;
         await handleInboxItem(item, MAX_TRIES);
         lastActivity = Date.now();
       }
@@ -26514,7 +26589,7 @@ async function runCheckPrClear(opts) {
 async function postClearCheck(gh, headSha, ok, summary) {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
-      name: "Factory-Clear",
+      name: CLEAR_CHECK,
       head_sha: headSha,
       status: "completed",
       conclusion: ok ? "success" : "failure",
@@ -27259,7 +27334,7 @@ function printHelp() {
       "Commands:",
       "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
       "  bsf harness ensure|test",
-      "  bsf chat --mode warm|turn|approve|apply-edit [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
+      "  bsf chat --mode warm|turn|approve|apply-edit|drop [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
       "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",

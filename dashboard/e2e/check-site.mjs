@@ -281,7 +281,8 @@ try {
     const guards = await page.locator("main").innerText();
     check(/Waiting for you/.test(guards) && (await page.getByRole("button", { name: "Turn it on" }).count()) === 2, "the Guardrails page lists the two proposed guardrails with a way to turn each on");
     check(/Checked on every change/.test(guards) && /Proven by a checker/.test(guards) && /Checked by using the app/.test(guards) && /Rules the code must live by/.test(guards), "and shows the four kinds by what they do");
-    check(/old cases? left/.test(guards) && /2 of 3 files were checked against today.s list/.test(guards), "with the old cases left and the last check of the codebase");
+    check(/old cases? left/.test(guards), "with the old cases left");
+    check(!/files were checked against|self-review|Last review/i.test(guards), "and no panel for a record the factory never writes");
     check(!/guardrails\.yaml|kind: |baselines/.test(guards), "and no internal names");
     for (const [from, to] of Object.entries(MOVED)) {
       await page.goto(base + from);
@@ -291,34 +292,25 @@ try {
     {
       // Proof cards are one per row, as wide as the text, and a promise nobody could check is amber, not the red of a failure.
       await page.goto(`${base}/request/?id=wi-0146&tab=pr`);
-      await page.locator(".proof-thumb").first().waitFor({ timeout: 30000 });
+      await page.locator(".proof-thumb").nth(2).waitFor({ timeout: 30000 });
       const cards = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb")].map((c) => c.getBoundingClientRect().width / c.closest(".evidence").getBoundingClientRect().width));
       check(cards.length >= 3 && cards.every((w) => w > 0.97), "proof cards are as wide as the text above them");
       const tall = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.image")].every((c) => c.getBoundingClientRect().height >= 250));
       check(tall, "and a picture card is tall enough to see");
-      const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
-      const stop = await colour("--stop");
-      const mark = await page.evaluate(() => { const c = document.querySelector('.pr-rows li[data-kind="unchecked"] circle'); return c === null ? null : getComputedStyle(c).fill; });
-      check(mark !== null && mark !== stop, "a promise nobody could check is not drawn in the red of a failure");
-      const heading = await page.evaluate(() => { const h = document.querySelector(".pr-promised h3.unchecked-h"); return h === null ? null : getComputedStyle(h).color; });
-      check(heading !== null && heading !== stop, "and its Not checked heading is not red either");
-      // Each unchecked promise says why in plain words: a limit, a try that was blocked, a choice not to try, or nothing.
-      const reasons = await page.evaluate(() => [...document.querySelectorAll('.pr-rows li[data-kind="unchecked"] .row-reason')].map((e) => e.textContent));
-      for (const word of ["Tried, but blocked", "Can't be checked here", "Not tried", "No reason given"]) check(reasons.includes(word), `an unchecked promise says "${word}"`);
-      const untried = await page.evaluate(() => { const e = document.querySelector('.row-reason[data-reason="not_tried"]'); return e === null ? null : getComputedStyle(e).color; });
-      check(untried !== null && untried !== stop, "and \"Not tried\" is amber-marked, never red");
+      const proofText = await page.locator("main").innerText();
+      check(/A person exports March's invoices and opens the file\./.test(proofText) && /What was tried, step by step\./.test(proofText), "each file the verifier kept says what it shows");
     }
     {
       const colour = (v) => page.evaluate((name) => { const s = document.createElement("i"); s.style.color = `var(${name})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }, v);
       await page.goto(`${base}/request/?id=wi-0150&tab=pr`);
-      await page.locator(".waiting-note.acting").waitFor({ timeout: 30000 });
-      const retrying = await page.locator(".waiting-note.acting").innerText();
+      await page.locator(".waiting-note").waitFor({ timeout: 30000 });
+      const retrying = await page.locator(".waiting-note").innerText();
       check(/The builder is fixing what was found/.test(retrying) && /attempt 2 of 3/.test(retrying), "the draft shows what the builder is fixing and which attempt is in progress");
       check(/fixing/.test(await page.locator(".mergebar .what").innerText()), "the draft bar says why work is still in progress");
       await page.goto(`${base}/request/?id=wi-0152&tab=pr`);
-      await page.locator('.waiting-note[data-waiting="wait_sandbox"]').waitFor({ timeout: 30000 });
-      const parked = await page.locator('.waiting-note[data-waiting="wait_sandbox"]').innerText();
-      check(/Waiting for/.test(parked) && /It ends when/.test(parked) && /Since/.test(parked), "a parked change says what it waits for, what ends the wait and since when");
+      await page.locator(".waiting-note").waitFor({ timeout: 30000 });
+      const parked = await page.locator(".waiting-note").innerText();
+      check(/Waiting for/.test(parked) && /checked again/.test(parked), "a parked change says what it waits for and what ends the wait");
       check(/sandbox/.test(parked) && !/Draft: the factory hasn.t finished with this\.$/.test(await page.locator(".mergebar .what").innerText()), "and the draft bar no longer says only that the factory has not finished");
       const edge = await page.evaluate(() => getComputedStyle(document.querySelector(".waiting-note")).boxShadow);
       check(edge.includes(await colour("--care")) && !edge.includes(await colour("--stop")), "and waiting is amber, never the red of something broken");
@@ -387,38 +379,32 @@ try {
     const iso = (msAgo) => new Date(now - msAgo).toISOString();
     const H = 3_600_000;
     const put = (obj) => ({ content: Buffer.from(JSON.stringify(obj)).toString("base64"), encoding: "base64", sha: "b".repeat(40) });
+    const gates = (verifier) => ({ static: "pass", formal: "pass", prose: "pass", verifier });
+    const item = (id, title, status, issue, pr, ageMs) => ({ schema: "work-item/2", id, pipeline: "product_work", status, title, issue, pr, branch: `factory/${id}`, spec_markdown: "", spec_version: 1, agreed_at: iso(ageMs), attempts: 1, spent_usd: 0.5, blocked_reason: null, waiting: null, created_at: iso(ageMs), updated_at: iso(ageMs) });
+    const wi72 = item("wi-72", "Update the loading screens", "in_review", 72, 72, 30 * H);
+    const wiOld = item("wi-old", "Add a dark mode toggle", "running", 70, null, 9 * H);
+    const attempt = (n, cost, breakdown) => ({ attempt: n, builder_report: "Done.", builder_complete: true, gates: gates("fail"), verifier_verdict: "fail", verifier_breakdown: breakdown, media: [], trajectories: {}, cost_usd: cost, duration_sec: 900 });
+    const runFin = { schema: "run/2", id: "run-fin", work_item: "wi-72", pipeline: "product_work", pr: 72, issue: 72, head_sha: "c".repeat(40), actions_run_id: 1, started_at: iso(29 * H), ended_at: iso(29 * H - 1_978_000), duration_sec: 1978, cost_usd: 6.208, outcome: "passed", gates: gates("fail"), sandbox_edits: [],
+      attempts: [attempt(1, 5.4567, "FAIL: the loading screen never appears"), attempt(2, 0.7513, "FAIL: the loading screen never appears\nPASS: the page still opens")] };
+    const summary = { id: "run-fin", work_item: "wi-72", pipeline: "product_work", title: wi72.title, pr: 72, outcome: "passed", cost_usd: 6.208, duration_sec: 1978, started_at: runFin.started_at, ended_at: runFin.ended_at, gates: runFin.gates };
     const files = {
-      "ledger.json": {
-        schema: "ledger/1", updated_at: iso(60_000), merge_queue: [], recent: [],
-        open: [
-          { work_item: "wi-72", pipeline: "product_work", request_kind: "feature", status: "in_review", pr: 72, source_ref: "#72", created_at: iso(30 * H) },
-          { work_item: "wi-old", pipeline: "product_work", request_kind: "feature", status: "running", pr: null, source_ref: "#70", created_at: iso(9 * H) },
-        ],
-      },
-      "index.json": {
-        schema: "index/1", updated_at: iso(60_000), factory: { runner: "0.3.0", harness: "claude-code" },
-        metrics: { window_days: 30, runs: 1, merged: 1, automation_rate: 1, spend_usd: 4.2 },
-        recent_runs: ["run-fin"],
-      },
-      "runs/run-fin.json": { schema: "run/1", id: "run-fin", work_item: "wi-72", pipeline: "product_work", actor: { kind: "agent", harness: "claude-code" }, started_at: iso(29 * H), ended_at: iso(29 * H - 1000), duration_sec: 1978, outcome: "draft_pr", pr: 72, cost_usd: 6.208, gates: [],
-        steps: [
-          { role: "triage", model: "unknown", attempt: 1, duration_sec: 353, tokens: { in: 0, out: 0 }, cost_usd: 0.1223, exit: "ok" },
-          { role: "spec", model: "unknown", attempt: 1, duration_sec: 623, tokens: { in: 0, out: 0 }, cost_usd: 5.4567, exit: "ok" },
-          { role: "builder", model: "unknown", attempt: 1, duration_sec: 696, tokens: { in: 0, out: 0 }, cost_usd: 0.629, exit: "ok" },
-        ] },
-      "work-items/wi-72.json": { id: "wi-72", created_at: iso(30 * H), pipeline: "product_work", request_kind: "feature", title: "Update the loading screens", body: null, status: "in_review", pr: 72, parent: null, source: { kind: "issue", ref: "#72", actor: "maya" },
-        routing: { by: "chief_of_staff", reason: "triage failed: unusable output, no JSON in reply", at: iso(30 * H) } },
-      "work-items/wi-old.json": { id: "wi-old", created_at: iso(9 * H), pipeline: "product_work", request_kind: "feature", title: "Add a dark mode toggle", body: null, status: "running", pr: null, parent: null, source: { kind: "issue", ref: "#70", actor: "maya" } },
-      "reports/wi-72/verifier.json": { role: "verifier", attempt: 1, media_prefix: "", report: { blocks: [{ type: "file", file: "a.png", caption: "FAIL: the loading screen never appears" }, { type: "file", file: "b.png", caption: "PASS: the page still opens" }] } },
-      "live/run-fin.json": { schema: "live/1", run: "run-fin", work_item: "wi-72", pipeline: "product_work", step: "verifier", started_at: iso(29 * H) },
-      "live/run-old.json": { schema: "live/1", run: "run-old", work_item: "wi-old", pipeline: "product_work", step: "builder", started_at: iso(9 * H) },
+      "state.json": { schema: "state/1", updated_at: iso(60_000), recent_chats: [], open_items: [wi72, wiOld], recent_runs: [summary], merge_queue: [], warm_chat: null, metrics: { runs_30d: 1, merged_30d: 1, merged_without_edits_30d: 1, total_cost_usd_30d: 4.2, avg_duration_sec_30d: 1978 } },
+      "budget.json": { schema: "budget/2", spent_usd: { product_work: 4.2 }, inflight: [] },
+      "items/wi-72.json": wi72,
+      "items/wi-old.json": wiOld,
+      "runs/run-fin.json": runFin,
     };
+    // What a running step publishes: one `live/2` status file on its own ref. These two were left behind.
+    const lives = Object.fromEntries([["run-fin", "wi-72", "Checking the change", 29 * H], ["run-old", "wi-old", "Building", 9 * H]].map(([id, work_item, stage, ageMs]) => [
+      `refs/factory/live/${id}`, { schema: "live/2", id, kind: "work", work_item, stage, spent_usd: 0, budget_usd: 4, updated_at: iso(ageMs), lines: [] },
+    ]));
     const pr72 = { number: 72, title: "Update the loading screens", draft: true, state: "open", merged: false, html_url: "https://github.com/acme/widgets/pull/72", created_at: iso(29 * H), updated_at: iso(29 * H), user: { login: "factory[bot]", type: "Bot" }, labels: [{ name: "factory:product-work" }], head: { ref: "factory/wi-72", sha: "c".repeat(40) }, base: { ref: "main" }, body: "## Summary\n\n> **Adds** the loading screens\n\n- `Spinner` component", additions: 4, deletions: 1, changed_files: 1, mergeable_state: "clean" };
     const handler = (route, url) => {
       const p = url.pathname.replace(/^\/repos\/acme\/widgets\/?/, "");
       if (p === "") return json(route, { permissions: { push: true, admin: true }, default_branch: "main", private: true });
       if (p === "contents/.factory/definition/factory.yaml") return json(route, { content: Buffer.from("schema: factory/1\nbudget:\n  monthly_usd: 35\n").toString("base64"), encoding: "base64", sha: "a".repeat(40) });
-      if (p === "contents/live") return json(route, ["run-fin", "run-old"].map((n) => ({ name: `${n}.json`, type: "file" })));
+      const liveRef = url.searchParams.get("ref");
+      if (p === "contents/status.json" && lives[liveRef] !== undefined) return json(route, put(lives[liveRef]));
       if (p.startsWith("contents/")) {
         const file = decodeURIComponent(p.slice("contents/".length));
         return files[file] === undefined ? json(route, { message: "Not Found" }, 404) : json(route, put(files[file]));
@@ -431,6 +417,7 @@ try {
       if (p.startsWith("actions/runs")) return json(route, { total_count: 0, workflow_runs: [] });
       if (p.includes("check-runs")) return json(route, { total_count: 0, check_runs: [] });
       if (p.startsWith("git/ref/factory/data")) return json(route, { object: { sha: "d".repeat(40) } });
+      if (p === "git/matching-refs/factory/live") return json(route, Object.keys(lives).map((ref) => ({ ref, object: { sha: "d".repeat(40) } })));
       if (p.startsWith("git/matching-refs")) return json(route, []);
       if (p.startsWith("collaborators")) return json(route, [{ login: "me", role_name: "admin", permissions: { admin: true, push: true } }]);
       return json(route, { message: "Not Found" }, 404);
@@ -563,33 +550,32 @@ try {
     const media = (name) => readFileSync(join(here, "fixtures", name));
     const SHA80 = "e".repeat(40);
     const SHA81 = "f".repeat(40);
+    const gates = { static: "pass", formal: "pass", prose: "pass", verifier: "pass" };
+    const wi80 = { schema: "work-item/2", id: "wi-80", pipeline: "product_work", status: "in_review", title: "Show the invoice count", issue: 79, pr: 80, branch: "factory/wi-80", spec_markdown: "", spec_version: 1, agreed_at: iso(3 * H), attempts: 1, spent_usd: 0.5, blocked_reason: null, waiting: null, created_at: iso(3 * H), updated_at: iso(H) };
+    const run80 = { schema: "run/2", id: "run-80", work_item: "wi-80", pipeline: "product_work", pr: 80, issue: 79, head_sha: SHA80, actions_run_id: 1, started_at: iso(3 * H), ended_at: iso(2 * H), duration_sec: 3600, cost_usd: 0.5, outcome: "passed", gates, sandbox_edits: [],
+      attempts: [{ attempt: 1, builder_report: "Done.", builder_complete: true, gates, verifier_verdict: "pass", verifier_breakdown: "PASS: the count shows in the heading", trajectories: {}, cost_usd: 0.5, duration_sec: 3600,
+        media: [
+          { name: "clip.mp4", kind: "video", path: "wi-80/clip.mp4", role: "verifier", caption: "PASS: the count shows in the heading" },
+          { name: "clip.webm", kind: "video", path: "wi-80/clip.webm", role: "verifier", caption: "The same journey as WebM" },
+        ] }] };
     const files = {
-      "ledger.json": { schema: "ledger/1", updated_at: iso(60_000), open: [{ work_item: "wi-80", pipeline: "product_work", request_kind: "feature", status: "in_review", pr: 80, source_ref: "#79", created_at: iso(3 * H) }], recent: [], merge_queue: [] },
-      "index.json": { schema: "index/1", updated_at: iso(60_000), factory: { runner: "0.4.0", harness: "claude-code" }, metrics: { window_days: 30, runs: 0, merged: 0, automation_rate: 0, spend_usd: 0 }, recent_runs: [] },
-      "work-items/wi-80.json": { id: "wi-80", created_at: iso(3 * H), pipeline: "product_work", request_kind: "feature", title: "Show the invoice count", body: null, status: "in_review", pr: 80, parent: null, source: { kind: "issue", ref: "#79", actor: "maya" } },
-      "reports/wi-80/briefer.json": {
-        role: "briefer", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
-        report: { schema: "pr-report/2", summary: ["s"], blocks: [
-          { type: "diagram", title: "Where the count comes from", mermaid: "flowchart TD\n  A[Invoice list] --> B[Count]\n  B --> C[Heading]" },
-          // The two diagrams a briefer really wrote: labels that start with a slash, which Mermaid cannot read as they stand.
-          { type: "diagram", title: "What happens when a crawl ends", mermaid: "flowchart TD\n  A[Crawl ends: extract_done] --> B[decide_onboarding_next_path_after_crawl]\n  B --> C{Workspace unclaimed?}\n  C -- no --> D[/autopilots]\n  C -- yes --> E{Already waitlisted_at?}\n  E -- yes --> F[/waitlist]\n  E -- no --> G{customer_workspace_waitlist_is_full?}\n  G -- no --> D\n  G -- yes --> H[Stamp waitlisted_at]\n  H --> F" },
-          { type: "diagram", title: "How a waitlisted visitor is kept on /waitlist", mermaid: "flowchart LR\n  A[Browser call] --> B[resolve_customer_workspace_for_caller]\n  B -->|waitlisted_at set| C[403 customer_workspace_waitlisted]\n  C --> D[fetchOurRoute fires window event]\n  D --> E[WaitlistRefusalRedirect]\n  E --> F[/waitlist]\n  F --> G[POST /customer-workspaces/waitlist]\n  G --> H[customer_workspace_waitlist_entries]" },
-        ], technical: "The heading reads the count from the list.", conceptual: "People see how many invoices they have." },
-      },
-      "reports/wi-80/verifier.json": {
-        role: "verifier", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
-        videos: [{ file: "clip.mp4", seconds: 1, bytes: 5389 }],
-        report: { schema: "pr-report/2", summary: ["s"], blocks: [
-          { type: "file", file: "clip.mp4", caption: "PASS: the count shows in the heading", poster: "poster.png" },
-          { type: "file", file: "clip.webm", caption: "The same journey as WebM" },
-        ] },
-      },
+      "state.json": { schema: "state/1", updated_at: iso(60_000), recent_chats: [], open_items: [wi80], recent_runs: [{ id: "run-80", work_item: "wi-80", pipeline: "product_work", title: wi80.title, pr: 80, outcome: "passed", cost_usd: 0.5, duration_sec: 3600, started_at: run80.started_at, ended_at: run80.ended_at, gates }], merge_queue: [], warm_chat: null, metrics: { runs_30d: 1, merged_30d: 0, merged_without_edits_30d: 0, total_cost_usd_30d: 0.5, avg_duration_sec_30d: 3600 } },
+      "items/wi-80.json": wi80,
+      "runs/run-80.json": run80,
     };
+    // Diagrams reach the dashboard in the pull request's description. The last two are ones an agent really wrote:
+    // labels that start with a slash, which Mermaid cannot read as they stand.
+    const diagrams = [
+      "flowchart TD\n  A[Invoice list] --> B[Count]\n  B --> C[Heading]",
+      "flowchart TD\n  A[Crawl ends: extract_done] --> B[decide_onboarding_next_path_after_crawl]\n  B --> C{Workspace unclaimed?}\n  C -- no --> D[/autopilots]\n  C -- yes --> E{Already waitlisted_at?}\n  E -- yes --> F[/waitlist]\n  E -- no --> G{customer_workspace_waitlist_is_full?}\n  G -- no --> D\n  G -- yes --> H[Stamp waitlisted_at]\n  H --> F",
+      "flowchart LR\n  A[Browser call] --> B[resolve_customer_workspace_for_caller]\n  B -->|waitlisted_at set| C[403 customer_workspace_waitlisted]\n  C --> D[fetchOurRoute fires window event]\n  D --> E[WaitlistRefusalRedirect]\n  E --> F[/waitlist]\n  F --> G[POST /customer-workspaces/waitlist]\n  G --> H[customer_workspace_waitlist_entries]",
+    ];
     const body80 = [
       "## Summary", "", "Adds the count to the heading. H<sub>2</sub>O and x<sup>2</sup>; press <kbd>Enter</kbd>.", "",
       `![The heading](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/poster.png?raw=true)`, "",
       "<details>", "<summary>Raw gate log</summary>", "", "- static passed", "- tests passed", "", "</details>", "",
-      "<script>window.__owned = 1</script>",
+      "<script>window.__owned = 1</script>", "",
+      ...diagrams.flatMap((d) => ["```mermaid", d, "```", ""]),
     ].join("\n");
     const pr = (n, title, sha, labels, ref, b) => ({ number: n, title, draft: false, state: "open", merged: false, html_url: `https://github.com/acme/widgets/pull/${n}`, created_at: iso(2 * H), updated_at: iso(H), user: { login: "factory[bot]", type: "Bot" }, labels: labels.map((name) => ({ name })), head: { ref, sha }, base: { ref: "main" }, body: b, additions: 4, deletions: 1, changed_files: 1, mergeable_state: "clean" });
     const pr80 = pr(80, "Show the invoice count", SHA80, ["factory:product-work"], "factory/wi-80", body80);
@@ -617,9 +603,9 @@ try {
       if (p.startsWith("pulls") || p.startsWith("issues")) return json(route, []);
       if (p.startsWith("actions/workflows")) return json(route, { total_count: 0, workflows: [] });
       if (p.startsWith("actions/runs")) return json(route, { total_count: 0, workflow_runs: [] });
-      if (p === `commits/${SHA81}/check-runs`) return json(route, { total_count: 1, check_runs: [{ id: 9, name: "factory/policy", status: "completed", conclusion: "action_required", output: { title: "It adds a secret" } }] });
+      if (p === `commits/${SHA81}/check-runs`) return json(route, { total_count: 1, check_runs: [{ id: 9, name: "policy", status: "completed", conclusion: "action_required", output: { title: "It adds a secret" } }] });
       if (p.includes("check-runs")) return json(route, { total_count: 2, check_runs: [
-        { id: 1, name: "factory/gates", status: "completed", conclusion: "success", output: { title: "Passed" } },
+        { id: 1, name: "Factory-Clear", status: "completed", conclusion: "success", output: { title: "Passed" } },
         { id: 2, name: "factory/hardening", status: "completed", conclusion: "neutral", output: { title: "Not applicable to product work" } },
       ] });
       if (p.startsWith("git/ref/factory/data")) return json(route, { object: { sha: "d".repeat(40) } });
@@ -633,15 +619,14 @@ try {
 
     await page.goto(`${base}/request/?id=wi-80&tab=pr`);
     await page.locator(".film-preview").first().waitFor({ timeout: 15000 });
-    await page.locator(".proof-briefed svg").first().waitFor({ timeout: 15000 });
-    check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
+    await page.locator(".prose figure.diagram").first().waitFor({ state: "attached", timeout: 15000 });
+    await page.evaluate(() => { for (const d of document.querySelectorAll("details")) if (d.querySelector("figure.diagram") !== null) d.open = true; });
     // Diagrams with labels Mermaid cannot read as written are tidied and drawn, and leave nothing behind on the page.
-    await page.waitForFunction(() => document.querySelectorAll(".proof-briefed figure.diagram svg").length >= 3, null, { timeout: 20000 });
-    check((await page.locator(".proof-briefed figure.diagram svg").count()) >= 3, "all three diagrams are drawn, including the two with a label that starts with a slash");
-    check((await page.locator(".proof-briefed figure.diagram figcaption").count()) === 0, "none of them fell back to showing its source");
+    await page.waitForFunction(() => document.querySelectorAll(".prose figure.diagram svg").length >= 3, null, { timeout: 20000 });
+    check((await page.locator(".prose figure.diagram svg").count()) >= 3, "all three diagrams are drawn, including the two with a label that starts with a slash");
+    check((await page.locator(".prose figure.diagram figcaption").count()) === 0, "none of them fell back to showing its source");
     check(!/Syntax error in text|mermaid version/.test(await page.locator("body").innerText()), "Mermaid's own error box is nowhere on the page");
     check((await page.locator("body > div[id^='d']").count()) === 0, "and Mermaid left no stray element at the end of the page");
-    check((await page.getByText("Technical breakdown").count()) === 1 && (await page.getByText("Conceptual breakdown").count()) === 1, "and the two longer write-ups are there, folded");
     check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
     check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");
     const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".evidence").getBoundingClientRect().width));

@@ -3,6 +3,7 @@
  * that change `.factory/sandbox/**` after setup, what each one changes, whether
  * it waits on a person, and what happened to the ones already settled.
  */
+import { POLICY_CHECK } from "@bsf/shared";
 import type { CheckRunSummary, PullSummary } from "./github";
 
 export const SANDBOX_LABEL = "factory:sandbox";
@@ -31,7 +32,7 @@ export function amendmentSummary(body: string | null | undefined): string | null
  * or is still holding. A passed or failed policy is not waiting on anyone.
  */
 export function waitsOnOwner(checks: readonly Pick<CheckRunSummary, "name" | "status" | "conclusion">[]): boolean {
-  const policy = checks.filter((c) => c.name === "factory/policy").at(-1);
+  const policy = checks.filter((c) => c.name === POLICY_CHECK).at(-1);
   if (policy === undefined) return false;
   if (policy.status !== "completed") return true;
   return policy.conclusion === "action_required" || policy.conclusion === "neutral";

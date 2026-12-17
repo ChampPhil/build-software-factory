@@ -1,6 +1,7 @@
+import { CLEAR_CHECK, POLICY_CHECK } from "@bsf/shared";
 import { GitHubHttpError, type GitHubClient } from "./github";
 import {
-  FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, SETTINGS, applySettings, describeValue, readSettings, replaceCron,
+  FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, SETTINGS, applySettings, describeValue, readSettings, replaceCron, schemaProblem,
   type SettingChanges, type SettingsProblem,
 } from "./settings";
 
@@ -8,14 +9,15 @@ import {
  * Change settings in one step, as the signed-in person.
  *
  * It opens a pull request with the change and merges it with the person's own
- * token. The factory's policy check counts a trusted person's settings-only
- * change as their approval, so there is no second step and nobody opens a file.
+ * token once the factory's checks pass, so there is no second step and nobody
+ * opens a file.
  * Agents never hold this token and their pipelines may not change the
  * definition, so the factory still cannot rewrite its own boundary.
  *
- * What it does not do: skip the check. It waits for `factory/policy` to pass on
- * the change, and when the check fails, or GitHub wants a review or a merge
- * queue, it leaves the pull request open and says so.
+ * What it does not do: skip the checks. It waits for the factory's two real
+ * checks on the change (the policy check and Factory-Clear, named once in
+ * `@bsf/shared`) to pass, and when either fails, or GitHub wants a review or a
+ * merge queue, it leaves the pull request open and says so.
  */
 
 export type Stage = "reading" | "opening" | "checking" | "merging";
@@ -31,13 +33,13 @@ export interface ApplyOptions {
   readonly onStage?: (s: Stage) => void;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollMs?: number;
-  /** How long to wait for the policy check before leaving the PR open. */
+  /** How long to wait for the checks before leaving the PR open. */
   readonly waitMs?: number;
   /**
    * The repo's enforcement mode, from `index.health.enforcement`.
    *
    * On `audit` — a private repository on GitHub Free — a check can be reported
-   * but never required, and `factory/policy` therefore sits at `in_progress`
+   * but never required, and the checks can therefore sit at `in_progress`
    * for ever. Waiting two minutes for it to finish and then saying "the check
    * has not finished yet" is how a saved setting looked like a setting that
    * had silently failed: the dashboard went on showing the old value with
@@ -48,7 +50,8 @@ export interface ApplyOptions {
   readonly planLimited?: boolean;
 }
 
-const POLICY_CHECK = "factory/policy";
+/** The checks a settings change must pass before it is merged. */
+const REQUIRED_CHECKS: readonly string[] = [POLICY_CHECK, CLEAR_CHECK];
 
 interface CheckRun { readonly name: string; readonly conclusion: string | null; readonly status: string; readonly completed_at: string | null }
 
@@ -107,6 +110,15 @@ export async function applySettingsChange(
 
     const before = readSettings(file.text);
     const after = readSettings(result.yaml);
+    // The finished file, read back, must still satisfy the factory's schema. A file it would refuse never gets a pull request.
+    const broken: SettingsProblem[] = [];
+    for (const id of Object.keys(changes)) {
+      const s = SETTINGS.find((x) => x.id === id)!;
+      const saved = after[id] ?? null;
+      const message = s.kind === "cron_hour" ? null : saved === null ? `${s.label} could not be read back from the new file.` : schemaProblem(s, saved);
+      if (message !== null) broken.push({ id, message });
+    }
+    if (broken.length > 0) return { status: "refused", problems: broken };
     const summary = Object.keys(changes).map((id) => {
       const s = SETTINGS.find((x) => x.id === id)!;
       return `${s.label}: ${describeValue(s, before[id] ?? null)} -> ${describeValue(s, after[id] ?? null)}`;
@@ -136,7 +148,7 @@ export async function applySettingsChange(
         "",
         "---",
         "",
-        "Policy checks pass this automatically because only owner-editable factory settings were changed.",
+        "Only owner-editable factory settings are changed here. The factory merges this once its checks pass.",
       ].join("\n"),
     });
     await client.addLabels(pr.number, [SETTINGS_LABEL]);
@@ -162,20 +174,26 @@ export async function applySettingsChange(
     const deadline = Date.now() + waitMs;
     let verdict: "success" | "failure" | "waiting" = "waiting";
     let failureText = "";
+    let failedName = "";
     while (Date.now() < deadline) {
       const runs = (await client.get<{ check_runs: CheckRun[] }>(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100`)).check_runs;
-      const mine = runs
-        .filter((r) => r.name === POLICY_CHECK && r.status === "completed" && r.completed_at !== null && r.completed_at >= labelled)
-        .sort((a, b) => (a.completed_at! < b.completed_at! ? 1 : -1))[0];
-      if (mine?.conclusion === "success") { verdict = "success"; break; }
-      if (mine !== undefined) { verdict = "failure"; failureText = mine.conclusion ?? "failure"; break; }
+      // For each required check, its newest finished run that began after the label landed.
+      const newest = REQUIRED_CHECKS.map((name) => ({
+        name,
+        run: runs
+          .filter((r) => r.name === name && r.status === "completed" && r.completed_at !== null && r.completed_at >= labelled)
+          .sort((a, b) => (a.completed_at! < b.completed_at! ? 1 : -1))[0],
+      }));
+      const bad = newest.find((n) => n.run !== undefined && n.run.conclusion !== "success");
+      if (bad !== undefined) { verdict = "failure"; failedName = bad.name; failureText = bad.run!.conclusion ?? "failure"; break; }
+      if (newest.every((n) => n.run !== undefined)) { verdict = "success"; break; }
       await sleep(pollMs);
     }
     if (verdict === "failure") {
-      return { status: "open", pr: pr.number, url, reason: `The factory's check did not pass this (${failureText}). It stays open as a pull request for a person to review.` };
+      return { status: "open", pr: pr.number, url, reason: `The factory's ${failedName} check did not pass this (${failureText.replace(/_/g, " ")}). It stays open as a pull request for a person to review.` };
     }
     if (verdict === "waiting") {
-      return { status: "open", pr: pr.number, url, reason: "The factory's check has not finished yet. It is open as a pull request and can be merged once the check passes." };
+      return { status: "open", pr: pr.number, url, reason: "The factory's checks have not finished yet. It is open as a pull request and can be merged once they pass." };
     }
 
     stage("merging");
@@ -183,7 +201,7 @@ export async function applySettingsChange(
       await client.send("PUT", `repos/${repo}/pulls/${pr.number}/merge`, { merge_method: "squash" });
     } catch (e) {
       if (e instanceof GitHubHttpError && (e.status === 405 || e.status === 409 || e.status === 422)) {
-        return { status: "open", pr: pr.number, url, reason: "The check passed, but GitHub wants more before it merges (a review or the merge queue). It is open as a pull request." };
+        return { status: "open", pr: pr.number, url, reason: "The checks passed, but GitHub wants more before it merges (a review or the merge queue). It is open as a pull request." };
       }
       throw e;
     }
