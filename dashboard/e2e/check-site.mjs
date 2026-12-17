@@ -533,6 +533,9 @@ try {
     const body80 = [
       "## Summary", "", "Adds the count to the heading. H<sub>2</sub>O and x<sup>2</sup>; press <kbd>Enter</kbd>.", "",
       `![The heading](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/poster.png?raw=true)`, "",
+      // The recordings are in the description, as the runner writes them; the tab shows them from there.
+      `![Recording of the count](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/clip.mp4?raw=true)`, "",
+      `![Recording on a phone](https://github.com/acme/widgets/blob/${SHA80}/reports/wi-80/media/clip.webm?raw=true)`, "",
       "<details>", "<summary>Raw gate log</summary>", "", "- static passed", "- tests passed", "", "</details>", "",
       "<script>window.__owned = 1</script>", "",
       ...diagrams.flatMap((d) => ["```mermaid", d, "```", ""]),
@@ -588,8 +591,8 @@ try {
     check(!/Syntax error in text|mermaid version/.test(await page.locator("body").innerText()), "Mermaid's own error box is nowhere on the page");
     check((await page.locator("body > div[id^='d']").count()) === 0, "and Mermaid left no stray element at the end of the page");
     check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as previews that open a viewer");
-    check((await page.locator(".proof-thumb.video video").count()) === 0, "and none plays inline in the page");
-    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".evidence").getBoundingClientRect().width));
+    check((await page.locator(".proof-thumb.video video[controls]").count()) === 0, "and none plays inline in the page, only a still preview of it");
+    const ratios = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width / t.closest(".prose, .evidence").getBoundingClientRect().width));
     check(ratios.every((r) => r > 0.97), `a recording preview is as wide as the text ${JSON.stringify(ratios)}`);
     // One viewer opens at a time: click a preview, read the video it plays, close it with Escape.
     const vids = [];
