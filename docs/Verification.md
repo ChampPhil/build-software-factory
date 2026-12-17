@@ -10,7 +10,7 @@ A change is "cleared" when it has passed every check the factory has for it. The
    - **Formal**: rules that run a specification or a stronger check, when the changed files are ones it covers.
    - **Prose**: written rules a model judges against the changed files.
    - The recipe's own checks (`checks` in `sandbox.json`), and a scan for secrets in the diff.
-3. **Verifier**: a second agent, in a fresh copy of the finished change, that has not seen the builder's reasoning. It starts the app on the test machine and checks the goal as a user would, then passes or fails with evidence. The evidence (screenshots, video) goes into the pull request.
+3. **Verifier**: a second agent, in a fresh copy of the finished change, that has not seen the builder's reasoning. It starts the app on the sandbox and checks the goal as a user would, then passes or fails with evidence. The evidence (screenshots, video) goes into the pull request.
 4. **On a failure** the builder gets the reasons and tries again, up to `limits.max_attempts`. After that the item is blocked and says why.
 
 In tournament mode two builders work in parallel on the first attempt, the gates remove any that fail, and the verifier judges the rest.

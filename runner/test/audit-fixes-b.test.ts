@@ -447,7 +447,7 @@ describe("fix 18: missing sign-in leaves the item blocked, not queued", () => {
     expect(res.code).toBe(1);
     const after = await new FactoryStore(gh).readWorkItem(item.id);
     expect(after?.status).toBe("blocked");
-    expect(after?.blocked_reason).toContain("No credentials");
+    expect(after?.blocked_reason).toContain("no login for the coding tool");
     expect((await new FactoryStore(gh).readChat("chat_auth1"))?.turns.at(-1)?.text).toContain("needs your help");
   }, 30_000);
 });

@@ -1,11 +1,12 @@
 import type { FactoryConfig, WorkItemDoc } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import type { FactoryStore } from "../state/store.js";
+import { plainReason } from "./reasons.js";
 
 /** What a person sees on a request that is waiting for a free place to run. */
 export const SLOT_WAIT_NOTE = "Waiting for a free slot. It starts by itself as soon as another run finishes.";
 
-export type DispatchMode = "standard" | "tournament" | "pr-revision";
+export type DispatchMode = "standard" | "tournament" | "pr-revision" | "resume";
 
 /** A run that has not updated for this long has crashed; it must not hold a slot forever. */
 const RUNNING_STALE_MS = 3 * 60 * 60_000;
@@ -76,8 +77,8 @@ export async function startQueuedRuns(opts: {
     try {
       await send(opts.gh, ref, item, mode);
     } catch (err) {
-      const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
-      await opts.store.saveWorkAndRun({ ...rest, status: "escalated", waiting: null, blocked_reason: reason, updated_at: new Date().toISOString() });
+      const why = plainReason(err, [], { fallbackCause: "GitHub would not start the run" });
+      await opts.store.saveWorkAndRun({ ...rest, status: "escalated", waiting: null, blocked_reason: `The run could not be started. ${why.reason}`, ...(why.detail ? { blocked_detail: why.detail } : {}), updated_at: new Date().toISOString() });
       continue;
     }
     active += 1;

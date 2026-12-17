@@ -1,6 +1,7 @@
 import type { SandboxRecipe } from "@bsf/shared";
 import { describeStage, type BootStage } from "./boot.js";
 import type { RecipeComparison } from "./recipe-diff.js";
+import { looksTechnical } from "../work/reasons.js";
 
 /** Every message here is read by a person: plain words, one idea per sentence, what happened, why it matters, what to do next. */
 
@@ -20,7 +21,7 @@ export function failureSentence(f: FailureFacts): string {
 /** The one plaintext input the agent gets: the failed step, the real output, and the recipe as it is. */
 export function buildRepairInput(failure: FailureFacts, recipe: SandboxRecipe): string {
   return [
-    "# The test machine does not start",
+    "# The sandbox does not start",
     "",
     failureSentence(failure),
     "",
@@ -47,7 +48,9 @@ const WHAT_FAILED: Readonly<Record<BootStage, string>> = {
 };
 
 export function whatFailed(f: FailureFacts): string {
-  return `${WHAT_FAILED[f.stage]}${f.subject ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : ""}`;
+  // A setup step is named by its command, which is not for a sentence. A service or app is named by the recipe's own name.
+  const named = f.subject && f.stage !== "setup" && f.stage !== "seed" && !looksTechnical(f.subject) ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : "";
+  return `${WHAT_FAILED[f.stage]}${named}`;
 }
 
 /** What the person sees from the moment the sandbox fails until the fix is in or given up on. */
@@ -120,8 +123,7 @@ export function chatGaveUp(input: { readonly failure: FailureFacts; readonly tri
     : `I tried ${input.tried.length} fix${input.tried.length === 1 ? "" : "es"}: ${input.tried.map((t) => t.replace(/\s+/g, " ").slice(0, 200)).join("; ")}.`;
   const todo = input.ownerNote
     ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.`
-    : "One thing to do: open `.factory/sandbox/sandbox.json`, fix the step named above by hand, then reply here to try again.";
-  const said = input.failure.detail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
-  const cause = said ? `The last thing it said was: "${said.slice(0, 200)}".` : "";
-  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, cause, tried, todo].filter(Boolean).join(" ");
+    : "One thing to do: open the sandbox recipe (the file sandbox.json in the .factory/sandbox folder), fix the step named above by hand, then reply here to try again.";
+  // What the sandbox really said stays out of this sentence: it can hold commands. It is in the sandbox repair's own details.
+  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, tried, todo].filter(Boolean).join(" ");
 }

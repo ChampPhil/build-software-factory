@@ -170,7 +170,7 @@ async function writeUpgradePull(a: {
     "",
     "The factory found a newer version of itself and prepared this change by itself.",
     "It only changes the factory's own files: the runner in `.factory/bin` and the prompts in `.factory/prompts`.",
-    "Your settings, guardrails and test machine are not touched.",
+    "Your settings, guardrails and sandbox are not touched.",
     ...(a.waitingWorkflows > 0 ? ["", `${a.waitingWorkflows} workflow file(s) also changed. GitHub does not let the factory edit those, so the dashboard shows an Update button that finishes them with your own sign-in.`] : []),
     "",
     "The factory checks this change and merges it once the checks pass.",

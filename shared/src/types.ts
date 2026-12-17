@@ -7,7 +7,7 @@ export type Pipeline = "product_work" | "gardening" | "hardening" | "definition"
 
 export type GateVerdict = "pass" | "fail" | "skip" | "blocked";
 
-export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial" | "sandbox-repair";
+export type RunMode = "standard" | "tournament" | "pr-revision" | "setup-trial" | "sandbox-repair" | "resume";
 
 export type SessionPrivacy = "auto" | "always" | "never";
 
@@ -294,6 +294,27 @@ export interface ChatDoc {
 
 /* -------------------------------------------------------------- work-item/2 */
 
+/**
+ * A usage limit a subscription tool reported, filled by each harness driver from its own tool's output.
+ * `resetsAt` is when the tool says it works again, or null when the tool did not say.
+ * `kind` tells a short burst (try again soon) from a usage window (the allowance resets later); absent when the tool does not say.
+ */
+export interface UsageLimit {
+  readonly resetsAt: string | null;
+  readonly kind?: "burst" | "window";
+}
+
+/** What a paused work item remembers so it can carry on by itself. */
+export interface PausedInfo {
+  /** When the factory tries again; null when the tool did not say, so the gaps grow (1, 2, 4, 8 hours). */
+  readonly until: string | null;
+  /** One plain sentence for the person, with no raw error text. */
+  readonly reason_plain: string;
+  /** How many times the limit stopped this work without progress in between. */
+  readonly hits: number;
+  readonly first_hit_at: string;
+}
+
 export type WorkItemStatus =
   | "proposed"
   | "queued"
@@ -326,12 +347,24 @@ export interface WorkItemDoc {
   readonly builder_session_id?: string | null;
   readonly revisions?: number;
   /** How a request held back for a free slot starts when its turn comes. */
-  readonly dispatch_mode?: "standard" | "tournament" | "pr-revision";
+  readonly dispatch_mode?: "standard" | "tournament" | "pr-revision" | "resume";
   readonly agreed_at: string | null;
   readonly attempts: number;
   readonly spent_usd: number;
   readonly blocked_reason: string | null;
+  /**
+   * The raw detail behind `blocked_reason`, already redacted. `blocked_reason` is one plain sentence a person reads;
+   * this is for a "show details" fold only and may hold command lines or tool output.
+   */
+  readonly blocked_detail?: string | null;
   readonly waiting: string | null;
+  /**
+   * Set while the factory waits for a usage limit to reset and then carries on by itself. The item keeps its
+   * session, branch and draft pull request. `waiting` holds the same plain sentence for screens that only show `waiting`.
+   */
+  readonly paused?: PausedInfo;
+  /** Set when this work was built on top of another open pull request: its number and branch, so the new one opens against that branch. */
+  readonly stacked_on?: { readonly pr: number; readonly branch: string };
   /** Set when the sandbox failed under this request: where the fix stands. `waiting` or `blocked_reason` says it in words. */
   readonly repair?: { readonly state: "fixing" | "fixed" | "gave_up"; readonly attempt: number; readonly of: number };
   readonly created_at: string;
@@ -399,7 +432,7 @@ export interface RunDoc {
   readonly ended_at: string | null;
   readonly duration_sec: number;
   readonly cost_usd: number;
-  readonly outcome: "passed" | "failed" | "blocked" | "running" | "cancelled";
+  readonly outcome: "passed" | "failed" | "blocked" | "running" | "cancelled" | "paused";
   readonly winner_candidate?: "A" | "B" | null;
   readonly gates: GateSummary;
   readonly attempts: readonly RunAttempt[];

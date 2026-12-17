@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { genericLimit, parseCodexLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 function extractCodexRefreshToken(jsonText: string): string | null {
@@ -103,6 +104,7 @@ export const codexDriver: HarnessDriver = {
         cwd: opts.workspaceDir,
         env,
         runOpts: opts,
+      detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
         secrets: [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
         stdinText: combinedPrompt,
       });

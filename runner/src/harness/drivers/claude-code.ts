@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { runAgentSession } from "../../isolate/agent-runner.js";
 import { startAnthropicProxy } from "../../proxy/anthropic-proxy.js";
 import { isClaudeOAuthSecret } from "../claude-oauth.js";
+import { genericLimit, parseClaudeLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const claudeCodeDriver: HarnessDriver = {
@@ -48,7 +49,11 @@ export const claudeCodeDriver: HarnessDriver = {
         forbiddenSecrets: [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
       });
 
+      // A limit only counts when the run really stopped on it: a "rejected" notice during a run that finished is not a stop.
+      const stopped = out.exitCode !== 0 || out.limitFacts?.resultError != null;
+      const limit = stopped ? (parseClaudeLimit(out.limitFacts ?? {}, `${out.finalText}\n${out.stderr}`) ?? genericLimit(`${out.finalText}\n${out.stderr}`)) : null;
       return {
+        ...(limit ? { limit } : {}),
         exitCode: out.exitCode,
         sessionId: out.sessionId,
         finalText: out.finalText,

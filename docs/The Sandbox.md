@@ -1,6 +1,6 @@
 # The Sandbox
 
-The sandbox is the **test machine**: the place where your app is started the same way every time, so the factory can build, run and check changes against it. It is described in one file, `.factory/sandbox/sandbox.json`, plus a plain note on how to verify the app, `.factory/sandbox/how-to-verify.md`. The setup agent writes both by reading your repository.
+The sandbox is the **sandbox**: the place where your app is started the same way every time, so the factory can build, run and check changes against it. It is described in one file, `.factory/sandbox/sandbox.json`, plus a plain note on how to verify the app, `.factory/sandbox/how-to-verify.md`. The setup agent writes both by reading your repository.
 
 ## What the recipe says
 
@@ -22,11 +22,11 @@ The job then starts the machine in order: setup, services, daemons, and the chec
 
 ## When the machine will not start
 
-The factory starts the machine every day, and when a push changes the recipe or a file its caches are built from (`factory-schedule.yml`). If it will not start, the factory starts a repair run by itself. That run reads the failure, fixes the recipe or setup, and shows its work live on the dashboard. A person does not have to approve the fix to the recipe, because a broken test machine blocks everything else.
+The factory starts the machine every day, and when a push changes the recipe or a file its caches are built from (`factory-schedule.yml`). If it will not start, the factory starts a repair run by itself. That run reads the failure, fixes the recipe or setup, and shows its work live on the dashboard. A person does not have to approve the fix to the recipe, because a broken sandbox blocks everything else.
 
 ## Network
 
-The test machine can reach the internet. The factory keeps no list of allowed sites and enforces none. The `egress` field in the recipe is only a note. What protects your secrets is that agents never hold them, not a wall around the machine (see [Security](Security.md)).
+The sandbox can reach the internet. The factory keeps no list of allowed sites and enforces none. The `egress` field in the recipe is only a note. What protects your secrets is that agents never hold them, not a wall around the machine (see [Security](Security.md)).
 
 ## What the agent sees
 

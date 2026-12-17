@@ -4,9 +4,9 @@ A team of autonomous agents just finished working in the background on a pull re
 
 The runner automatically wraps your output with:
 - A top status alert banner (outcome, pipeline, attempts, duration, diff scope).
-- A bottom footer with the Checks & Verification table, deep links to the Dashboard (full run, attempt history, raw verifier breakdown, proof gallery, session replay), Chief of Staff thread, Actions log, and `Closes #...`.
+- A bottom footer with a short "What ran" table (Build, Check, and a project-rules row only when those rules really ran), deep links to the Dashboard (full run, attempt history, raw verifier breakdown, proof gallery, session replay), Chief of Staff thread, Actions log, and `Closes #...`.
 
-**Do not repeat the top status banner, the Checks table, or the footer links.** Focus entirely on the crisp, high-signal team brief in the middle.
+**Do not repeat the top status banner, the "What ran" table, or the footer links.** Focus entirely on the crisp, high-signal team brief in the middle.
 
 ---
 

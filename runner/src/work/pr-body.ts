@@ -1,7 +1,6 @@
 import type {
   DefinitionEditFile,
   GateSummary,
-  GateVerdict,
   Pipeline,
   ProofMedia,
   RunAttempt,
@@ -20,8 +19,16 @@ export interface PrBodyInput {
   readonly repo: string;
   readonly runId: string;
   readonly pipeline: Pipeline;
-  readonly outcome: "passed" | "failed" | "blocked" | "cancelled";
+  readonly outcome: "passed" | "failed" | "blocked" | "cancelled" | "paused";
   readonly gates: GateSummary;
+  /** How many project checks and rules each kind really ran. Absent means "not known": every verdict that is not skipped is shown. */
+  readonly ran?: { readonly static: number; readonly formal: number; readonly prose: number };
+  /** Set when this work builds on another open pull request: the new one opens against that branch. */
+  readonly stackedOn?: { readonly pr: number } | null;
+  /** The branch the pull request will end up on once the one it builds on merges. */
+  readonly defaultBranch?: string | null;
+  /** Set while the work waits for a usage limit to reset: the plain sentence that says so. */
+  readonly pausedSentence?: string | null;
   readonly attempts: readonly RunAttempt[];
   readonly durationSec: number;
   readonly costUsd: number;
@@ -83,29 +90,53 @@ function formatPipelineLabel(pipeline: Pipeline): string {
   }
 }
 
-function formatGateCell(verdict: GateVerdict, role: keyof GateSummary, gates: GateSummary): { status: string; note: string } {
-  if (verdict === "pass") {
-    return { status: "Passed", note: role === "verifier" ? "Independent blind verification passed" : "All matching checks passed" };
+/** One row of "what ran": a plain name, a plain result, one short note. */
+interface RanRow { readonly name: string; readonly result: string; readonly note: string }
+
+const GUARDRAIL_ROWS: ReadonlyArray<{ readonly key: "static" | "formal" | "prose"; readonly name: string; readonly passed: string; readonly failed: string }> = [
+  { key: "static", name: "Project checks and rules", passed: "Every project check and rule that applies passed.", failed: "A project check or rule failed." },
+  { key: "formal", name: "Proved rules", passed: "Every rule that is proved by a checker passed.", failed: "A proved rule failed." },
+  { key: "prose", name: "Written rules", passed: "A reviewer agent read the changes against the written rules and found no break.", failed: "A written rule was broken." },
+];
+
+/**
+ * What really ran, in plain words. Build and Check always show. A guardrail row shows only when it ran
+ * (or failed), so the table never claims a check that did nothing.
+ */
+export function ranRows(input: Pick<PrBodyInput, "gates" | "attempts" | "outcome"> & { readonly ran?: PrBodyInput["ran"] }): RanRow[] {
+  const last = input.attempts[input.attempts.length - 1];
+  const tries = input.attempts.length;
+  const built = last?.builder_complete === true;
+  const rows: RanRow[] = [
+    {
+      name: "Build",
+      result: built ? "Done" : tries === 0 ? "Did not run" : "Did not finish",
+      note: tries === 0 ? "Nothing was built." : `${tries} ${tries === 1 ? "try" : "tries"}${built ? "." : ", and the last one did not say it was finished."}`,
+    },
+  ];
+  for (const g of GUARDRAIL_ROWS) {
+    const verdict = input.gates[g.key];
+    const count = input.ran?.[g.key];
+    const ranIt = verdict === "pass" ? (count === undefined ? true : count > 0) : verdict === "fail" || verdict === "blocked";
+    if (!ranIt) continue;
+    rows.push({ name: g.name, result: verdict === "pass" ? "Passed" : verdict === "blocked" ? "Needs you" : "Failed", note: verdict === "pass" ? g.passed : g.failed });
   }
-  if (verdict === "fail") {
-    return { status: "Failed", note: role === "verifier" ? "Verifier found an issue on the built artifact" : "Check reported a failure" };
-  }
-  if (verdict === "blocked") {
-    return { status: "Blocked", note: "Needs owner setup or external action" };
-  }
-  if (verdict === "skip") {
-    if (role === "formal" && gates.static !== "pass") {
-      return { status: "Not reached", note: "Stopped at static checks" };
-    }
-    if (role === "prose" && (gates.static !== "pass" || gates.formal === "fail" || gates.formal === "blocked")) {
-      return { status: "Not reached", note: "Stopped at an earlier check" };
-    }
-    if (role === "verifier" && (gates.static !== "pass" || gates.formal === "fail" || gates.prose === "fail")) {
-      return { status: "Not reached", note: "Stopped before blind verification" };
-    }
-    return { status: "Skipped", note: "No matching rules or files" };
-  }
-  return { status: "Skipped", note: "Not yet run" };
+  const check = input.gates.verifier;
+  rows.push({
+    name: "Check",
+    result: check === "pass" ? "Passed" : check === "fail" ? "Found a problem" : check === "blocked" ? "Needs you" : "Did not run",
+    note: check === "pass"
+      ? "A second agent checked the work on its own and it held up."
+      : check === "fail" ? "A second agent checked the work on its own and found a problem."
+        : check === "blocked" ? "The second agent could not finish without something from you."
+          : "The second agent did not get to check the work.",
+  });
+  return rows;
+}
+
+/** One plain line of what really ran, for a check's summary. */
+export function ranLine(input: Pick<PrBodyInput, "gates" | "attempts" | "outcome"> & { readonly ran?: PrBodyInput["ran"] }): string {
+  return ranRows(input).map((r) => `${r.name}: ${r.result}`).join(" · ");
 }
 
 function renderTopBanner(input: PrBodyInput): string {
@@ -120,10 +151,19 @@ function renderTopBanner(input: PrBodyInput): string {
   }
   const metaLine = metaParts.join(" · ");
 
+  const stacked = input.stackedOn
+    ? [">", `> This builds on #${input.stackedOn.pr} and will move to ${input.defaultBranch ?? "the main branch"} when #${input.stackedOn.pr} merges.`]
+    : [];
+
+  if (input.outcome === "paused") {
+    return ["> [!NOTE]", `> **Paused** — ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
+  }
+
   if (input.outcome === "passed") {
     return [
       "> [!TIP]",
       `> **Ready for review** — ${metaLine}`,
+      ...stacked,
     ].join("\n");
   }
 
@@ -136,6 +176,7 @@ function renderTopBanner(input: PrBodyInput): string {
     if (reason) {
       lines.push(">", ...reason.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
     }
+    lines.push(...stacked);
     return lines.join("\n");
   }
 
@@ -147,6 +188,7 @@ function renderTopBanner(input: PrBodyInput): string {
   if (reason) {
     lines.push(">", ...reason.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
   }
+  lines.push(...stacked);
   return lines.join("\n");
 }
 
@@ -196,22 +238,15 @@ function renderFallbackBrief(input: PrBodyInput): string {
 function renderFooter(input: PrBodyInput): string {
   const dash = normalizeDashboardUrl(input.dashboardUrl);
   const runUrl = buildDashboardRunUrl(dash, input.runId);
-  const staticRow = formatGateCell(input.gates.static, "static", input.gates);
-  const formalRow = formatGateCell(input.gates.formal, "formal", input.gates);
-  const proseRow = formatGateCell(input.gates.prose, "prose", input.gates);
-  const verifierRow = formatGateCell(input.gates.verifier, "verifier", input.gates);
-
+  const rows = ranRows(input);
   const lines: string[] = [
     "---",
     "",
-    "### Checks & Verification",
+    "### What ran",
     "",
-    "| Check | Status | Notes |",
+    "| Step | Result | What it means |",
     "| :--- | :--- | :--- |",
-    `| Static guardrails & tests | **${staticRow.status}** | ${staticRow.note} |`,
-    `| Formal guardrails | **${formalRow.status}** | ${formalRow.note} |`,
-    `| Prose guardrails | **${proseRow.status}** | ${proseRow.note} |`,
-    `| Independent blind verifier | **${verifierRow.status}** | ${verifierRow.note} |`,
+    ...rows.map((r) => `| ${r.name} | **${r.result}** | ${r.note} |`),
   ];
 
   const links: string[] = [

@@ -112,10 +112,10 @@ function printHelp(): void {
       "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
       "  bsf harness ensure|test",
       "  bsf chat --mode warm|turn|approve|apply-edit|drop [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
-      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
+      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair|resume]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
-      "  bsf schedule [--job garden|harden|upgrade|sandbox|all] [--cron \"TIME\"] [--default-branch NAME]",
+      "  bsf schedule [--job garden|harden|upgrade|sandbox|resume|all] [--cron \"TIME\"] [--default-branch NAME]",
       "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
@@ -215,7 +215,7 @@ async function main(): Promise<number> {
         return 0;
       }
       if (sub === "touched") {
-        // Did the pushed change touch the test machine's recipe or a file its cache is built from?
+        // Did the pushed change touch the sandbox's recipe or a file its cache is built from?
         const touched = sandboxFilesTouched(repoDir, strFlag(flags, "before"));
         process.stdout.write(`${touched}\n`);
         return 0;
@@ -491,7 +491,7 @@ async function main(): Promise<number> {
       if (job === "") job = "all";
       const defaultBranch = strFlag(flags, "default-branch") ?? "main";
       const jobs: readonly ScheduleJob[] =
-        job === "all" ? ["garden", "harden", "upgrade"] : [job as ScheduleJob];
+        job === "all" ? ["garden", "harden", "upgrade", "resume"] : [job as ScheduleJob];
       for (const j of jobs) {
         const r = await runScheduleJob({ gh, repoDir, job: j, defaultBranch });
         process.stdout.write(`${j}: ${r.status}\n`);

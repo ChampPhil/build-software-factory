@@ -16,7 +16,7 @@ The factory is a set of files that live in your own repository, plus a small com
         ^ GitHub Actions runs `bsf` on each event
 ```
 
-- **The definition** says what the factory does: `.factory/definition/factory.yaml` (settings, budget, limits), `policy.yaml` (who may ask, which paths each pipeline may change), the guardrails, and the test machine recipe `.factory/sandbox/sandbox.json`. A person changes behaviour by changing these files, and a change is reviewed like any other.
+- **The definition** says what the factory does: `.factory/definition/factory.yaml` (settings, budget, limits), `policy.yaml` (who may ask, which paths each pipeline may change), the guardrails, and the sandbox recipe `.factory/sandbox/sandbox.json`. A person changes behaviour by changing these files, and a change is reviewed like any other.
 - **The runner** (`.factory/bin`) is the program. It is packed as one file plus its schemas, and every workflow runs it as `./.factory/bin/bsf <command>`.
 - **The prompts** (`.factory/prompts/`) are the instructions given to the five kinds of agent: Chief of Staff, builder, verifier, PR presenter and sandbox repair.
 - **The four workflows** are thin: they choose when to run and call `bsf`. `factory-chat` answers the dashboard and issues. `factory-work` builds a work item. `factory-check` checks pull requests and failures. `factory-schedule` does the daily upkeep and upgrades.
@@ -26,7 +26,7 @@ The factory is a set of files that live in your own repository, plus a small com
 ## A change, start to finish
 
 1. A request reaches the Chief of Staff (dashboard chat or an issue). Once you agree, a work item is saved and `factory-work` starts.
-2. The runner prepares the test machine from the recipe, then runs the **builder** agent in a scratch copy of the repository.
+2. The runner prepares the sandbox from the recipe, then runs the **builder** agent in a scratch copy of the repository.
 3. The runner checks the result with the **guardrails** (static, formal, prose) and the recipe's checks.
 4. A second agent, the **verifier**, which has not seen the builder's reasoning, tests the finished change and passes or fails it. On a failure the builder tries again, up to `limits.max_attempts`.
 5. The **PR presenter** writes the pull request in plain words with proof (screenshots, video). The runner pushes the branch and opens it.

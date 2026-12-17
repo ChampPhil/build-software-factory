@@ -48,8 +48,13 @@ describe("renderPrBody", () => {
     expect(md).toContain("> [!TIP]");
     expect(md).toContain("**Ready for review** — Product work · 1 attempt · 2m 5s · 4 files (`+120` / `-15`)");
     expect(md).toContain("Adds a user cap with waitlist fallback.");
-    expect(md).toContain("| Static guardrails & tests | **Passed** |");
-    expect(md).toContain("| Formal guardrails | **Skipped** | No matching rules or files |");
+    // Only what really ran: the build, the rules that ran, and the second agent's check. A skipped kind is not listed.
+    expect(md).toContain("### What ran");
+    expect(md).toContain("| Build | **Done** |");
+    expect(md).toContain("| Project checks and rules | **Passed** |");
+    expect(md).toContain("| Check | **Passed** |");
+    expect(md).not.toContain("Formal");
+    expect(md).not.toContain("Independent blind verifier");
     expect(md).toContain("[Full Run, Attempt History & Proof Media](https://buildsoftwarefactory.com/runs/?id=run_01ABC)");
     expect(md).toContain("[Interactive: Waitlist Flow](https://buildsoftwarefactory.com/runs/?id=run_01ABC&artifact=flow.jsx)");
     expect(md).toContain("[Chief of Staff Thread](https://buildsoftwarefactory.com/chat/?id=chat_01XYZ)");
@@ -78,9 +83,23 @@ describe("renderPrBody", () => {
     expect(md).toContain("> [!WARNING]");
     expect(md).toContain("**Action needed before this can pass** — Merge conflict resolution");
     expect(md).toContain("Install hypothesis in .factory/sandbox/sandbox.json.");
-    expect(md).toContain("| Formal guardrails | **Not reached** | Stopped at static checks |");
+    expect(md).toContain("| Project checks and rules | **Failed** |");
+    expect(md).toContain("| Check | **Did not run** |");
+    expect(md).not.toContain("Not reached");
     expect(md).toContain(buildMediaInlineUrl("owner/app", "abcdef1234567890abcdef1234567890abcdef12", "runs/run_1/media/attempt-1-verifier-waitlist.png"));
     expect(md).toContain(buildDashboardRunUrl("https://buildsoftwarefactory.com", "run_02BLK", "flow.jsx"));
+  });
+
+  it("lists a rule kind only when it really ran, and says plainly when a stacked pull request builds on another", () => {
+    const base = { repo: "owner/app", runId: "run_03", pipeline: "product_work" as const, attempts: [SAMPLE_ATTEMPT], durationSec: 10, costUsd: 0 };
+    const ranNothing = renderPrBody({ ...base, outcome: "passed", gates: PASS_GATES, ran: { static: 0, formal: 0, prose: 0 } });
+    expect(ranNothing).not.toContain("Project checks and rules");
+    const stacked = renderPrBody({ ...base, outcome: "passed", gates: PASS_GATES, stackedOn: { pr: 12 }, defaultBranch: "main" });
+    expect(stacked).toContain("This builds on #12 and will move to main when #12 merges.");
+    const paused = renderPrBody({ ...base, outcome: "paused", gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" }, pausedSentence: "Claude's usage limit was reached. The factory carries on by itself when it resets (around 3 pm UTC)." });
+    expect(paused).toContain("**Paused**");
+    expect(paused).toContain("carries on by itself");
+    expect(paused).not.toContain("[!CAUTION]");
   });
 
   it("renders clean Chief of Staff definition edit PRs", () => {

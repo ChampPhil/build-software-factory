@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { genericLimit, parseCopilotLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const copilotDriver: HarnessDriver = {
@@ -46,6 +47,7 @@ export const copilotDriver: HarnessDriver = {
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
+      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
       secrets: [patToken, ghToken, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
     });
 

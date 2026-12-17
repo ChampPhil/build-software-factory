@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { genericLimit, parseAntigravityLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 export const antigravityDriver: HarnessDriver = {
@@ -48,6 +49,7 @@ export const antigravityDriver: HarnessDriver = {
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
+      detectLimit: (text) => parseAntigravityLimit(text) ?? genericLimit(text),
       secrets: [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
     });
 

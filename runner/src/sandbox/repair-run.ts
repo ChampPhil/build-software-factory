@@ -10,6 +10,7 @@ import { LivePublisher } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import type { WorkRunResult } from "../work/run-result.js";
 import { redactValues } from "../lib/redact.js";
+import { plainReason } from "../work/reasons.js";
 import { BOOT_STAGES, describeStage, type BootStage } from "./boot.js";
 import { CHAT_BUSY, repairingSentence, type FailureFacts } from "./repair-text.js";
 import { MAX_REPAIR_ATTEMPTS, REPAIR_TITLE, runSandboxRepair, sayInChat, stopOriginal, updateItem, type RepairOutcome } from "./repair.js";
@@ -47,7 +48,7 @@ export function decodeFailureMarker(text: string): RepairMarker | null {
 }
 
 /**
- * Starts the run that fixes the test machine, as a work item of its own, unless one is already
+ * Starts the run that fixes the sandbox, as a work item of its own, unless one is already
  * going (the same "already active" check hardening uses). Returns false when one was already going.
  * The work that hit the failure is parked and carries on after the fix.
  */
@@ -118,7 +119,7 @@ function itemPatch(outcome: RepairOutcome): Partial<WorkItemDoc> {
 }
 
 /**
- * The run of a work item whose whole job is to fix the test machine. The daily check makes these
+ * The run of a work item whose whole job is to fix the sandbox. The daily check makes these
  * when the machine will not start, so no person has to be waiting for the fix.
  */
 export async function runSandboxRepairItem(opts: RepairItemOptions): Promise<WorkRunResult> {
@@ -159,7 +160,7 @@ export async function runSandboxRepairItem(opts: RepairItemOptions): Promise<Wor
   // However this run ends, the request waiting on it must not be left saying "fixing".
   const waitingOn = { store, original: marker.original };
   if (!hasHarnessAuth(harness)) {
-    const reason = `No credentials found for the ${harness.driver} harness, so the sandbox cannot be fixed. One thing to do: run \`./.factory/bin/bsf connect\`, then reply here to try again.`;
+    const reason = `The factory has no login for the coding tool it is set to use, so it cannot fix the sandbox. One thing to do: connect the tool again, then reply here to try again.`;
     await stopOriginal(waitingOn, "blocked", reason);
     return await finish({ status: "blocked", blocked_reason: reason }, "blocked", 0);
   }
@@ -194,9 +195,10 @@ export async function runSandboxRepairItem(opts: RepairItemOptions): Promise<Wor
     });
     return await finish(itemPatch(outcome), outcome.kind === "gave_up" ? "failed" : "passed", outcome.spentUsd);
   } catch (err) {
-    const reason = `The fix for the sandbox stopped on an error: ${redactValues(err instanceof Error ? err.message : String(err), secrets).slice(0, 300)}. One thing to do: reply here to try again.`;
+    const why = plainReason(err, secrets, { fallbackCause: "The fix for the sandbox stopped on an error" });
+    const reason = `The fix for the sandbox stopped on an error. ${why.reason}`;
     await stopOriginal(waitingOn, "escalated", reason).catch(() => undefined);
-    await finish({ status: "escalated", blocked_reason: reason }, "failed", 0).catch(() => undefined);
+    await finish({ status: "escalated", blocked_reason: reason, ...(why.detail ? { blocked_detail: why.detail } : {}) }, "failed", 0).catch(() => undefined);
     throw err;
   } finally {
     await live.close();

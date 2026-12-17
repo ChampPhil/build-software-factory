@@ -12,6 +12,7 @@ import { readBuilderResult } from "../isolate/agent-runner.js";
 import type { HarnessRunOptions, HarnessRunOutput } from "../harness/types.js";
 import type { FactoryStore } from "../state/store.js";
 import { isBootError } from "./boot.js";
+import { plainReason } from "../work/reasons.js";
 import { compareRecipes } from "./recipe-diff.js";
 import {
   buildRepairInput,
@@ -43,7 +44,7 @@ export const REPAIR_BRANCH_PREFIX = "factory/sandbox-repair/";
 export const REPAIR_STAGE_LABEL = "Fixing the sandbox first";
 export const REPAIR_TITLE = "Fix the sandbox";
 
-/** Starts the test machine as written, once. Throws a BootError naming the step that failed. */
+/** Starts the sandbox as written, once. Throws a BootError naming the step that failed. */
 export interface RepairMachine {
   boot(): Promise<void>;
   stop(): Promise<void>;
@@ -70,7 +71,7 @@ export interface RepairInput {
   readonly metered: boolean;
   readonly scratchRoot: string;
   readonly runAgent: (opts: HarnessRunOptions) => Promise<HarnessRunOutput>;
-  /** Builds the test machine in the checkout. Tests pass a fake. */
+  /** Builds the sandbox in the checkout. Tests pass a fake. */
   readonly makeMachine?: (dir: string) => RepairMachine;
   /** Hears each step as one plain sentence, for the live view. */
   readonly onStage?: (sentence: string) => void;
@@ -98,7 +99,7 @@ export function loadRepairPrompt(repoDir: string): string {
   for (const p of [join(repoDir, ".factory", "prompts", "sandbox-repair.md"), join(repoDir, "templates", "prompts", "sandbox-repair.md")]) {
     if (existsSync(p)) return readFileSync(p, "utf8").trim();
   }
-  return "Fix whatever stops the test machine from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {\"complete\":true|false,\"report\":\"...\",\"owner_setup_needed\":null}.";
+  return "Fix whatever stops the sandbox from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {\"complete\":true|false,\"report\":\"...\",\"owner_setup_needed\":null}.";
 }
 
 /** Says which files are being changed while the agent is still working. Returns the way to stop. */
@@ -154,7 +155,8 @@ async function restartOriginal(input: RepairInput, pr: number, attempt: number, 
   } catch (err) {
     await updateItem(input.store, item.id, () => ({
       status: "escalated", waiting: null, repair: { state: "gave_up", attempt, of },
-      blocked_reason: `The sandbox was fixed, but the work could not be started again: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`,
+      blocked_reason: `The sandbox was fixed, but the work could not be started again. ${plainReason(err, [], { fallbackCause: "GitHub would not start the run" }).reason}`,
+      blocked_detail: plainReason(err).detail,
     }));
     return false;
   }
@@ -181,7 +183,7 @@ function forbiddenTouched(files: readonly string[], policy: Pick<PolicyConfig, "
  * Runs the configured agent freely, up to three tries, resuming the same session with what went
  * wrong. The agent's own words are never trusted: a try counts only when it touches none of the
  * files that guard the factory, hides no secret, gives up and widens nothing in the recipe, and
- * the test machine really starts with it. A try that fails any of these is fed back and counts
+ * the sandbox really starts with it. A try that fails any of these is fed back and counts
  * toward the three. A try that passes always merges by itself; no person is ever asked.
  */
 export async function runSandboxRepair(input: RepairInput): Promise<RepairOutcome> {

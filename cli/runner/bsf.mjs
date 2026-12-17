@@ -15417,7 +15417,7 @@ var require_dist2 = __commonJS({
 import { existsSync as existsSync21, readFileSync as readFileSync20 } from "node:fs";
 import { dirname as dirname5, join as join29 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { execFileSync as execFileSync13 } from "node:child_process";
+import { execFileSync as execFileSync14 } from "node:child_process";
 
 // src/lib/github.ts
 import { spawn } from "node:child_process";
@@ -16258,7 +16258,7 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 }
 
 // src/work/work-loop.ts
-import { execFileSync as execFileSync7 } from "node:child_process";
+import { execFileSync as execFileSync8 } from "node:child_process";
 import { existsSync as existsSync11, mkdirSync as mkdirSync10, readdirSync as readdirSync3, readFileSync as readFileSync10, rmSync as rmSync10, statSync, writeFileSync as writeFileSync10 } from "node:fs";
 import { extname, join as join19 } from "node:path";
 import { tmpdir as tmpdir9 } from "node:os";
@@ -16302,26 +16302,6 @@ function parseSlashCommand(text) {
     return candidates === void 0 ? { kind: "approve" } : { kind: "approve", candidates };
   }
   return null;
-}
-function renderGateBadges(gates) {
-  const icon = (v) => {
-    switch (v) {
-      case "pass":
-        return "PASS";
-      case "fail":
-        return "FAIL";
-      case "blocked":
-        return "BLOCKED";
-      case "skip":
-        return "SKIP";
-    }
-  };
-  return [
-    `**Static:** ${icon(gates.static)}`,
-    `**Formal:** ${icon(gates.formal)}`,
-    `**Prose:** ${icon(gates.prose)}`,
-    `**Verifier:** ${icon(gates.verifier)}`
-  ].join(" \xB7 ");
 }
 
 // ../node_modules/@bsf/shared/dist/upgrade.js
@@ -16424,6 +16404,214 @@ function redactValues(text, secrets) {
   const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
   for (const v of values) out = out.split(v).join("[redacted]");
   return out;
+}
+
+// src/harness/limits.ts
+var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function toIso(ms) {
+  return new Date(ms).toISOString();
+}
+function zoneOffsetMs(at, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).formatToParts(new Date(at));
+  const n = (t) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  const asUtc = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+  return asUtc - Math.floor(at / 1e3) * 1e3;
+}
+function wallTimeToInstant(y, mo, d, h, mi, timeZone) {
+  if (timeZone === null) return new Date(y, mo, d, h, mi, 0, 0).getTime();
+  try {
+    const guess = Date.UTC(y, mo, d, h, mi, 0, 0);
+    let at = guess - zoneOffsetMs(guess, timeZone);
+    at = guess - zoneOffsetMs(at, timeZone);
+    return at;
+  } catch {
+    return null;
+  }
+}
+function to24(hour, meridiem) {
+  if (!meridiem) return hour;
+  const pm = meridiem.toLowerCase() === "pm";
+  return hour % 12 + (pm ? 12 : 0);
+}
+function parseResetClock(text, now = /* @__PURE__ */ new Date()) {
+  const zoneMatch = /\(([A-Za-z]+(?:\/[A-Za-z_+\-0-9]+)+|UTC|GMT)\)/.exec(text);
+  const timeZone = zoneMatch?.[1] ?? null;
+  const dated = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(text);
+  const clock = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(text);
+  if (dated && (dated[4] !== void 0 || clock === null)) {
+    const mo = MONTHS.indexOf(dated[1].toLowerCase());
+    const day = Number(dated[2]);
+    const hour = dated[4] !== void 0 ? to24(Number(dated[4]), dated[6]) : 0;
+    const minute = dated[5] !== void 0 ? Number(dated[5]) : 0;
+    let year = dated[3] !== void 0 ? Number(dated[3]) : now.getUTCFullYear();
+    let at = wallTimeToInstant(year, mo, day, hour, minute, timeZone);
+    if (at !== null && dated[3] === void 0 && at < now.getTime() - 24 * 36e5) {
+      year += 1;
+      at = wallTimeToInstant(year, mo, day, hour, minute, timeZone);
+    }
+    return at === null ? null : toIso(at);
+  }
+  if (clock) {
+    const hour = to24(Number(clock[1]), clock[3]);
+    const minute = clock[2] !== void 0 ? Number(clock[2]) : 0;
+    const dayIn = (ms) => {
+      if (timeZone === null) {
+        const x = new Date(ms);
+        return { y: x.getFullYear(), m: x.getMonth(), d: x.getDate() };
+      }
+      try {
+        const p = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(ms));
+        const n = (t) => Number(p.find((q) => q.type === t)?.value ?? "0");
+        return { y: n("year"), m: n("month") - 1, d: n("day") };
+      } catch {
+        const x = new Date(ms);
+        return { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate() };
+      }
+    };
+    const today = dayIn(now.getTime());
+    let at = wallTimeToInstant(today.y, today.m, today.d, hour, minute, timeZone);
+    if (at === null) return null;
+    if (at <= now.getTime()) {
+      const tomorrow = dayIn(now.getTime() + 24 * 36e5);
+      at = wallTimeToInstant(tomorrow.y, tomorrow.m, tomorrow.d, hour, minute, timeZone);
+    }
+    return at === null ? null : toIso(at);
+  }
+  return null;
+}
+function parseDurationMs(text) {
+  const compact = /\b(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?)?\b/i.exec(text.trim());
+  if (compact && (compact[1] || compact[2] || compact[3]) && compact[0].trim() !== "") {
+    return (Number(compact[1] ?? 0) * 3600 + Number(compact[2] ?? 0) * 60 + Number(compact[3] ?? 0)) * 1e3;
+  }
+  return null;
+}
+function inFromNow(ms, now) {
+  return toIso(now.getTime() + ms);
+}
+function resetFromWords(text, now) {
+  const epoch = /usage limit reached\|(\d{9,13})/i.exec(text);
+  if (epoch) return epochToIso(Number(epoch[1]));
+  const after = /(?:reset|try again|retry)(?:s)?\s+(?:after|in)\s+((?:\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\s*)+)/i.exec(text);
+  if (after) {
+    const ms = parseDurationMs(after[1]);
+    if (ms !== null) return inFromNow(ms, now);
+  }
+  const delay = /retry[_ ]?(?:delay|after)["']?\s*[:=]?\s*["']?(\d+(?:\.\d+)?)\s*(s|ms)?/i.exec(text);
+  if (delay) return inFromNow(Number(delay[1]) * (delay[2] === "ms" ? 1 : 1e3), now);
+  const when = /(?:resets?|try again at|available again at|reset at)\s+(?:on\s+)?([^.\n|]+)/i.exec(text);
+  if (when) return parseResetClock(when[1], now);
+  return null;
+}
+function epochToIso(n) {
+  return toIso(n > 1e11 ? n : n * 1e3);
+}
+var GENERIC_LIMIT = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|quota (?:exceeded|exhausted)|exceeded your (?:current )?quota|too many requests|resource_exhausted|premium request allowance|\b429\b/i;
+function looksLikeLimit(text) {
+  return GENERIC_LIMIT.test(text);
+}
+function genericLimit(text, now = /* @__PURE__ */ new Date()) {
+  if (!GENERIC_LIMIT.test(text)) return null;
+  return { resetsAt: resetFromWords(text, now) };
+}
+function parseClaudeLimit(facts, text, now = /* @__PURE__ */ new Date()) {
+  if (facts.rejected) {
+    const at = facts.rejected.resetsAt;
+    const resetsAt = typeof at === "number" ? epochToIso(at) : typeof at === "string" && /^\d+$/.test(at) ? epochToIso(Number(at)) : typeof at === "string" ? at : null;
+    const kind = facts.rejected.rateLimitType && /five_hour|seven_day|opus|sonnet|overage/i.test(facts.rejected.rateLimitType) ? "window" : void 0;
+    return { resetsAt, ...kind ? { kind } : {} };
+  }
+  const status = facts.resultError?.status;
+  const combined = `${facts.resultError?.text ?? ""}
+${text}`;
+  if (/hit your (?:[\w-]+ )?limit|usage limit reached/i.test(combined)) {
+    return { resetsAt: resetFromWords(combined, now), kind: "window" };
+  }
+  if (status === 429 || status === "429") return { resetsAt: resetFromWords(combined, now), kind: "burst" };
+  return null;
+}
+function parseCodexLimit(text, now = /* @__PURE__ */ new Date()) {
+  if (/hit your usage limit|usage[_ ]limit[_ ]reached|usage limit/i.test(text)) {
+    return { resetsAt: resetFromWords(text, now), kind: "window" };
+  }
+  if (/too many requests|rate limit|\b429\b/i.test(text)) return { resetsAt: resetFromWords(text, now), kind: "burst" };
+  return null;
+}
+function parseCopilotLimit(text, now = /* @__PURE__ */ new Date()) {
+  if (/premium request allowance|quota_exceeded|monthly (?:quota|limit|allowance)|AI credits? (?:limit|are exhausted)/i.test(text)) {
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
+    return { resetsAt: resetFromWords(text, now) ?? toIso(next.getTime()), kind: "window" };
+  }
+  if (/too many requests|rate[ -]?limit|\b429\b/i.test(text)) return { resetsAt: resetFromWords(text, now), kind: "burst" };
+  return null;
+}
+function parseAntigravityLimit(text, now = /* @__PURE__ */ new Date()) {
+  if (!/resource_exhausted|quota (?:exceeded|exhausted)|exceeded your current quota|rate[ -]?limit|too many requests|\b429\b/i.test(text)) return null;
+  const perMinute = /PerMinute/i.test(text);
+  const perDay = /PerDay/i.test(text);
+  const reset = resetFromWords(text, now);
+  if (reset !== null) return { resetsAt: reset, kind: perMinute ? "burst" : "window" };
+  if (perDay) {
+    const ms = wallTimeToInstant(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, "America/Los_Angeles");
+    return { resetsAt: ms === null ? null : toIso(ms), kind: "window" };
+  }
+  return { resetsAt: null, kind: perMinute ? "burst" : void 0 };
+}
+function limitFromText(driver, text, now = /* @__PURE__ */ new Date()) {
+  switch (driver) {
+    case "codex":
+      return parseCodexLimit(text, now) ?? genericLimit(text, now);
+    case "copilot":
+      return parseCopilotLimit(text, now) ?? genericLimit(text, now);
+    case "antigravity":
+      return parseAntigravityLimit(text, now) ?? genericLimit(text, now);
+    case "claude-code":
+      return parseClaudeLimit({}, text, now) ?? genericLimit(text, now);
+    default:
+      return genericLimit(text, now);
+  }
+}
+var GROWING_GAPS_HOURS = [1, 2, 4, 8];
+function resumeAt(limit2, hits, now) {
+  if (limit2.resetsAt !== null) {
+    const t = Date.parse(limit2.resetsAt);
+    if (Number.isFinite(t)) return toIso(Math.max(t, now.getTime()) + 6e4);
+  }
+  if (limit2.kind === "burst" && hits <= 1) return toIso(now.getTime() + 10 * 6e4);
+  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1];
+  return toIso(now.getTime() + gap * 36e5);
+}
+var DRIVER_NAME = {
+  "claude-code": "Claude",
+  codex: "Codex",
+  copilot: "Copilot",
+  antigravity: "Antigravity",
+  opencode: "The coding tool"
+};
+function describeWhen(until, now) {
+  if (until === null) return "soon";
+  const t = new Date(until);
+  const hh = t.getUTCHours();
+  const mm = t.getUTCMinutes();
+  const clock = `${hh % 12 === 0 ? 12 : hh % 12}${mm >= 10 ? `:${String(mm).padStart(2, "0")}` : mm > 0 ? `:0${mm}` : ""} ${hh < 12 ? "am" : "pm"} UTC`;
+  const sameDay = t.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
+  if (sameDay) return `around ${clock}`;
+  const diffDays = Math.round((Date.parse(t.toISOString().slice(0, 10)) - Date.parse(now.toISOString().slice(0, 10))) / 864e5);
+  if (diffDays === 1) return `tomorrow around ${clock}`;
+  return `on ${t.toISOString().slice(0, 10)} around ${clock}`;
+}
+function pausedSentence(driver, until, now) {
+  const who = DRIVER_NAME[driver];
+  return until === null ? `${who}'s usage limit was reached. The factory carries on by itself and tries again every few hours.` : `${who}'s usage limit was reached. The factory carries on by itself when it resets (${describeWhen(until, now)}).`;
 }
 
 // src/harness/common.ts
@@ -16558,6 +16746,7 @@ async function spawnJsonlHarness(opts) {
   let sessionId = opts.runOpts.resumeSessionId ?? null;
   const textChunks = [];
   const rawLines = [];
+  const errorLines = [];
   let steerTimer;
   if (opts.runOpts.pollSteer) {
     steerTimer = setInterval(() => {
@@ -16628,6 +16817,9 @@ async function spawnJsonlHarness(opts) {
     const handleLine = (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
+      if (errorLines.length < 100 && /"type"\s*:\s*"(?:error|turn\.failed|result)"|"error"\s*:|"is_error"\s*:\s*true/i.test(trimmed)) {
+        errorLines.push(redactValues(trimmed, opts.secrets).slice(0, 2e3));
+      }
       const parsed = parseGenericJsonEvent(trimmed, opts.runOpts.role, turn, opts.secrets);
       if (parsed) {
         if (parsed.sessionId) sessionId = parsed.sessionId;
@@ -16662,7 +16854,10 @@ async function spawnJsonlHarness(opts) {
       if (steerTimer) clearInterval(steerTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();
+      const signal = [...errorLines, stderr, rawLines.join("\n")].join("\n");
+      const limit2 = exitCode !== 0 && !timedOut && opts.detectLimit ? opts.detectLimit(signal) : null;
       resolveOut({
+        ...limit2 ? { limit: limit2 } : {},
         exitCode,
         sessionId,
         finalText,
@@ -16681,7 +16876,7 @@ async function spawnJsonlHarness(opts) {
     });
   });
 }
-function classifyHarnessError(driver, text) {
+function classifyHarnessError(driver, text, opts = {}) {
   if (/credit balance is too low/i.test(text)) {
     return driver === "claude-code" ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`." : "Provider API credit balance is too low. Top up billing or run `./.factory/bin/bsf connect` to switch providers.";
   }
@@ -16692,7 +16887,8 @@ function classifyHarnessError(driver, text) {
     if (driver === "copilot") return "GitHub Copilot authentication failed. For org repos enable `copilot-requests: write`; for personal repos save a fine-grained PAT (Copilot Requests permission) in `FACTORY_HARNESS_AUTH`.";
     return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
   }
-  if (/rate limit|usage limit|quota exceeded|too many requests|429/i.test(text)) {
+  const limit2 = opts.includeLimit !== false && looksLikeLimit(text) ? limitFromText(driver, text) : null;
+  if (limit2) {
     return `The ${driver} usage or rate limit was reached. Wait for your quota window to reset and re-run, or switch providers via \`./.factory/bin/bsf connect\`.`;
   }
   return null;
@@ -16743,6 +16939,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
+      detectLimit: (text) => parseAntigravityLimit(text) ?? genericLimit(text),
       secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return {
@@ -16859,6 +17056,24 @@ function ensureCanonicalWorkspaceLink(targetDir, canonicalLinkPath) {
   symlinkSync(absTarget, absLink, process.platform === "win32" ? "junction" : "dir");
   return absLink;
 }
+function noteLimitEvent(ev, into) {
+  if (ev["type"] === "rate_limit_event") {
+    const info = ev["rate_limit_info"];
+    if (info && info["status"] === "rejected") {
+      into.rejected = {
+        resetsAt: typeof info["resetsAt"] === "number" || typeof info["resetsAt"] === "string" ? info["resetsAt"] : null,
+        rateLimitType: typeof info["rateLimitType"] === "string" ? info["rateLimitType"] : null
+      };
+    }
+  }
+  if (ev["type"] === "result" && ev["is_error"] === true) {
+    const status = ev["api_error_status"];
+    into.resultError = {
+      status: typeof status === "number" || typeof status === "string" ? status : null,
+      text: typeof ev["result"] === "string" ? ev["result"] : ""
+    };
+  }
+}
 async function runAgentSession(opts) {
   mkdirSync3(opts.homeDir, { recursive: true });
   mkdirSync3(opts.outDir, { recursive: true });
@@ -16942,6 +17157,8 @@ async function runAgentSession(opts) {
     let finalText = "";
     let timedOut = false;
     let finished = false;
+    const limitNotes = { rejected: null, resultError: null };
+    const limitFacts = () => limitNotes.rejected || limitNotes.resultError ? { limitFacts: { rejected: limitNotes.rejected ?? null, resultError: limitNotes.resultError ?? null } } : {};
     const killChild = () => {
       try {
         if (process.platform !== "win32" && child.pid) {
@@ -16997,6 +17214,7 @@ async function runAgentSession(opts) {
         try {
           const ev = JSON.parse(line);
           if (typeof ev.session_id === "string" && ev.session_id.length > 0) sessionId = ev.session_id;
+          noteLimitEvent(ev, limitNotes);
           if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
           if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
             const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
@@ -17014,17 +17232,18 @@ async function runAgentSession(opts) {
       if (stdoutBuf.trim()) {
         try {
           const ev = JSON.parse(stdoutBuf);
+          noteLimitEvent(ev, limitNotes);
           if (typeof ev.session_id === "string") sessionId = ev.session_id;
           if (typeof ev.result === "string") finalText = ev.result;
         } catch {
           finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
         }
       }
-      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut });
+      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut, ...limitFacts() });
     });
     child.on("error", (err) => {
       resolveOnce({ exitCode: 1, sessionId, finalText, stderr: `${stderr}
-${err.message}`, timedOut });
+${err.message}`, timedOut, ...limitFacts() });
     });
   });
 }
@@ -17640,7 +17859,12 @@ var claudeCodeDriver = {
         ...process.env["FACTORY_CLAUDE_BIN"] ? { claudeBin: process.env["FACTORY_CLAUDE_BIN"] } : {},
         forbiddenSecrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
       });
+      const stopped = out.exitCode !== 0 || out.limitFacts?.resultError != null;
+      const limit2 = stopped ? parseClaudeLimit(out.limitFacts ?? {}, `${out.finalText}
+${out.stderr}`) ?? genericLimit(`${out.finalText}
+${out.stderr}`) : null;
       return {
+        ...limit2 ? { limit: limit2 } : {},
         exitCode: out.exitCode,
         sessionId: out.sessionId,
         finalText: out.finalText,
@@ -17799,6 +18023,7 @@ ${opts.prompt}
         cwd: opts.workspaceDir,
         env,
         runOpts: opts,
+        detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
         secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean),
         stdinText: combinedPrompt
       });
@@ -17884,6 +18109,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
+      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
       secrets: [patToken, ghToken, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return {
@@ -18524,12 +18750,12 @@ import { join as join13, resolve as resolve2 } from "node:path";
 // src/sandbox/boot.ts
 var BOOT_STAGES = ["setup", "service_download", "service_ready", "app_start", "app_ready", "seed"];
 var STAGE_PHRASE = {
-  setup: "while getting the test machine ready (the setup commands)",
-  service_download: "while downloading a helper service for the test machine",
+  setup: "while getting the sandbox ready (the setup commands)",
+  service_download: "while downloading a helper service for the sandbox",
   service_ready: "while waiting for a helper service to answer",
-  app_start: "while starting the app on the test machine",
+  app_start: "while starting the app on the sandbox",
   app_ready: "while waiting for the app to answer",
-  seed: "while filling the test machine with starting data"
+  seed: "while filling the sandbox with starting data"
 };
 function describeStage(stage) {
   return STAGE_PHRASE[stage];
@@ -18541,7 +18767,7 @@ var BootError = class extends Error {
   subject;
   constructor(stage, detail, subject) {
     const clean = detail.trim().slice(-2e3);
-    super(`The test machine failed ${STAGE_PHRASE[stage]}${subject ? ` (${subject})` : ""}: ${clean.slice(-400)}`);
+    super(`The sandbox failed ${STAGE_PHRASE[stage]}.`);
     this.name = "BootError";
     this.stage = stage;
     this.detail = clean;
@@ -18559,7 +18785,8 @@ function docker(args, env, secrets) {
   } catch (err) {
     const raw = err.stderr;
     const stderr = typeof raw === "string" ? raw.trim() : "";
-    throw new Error(redactValues(stderr || (err instanceof Error ? err.message : String(err)), secrets).slice(-500));
+    const code = err.status;
+    throw new Error(redactValues(stderr || `docker stopped with an error${typeof code === "number" ? ` (exit code ${code})` : ""} and said nothing`, secrets).slice(-500));
   }
 }
 function pullImage(image, secrets = []) {
@@ -18692,14 +18919,23 @@ ${extraErr}` : stderr;
       }
     }, opts.timeoutMs) : void 0;
     child.stdout.on("data", (d) => {
-      stdout2 += d.toString("utf8");
+      const t = d.toString("utf8");
+      stdout2 += t;
+      opts.onOutput?.(t);
     });
     child.stderr.on("data", (d) => {
-      stderr += d.toString("utf8");
+      const t = d.toString("utf8");
+      stderr += t;
+      opts.onOutput?.(t);
     });
     child.on("close", (code) => finish(code ?? 1));
     child.on("error", (err) => finish(1, err.message));
   });
+}
+var HEARTBEAT_MS = 1e4;
+function formatElapsed(ms) {
+  const s = Math.round(ms / 1e3);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 var ReadyFailure = class extends Error {
   constructor(how, message) {
@@ -18709,7 +18945,8 @@ var ReadyFailure = class extends Error {
   how;
 };
 async function waitForReady(readyCommand, opts) {
-  const deadline = Date.now() + opts.timeoutSec * 1e3;
+  const startedAt = Date.now();
+  const deadline = startedAt + opts.timeoutSec * 1e3;
   let lastErr = "";
   while (Date.now() < deadline) {
     if (opts.proc && opts.proc.exitCode !== null) {
@@ -18720,6 +18957,7 @@ ${tail2}` : ""}`);
     const res = await runShellCommand(readyCommand, { cwd: opts.cwd, env: opts.env, secrets: opts.secrets, timeoutMs: 15e3 });
     if (res.code === 0) return;
     lastErr = (res.stderr || res.stdout).trim().slice(0, 300);
+    opts.onWaiting?.(Math.round((Date.now() - startedAt) / 1e3), lastErr);
     await new Promise((r) => setTimeout(r, 1e3));
   }
   const tail = (opts.getLogs?.() ?? "").slice(-600).trim();
@@ -18756,6 +18994,36 @@ var SandboxSupervisor = class {
   secretValues;
   missingSecrets;
   recipe;
+  stepSink;
+  /** Where the plain-English line for each recipe item goes while the sandbox starts, for the live view. */
+  setStepSink(sink) {
+    this.stepSink = sink;
+  }
+  /** Says one line about one recipe item. The key is the item, so a later line for it replaces the earlier one. */
+  say(key, text) {
+    if (!this.stepSink) return;
+    this.stepSink(key, redactValues(text, this.secretValues).replace(/\s+/g, " ").trim().slice(0, 300));
+  }
+  /**
+   * Runs one long step and says it is still going every few seconds, with the latest line it printed,
+   * so a quiet step never looks frozen.
+   */
+  async withHeartbeat(key, label, work) {
+    const startedAt = Date.now();
+    let latest = "";
+    const onOutput = (chunk) => {
+      const last = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+      if (last) latest = last.slice(0, 160);
+    };
+    const beat = () => this.say(key, `${label} (${formatElapsed(Date.now() - startedAt)} so far)${latest ? `. Latest output: ${latest}` : ""}`);
+    const timer = this.stepSink ? setInterval(beat, HEARTBEAT_MS) : void 0;
+    timer?.unref();
+    try {
+      return await work(onOutput);
+    } finally {
+      if (timer) clearInterval(timer);
+    }
+  }
   get currentRecipe() {
     return this.recipe;
   }
@@ -18769,21 +19037,35 @@ var SandboxSupervisor = class {
     return this.edits;
   }
   async runSetup() {
-    for (const cmd of this.recipe.setup) {
+    const total = this.recipe.setup.length;
+    for (const [i, cmd] of this.recipe.setup.entries()) {
+      const key = `setup:${i}`;
+      const label = `Setup ${i + 1} of ${total}: ${cmd.replace(/\s+/g, " ").slice(0, 120)}`;
       let last = null;
-      for (const waitSec of [0, 10, 30, 60]) {
-        if (waitSec > 0) await new Promise((r) => setTimeout(r, waitSec * 1e3));
-        last = await runShellCommand(cmd, { cwd: this.repoDir, env: this.env, secrets: this.secretValues, timeoutMs: 9e5 });
+      const waits = [0, 10, 30, 60];
+      for (const [attempt, waitSec] of waits.entries()) {
+        if (waitSec > 0) {
+          this.say(key, `${label}. It failed, so it waits ${waitSec} seconds and tries again (try ${attempt + 1} of ${waits.length}).`);
+          await new Promise((r) => setTimeout(r, waitSec * 1e3));
+        }
+        this.say(key, `${label}. Running${attempt > 0 ? ` (try ${attempt + 1} of ${waits.length})` : ""}.`);
+        last = await this.withHeartbeat(key, `${label}. Still running`, (onOutput) => runShellCommand(cmd, { cwd: this.repoDir, env: this.env, secrets: this.secretValues, timeoutMs: 9e5, onOutput }));
         if (last.code === 0) break;
       }
-      if (!last || last.code !== 0) throw new BootError("setup", `Command: ${cmd}
+      if (!last || last.code !== 0) {
+        this.say(key, `${label}. It failed on every try.`);
+        throw new BootError("setup", `Command: ${cmd}
 ${last?.stderr || last?.stdout || "no output"}`, cmd.slice(0, 80));
+      }
+      this.say(key, `${label}. Done.`);
     }
   }
   async startServices() {
     for (const svc of this.recipe.services) await this.startOneService(svc);
   }
   async startOneService(svc) {
+    const key = `service:${svc.name}`;
+    const label = `Service ${svc.name}`;
     const mergedEnv = { ...this.env, ...svc.env ?? {} };
     if (svc.image) {
       const cname = `bsf-svc-${svc.name}-${Date.now().toString(36)}`;
@@ -18801,11 +19083,13 @@ ${last?.stderr || last?.stdout || "no output"}`, cmd.slice(0, 80));
         }
       }
       args.push(svc.image);
+      this.say(key, `${label}: downloading.`);
       try {
         pullImage(svc.image, this.secretValues);
       } catch (err) {
         throw new BootError("service_download", err instanceof Error ? err.message : String(err), svc.name);
       }
+      this.say(key, `${label}: starting.`);
       try {
         docker(args, { ...process.env, ...passedByName }, this.secretValues);
       } catch (err) {
@@ -18813,17 +19097,32 @@ ${last?.stderr || last?.stdout || "no output"}`, cmd.slice(0, 80));
       }
       this.dockerContainers.push(cname);
     } else if (svc.command) {
+      this.say(key, `${label}: starting.`);
       this.spawnBackground(`service:${svc.name}`, svc.command, this.repoDir, mergedEnv);
     }
+    const serviceWait = svc.timeout_sec ?? 60;
+    this.say(key, `${label}: waiting for it to answer.`);
     try {
-      await waitForReady(svc.ready, { cwd: this.repoDir, env: mergedEnv, secrets: this.secretValues, timeoutSec: svc.timeout_sec ?? 60 });
+      await waitForReady(svc.ready, {
+        cwd: this.repoDir,
+        env: mergedEnv,
+        secrets: this.secretValues,
+        timeoutSec: serviceWait,
+        onWaiting: (sec, said) => {
+          if (sec % 5 === 0 || sec < 3) this.say(key, `${label}: waiting for it to answer (${sec} of ${serviceWait} s).${said ? ` Latest answer: ${said.split(/\r?\n/)[0].slice(0, 120)}` : ""}`);
+        }
+      });
+      this.say(key, `${label}: ready.`);
     } catch (err) {
       throw new BootError("service_ready", err instanceof Error ? err.message : String(err), svc.name);
     }
   }
   async startDaemons(workDir = this.repoDir) {
     if (this.recipe.seed) {
-      const seedRes = await runShellCommand(this.recipe.seed, { cwd: workDir, env: this.env, secrets: this.secretValues, timeoutMs: 3e5 });
+      const seedLabel = `Starting data: ${this.recipe.seed.replace(/\s+/g, " ").slice(0, 120)}`;
+      this.say("seed", `${seedLabel}. Running.`);
+      const seedRes = await this.withHeartbeat("seed", `${seedLabel}. Still running`, (onOutput) => runShellCommand(this.recipe.seed, { cwd: workDir, env: this.env, secrets: this.secretValues, timeoutMs: 3e5, onOutput }));
+      if (seedRes.code === 0) this.say("seed", `${seedLabel}. Done.`);
       if (seedRes.code !== 0) throw new BootError("seed", `Command: ${this.recipe.seed}
 ${seedRes.stderr || seedRes.stdout || "no output"}`);
     }
@@ -18832,17 +19131,28 @@ ${seedRes.stderr || seedRes.stdout || "no output"}`);
   async startOneDaemon(d, workDir) {
     const cwd = d.cwd ? resolve2(workDir, d.cwd) : workDir;
     const mergedEnv = { ...this.env, ...d.env ?? {} };
+    const key = `daemon:${d.name}`;
+    const label = `Daemon ${d.name}`;
+    const daemonWait = d.timeout_sec ?? 90;
+    this.say(key, `${label}: starting.`);
     this.spawnBackground(d.name, d.start, cwd, mergedEnv);
     const proc = this.daemonProcs.get(d.name);
+    this.say(key, `${label}: waiting for it to answer.`);
     try {
       await waitForReady(d.ready, {
+        onWaiting: (sec) => {
+          if (sec % 5 !== 0 && sec >= 3) return;
+          const latest = this.logsOf(d.name).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+          this.say(key, `${label}: waiting for it to answer (${sec} of ${daemonWait} s).${latest ? ` Latest output: ${latest.slice(0, 120)}` : ""}`);
+        },
         cwd,
         env: mergedEnv,
         secrets: this.secretValues,
-        timeoutSec: d.timeout_sec ?? 90,
+        timeoutSec: daemonWait,
         ...proc ? { proc } : {},
         getLogs: () => this.logsOf(d.name)
       });
+      this.say(key, `${label}: ready.`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new BootError(err instanceof ReadyFailure && err.how === "exited" ? "app_start" : "app_ready", message, d.name);
@@ -18934,15 +19244,20 @@ ${seedRes.stderr || seedRes.stdout || "no output"}`);
     for (const check of this.recipe.checks) {
       const cwd = check.cwd ? resolve2(workDir, check.cwd) : workDir;
       const timeoutMs = (check.timeout_sec ?? 600) * 1e3;
-      let res = await runShellCommand(check.command, { cwd, env: this.env, secrets: this.secretValues, timeoutMs });
+      const key = `check:${check.name}`;
+      const label = `Check ${check.name}`;
+      this.say(key, `${label}: running.`);
+      let res = await this.withHeartbeat(key, `${label}: still running`, (onOutput) => runShellCommand(check.command, { cwd, env: this.env, secrets: this.secretValues, timeoutMs, onOutput }));
       let flaky = false;
       if (res.code !== 0) {
-        const retry = await runShellCommand(check.command, { cwd, env: this.env, secrets: this.secretValues, timeoutMs });
+        this.say(key, `${label}: it failed, so it runs once more to be sure.`);
+        const retry = await this.withHeartbeat(key, `${label}: still running (second try)`, (onOutput) => runShellCommand(check.command, { cwd, env: this.env, secrets: this.secretValues, timeoutMs, onOutput }));
         if (retry.code === 0) {
           res = retry;
           flaky = true;
         }
       }
+      this.say(key, res.code === 0 ? `${label}: passed${flaky ? " on the second try" : ""}.` : `${label}: failed.`);
       if (res.code !== 0) allOk = false;
       results.push({ check, result: res, flaky });
     }
@@ -21942,6 +22257,71 @@ function scanDiffForSecrets(diffText, secrets) {
   return [...new Set(hits)];
 }
 
+// src/work/reasons.ts
+var DETAIL_MAX = 4e3;
+var REASON_MAX = 280;
+var WHOLE_MAX = 420;
+function stripMarkdown(text) {
+  return text.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
+}
+function looksTechnical(text) {
+  return /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text) || /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text) || /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text) || /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text) || /[|&;]{1,2}\s*\S/.test(text) || /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text);
+}
+function firstSentence(text) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const m = /^.*?[.!?](?=\s|$)/.exec(flat);
+  return (m?.[0] ?? flat).trim();
+}
+function rawOf(err) {
+  return err instanceof Error ? err.message : typeof err === "string" ? err : String(err);
+}
+function describeKind(raw) {
+  if (/credit balance is too low|insufficient[_ ]quota|billing/i.test(raw)) {
+    return { cause: "The coding tool's account has no credit left", next: "Top up the account or switch to another tool in Settings, then reply here to try again." };
+  }
+  if (/unauthorized|not logged in|authentication|token.*(expired|revoked)|invalid[_ ]grant|failed to authenticate/i.test(raw)) {
+    return { cause: "The coding tool's login no longer works", next: "Connect the tool again in Settings, then reply here to try again." };
+  }
+  if (/budget cap reached/i.test(raw)) {
+    return { cause: "The spending cap for this month was reached", next: "Raise the cap in Settings or wait for next month, then reply here to try again." };
+  }
+  if (/timed? ?out|ETIMEDOUT|deadline/i.test(raw)) {
+    return { cause: "A step took longer than it is allowed to", next: "Press Try again, or ask in chat to split the request into smaller parts." };
+  }
+  if (/denied|forbidden|permission|\b40[13]\b|resource not accessible/i.test(raw)) {
+    return { cause: "GitHub refused an action the factory tried", next: "Check that the factory's GitHub app still has access to this repository, then reply here to try again." };
+  }
+  if (/docker|container|image|pull access|no such image|daemon/i.test(raw)) {
+    return { cause: "The sandbox could not start one of its helper programs", next: "Open the details to see which one, then reply here to try again once it is fixed." };
+  }
+  if (/Command failed|exited with code|exit status|ENOENT|spawn /i.test(raw)) {
+    return { cause: "A command the sandbox runs failed", next: "Open the details to see which one, then reply here to try again once it is fixed." };
+  }
+  return null;
+}
+function plainReason(raw, secrets = [], opts = {}) {
+  const rawText = rawOf(raw);
+  const clean = redactValues(rawText, secrets);
+  const detail = clean.trim() === "" ? null : clean.trim().slice(0, DETAIL_MAX);
+  if (isBootError(raw)) {
+    const subject = raw.subject !== void 0 && !looksTechnical(raw.subject) ? ` (${stripMarkdown(raw.subject).slice(0, 60)})` : "";
+    const said = redactValues(raw.detail, secrets).trim().slice(0, DETAIL_MAX);
+    return { reason: `${raw.message.replace(/\.$/, "")}${subject}. Reply here to try again once it is fixed.`, detail: said === "" ? null : said };
+  }
+  const flat = stripMarkdown(clean);
+  if (flat !== "" && flat.length <= WHOLE_MAX && !looksTechnical(flat)) {
+    return { reason: /[.!?]$/.test(flat) ? flat : `${flat}.`, detail: null };
+  }
+  const sentence = firstSentence(flat);
+  if (sentence !== "" && sentence.length <= REASON_MAX && !looksTechnical(sentence)) {
+    return { reason: /[.!?]$/.test(sentence) ? sentence : `${sentence}.`, detail };
+  }
+  const kind = describeKind(clean);
+  if (kind) return { reason: `${kind.cause}. ${kind.next}`, detail };
+  const cause = opts.fallbackCause ?? "The run stopped on an error the factory could not explain";
+  return { reason: `${cause}. Open the details to see what happened, then reply here to try again.`, detail };
+}
+
 // src/sandbox/recipe-diff.ts
 var DEFAULT_SERVICE_WAIT = 60;
 var DEFAULT_DAEMON_WAIT = 90;
@@ -22035,7 +22415,7 @@ function failureSentence(f) {
 }
 function buildRepairInput(failure, recipe) {
   return [
-    "# The test machine does not start",
+    "# The sandbox does not start",
     "",
     failureSentence(failure),
     "",
@@ -22062,7 +22442,8 @@ var WHAT_FAILED = {
   seed: "filling it with starting data failed"
 };
 function whatFailed(f) {
-  return `${WHAT_FAILED[f.stage]}${f.subject ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : ""}`;
+  const named = f.subject && f.stage !== "setup" && f.stage !== "seed" && !looksTechnical(f.subject) ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : "";
+  return `${WHAT_FAILED[f.stage]}${named}`;
 }
 function repairingSentence(f, attempt, of) {
   return `Your app's sandbox didn't start: ${whatFailed(f)}. The factory is fixing the sandbox now, try ${attempt} of ${of}.`;
@@ -22120,10 +22501,8 @@ function renderRepairPrBody(input) {
 var CHAT_BUSY = "The sandbox is already being fixed by another run. Reply here to try again once that is done.";
 function chatGaveUp(input) {
   const tried = input.tried.length === 0 ? "I did not get as far as changing anything." : `I tried ${input.tried.length} fix${input.tried.length === 1 ? "" : "es"}: ${input.tried.map((t) => t.replace(/\s+/g, " ").slice(0, 200)).join("; ")}.`;
-  const todo = input.ownerNote ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.` : "One thing to do: open `.factory/sandbox/sandbox.json`, fix the step named above by hand, then reply here to try again.";
-  const said = input.failure.detail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
-  const cause = said ? `The last thing it said was: "${said.slice(0, 200)}".` : "";
-  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, cause, tried, todo].filter(Boolean).join(" ");
+  const todo = input.ownerNote ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.` : "One thing to do: open the sandbox recipe (the file sandbox.json in the .factory/sandbox folder), fix the step named above by hand, then reply here to try again.";
+  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, tried, todo].filter(Boolean).join(" ");
 }
 
 // src/sandbox/repair.ts
@@ -22155,7 +22534,7 @@ function loadRepairPrompt(repoDir) {
   for (const p of [join15(repoDir, ".factory", "prompts", "sandbox-repair.md"), join15(repoDir, "templates", "prompts", "sandbox-repair.md")]) {
     if (existsSync8(p)) return readFileSync7(p, "utf8").trim();
   }
-  return 'Fix whatever stops the test machine from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"...","owner_setup_needed":null}.';
+  return 'Fix whatever stops the sandbox from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"...","owner_setup_needed":null}.';
 }
 function watchChanges(dir, onChange) {
   let seen = "";
@@ -22210,7 +22589,8 @@ async function restartOriginal(input, pr, attempt, of) {
       status: "escalated",
       waiting: null,
       repair: { state: "gave_up", attempt, of },
-      blocked_reason: `The sandbox was fixed, but the work could not be started again: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`
+      blocked_reason: `The sandbox was fixed, but the work could not be started again. ${plainReason(err, [], { fallbackCause: "GitHub would not start the run" }).reason}`,
+      blocked_detail: plainReason(err).detail
     }));
     return false;
   }
@@ -22433,10 +22813,10 @@ var DataRefStore = class {
    * without a word.
    */
   async fetchHead() {
-    const git2 = this.git();
-    if (git2 !== null) {
+    const git3 = this.git();
+    if (git3 !== null) {
       try {
-        return await git2.head(this.ref);
+        return await git3.head(this.ref);
       } catch (e) {
         this.gh.dropGitData(e.message);
       }
@@ -22773,7 +23153,7 @@ var DataRefStore = class {
 // src/live/live-publisher.ts
 var MAX_CHECK_SUMMARY_BYTES = 48 * 1024;
 var MAX_LIVE_LINES = 80;
-var HEARTBEAT_MS = 3e4;
+var HEARTBEAT_MS2 = 3e4;
 function capCheckSummary(markdown, maxBytes = MAX_CHECK_SUMMARY_BYTES) {
   const buf = Buffer.from(markdown, "utf8");
   if (buf.length <= maxBytes) return markdown;
@@ -22789,7 +23169,7 @@ var LivePublisher = class {
     if (opts.kind === "work") {
       this.heartbeat = setInterval(() => {
         void this.flush();
-      }, HEARTBEAT_MS);
+      }, HEARTBEAT_MS2);
       this.heartbeat.unref();
     }
   }
@@ -22809,6 +23189,7 @@ var LivePublisher = class {
   step;
   startedAt = (/* @__PURE__ */ new Date()).toISOString();
   heartbeat;
+  lastStepKey;
   get refName() {
     return this.liveRef;
   }
@@ -22819,7 +23200,22 @@ var LivePublisher = class {
     if (maxAttempts !== void 0) this.maxAttempts = maxAttempts;
     this.pushLine({ at: (/* @__PURE__ */ new Date()).toISOString(), kind: "stage", text: stage }, this.spentUsd);
   }
+  /**
+   * One line about one recipe item (a setup command, a service, a daemon, a check). A later line about the same item
+   * replaces the earlier one while it is the newest, so a long step shows its progress without filling the list.
+   */
+  pushStep(key, text) {
+    const line = { at: (/* @__PURE__ */ new Date()).toISOString(), kind: "stage", text };
+    if (this.lastStepKey === key && this.lines.length > 0) {
+      this.lines = [...this.lines.slice(0, -1), line];
+      this.scheduleFlush();
+      return;
+    }
+    this.pushLine(line, this.spentUsd);
+    this.lastStepKey = key;
+  }
   pushLine(line, spentUsd) {
+    this.lastStepKey = void 0;
     this.spentUsd = spentUsd;
     if (line.kind === "text") this.streamingMarkdown = line.text;
     if (line.kind !== "text" || this.opts.kind === "work") {
@@ -23287,7 +23683,7 @@ async function runSandboxRepairItem(opts) {
   };
   const waitingOn = { store, original: marker.original };
   if (!hasHarnessAuth(harness)) {
-    const reason = `No credentials found for the ${harness.driver} harness, so the sandbox cannot be fixed. One thing to do: run \`./.factory/bin/bsf connect\`, then reply here to try again.`;
+    const reason = `The factory has no login for the coding tool it is set to use, so it cannot fix the sandbox. One thing to do: connect the tool again, then reply here to try again.`;
     await stopOriginal(waitingOn, "blocked", reason);
     return await finish({ status: "blocked", blocked_reason: reason }, "blocked", 0);
   }
@@ -23323,9 +23719,10 @@ async function runSandboxRepairItem(opts) {
     });
     return await finish(itemPatch(outcome), outcome.kind === "gave_up" ? "failed" : "passed", outcome.spentUsd);
   } catch (err) {
-    const reason = `The fix for the sandbox stopped on an error: ${redactValues(err instanceof Error ? err.message : String(err), secrets).slice(0, 300)}. One thing to do: reply here to try again.`;
+    const why = plainReason(err, secrets, { fallbackCause: "The fix for the sandbox stopped on an error" });
+    const reason = `The fix for the sandbox stopped on an error. ${why.reason}`;
     await stopOriginal(waitingOn, "escalated", reason).catch(() => void 0);
-    await finish({ status: "escalated", blocked_reason: reason }, "failed", 0).catch(() => void 0);
+    await finish({ status: "escalated", blocked_reason: reason, ...why.detail ? { blocked_detail: why.detail } : {} }, "failed", 0).catch(() => void 0);
     throw err;
   } finally {
     await live.close();
@@ -23383,8 +23780,8 @@ async function startQueuedRuns(opts) {
     try {
       await send(opts.gh, ref, item, mode);
     } catch (err) {
-      const reason = `The run could not be started: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`;
-      await opts.store.saveWorkAndRun({ ...rest, status: "escalated", waiting: null, blocked_reason: reason, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+      const why = plainReason(err, [], { fallbackCause: "GitHub would not start the run" });
+      await opts.store.saveWorkAndRun({ ...rest, status: "escalated", waiting: null, blocked_reason: `The run could not be started. ${why.reason}`, ...why.detail ? { blocked_detail: why.detail } : {}, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
       continue;
     }
     active += 1;
@@ -23431,29 +23828,39 @@ function formatPipelineLabel(pipeline) {
       return "Merge conflict resolution";
   }
 }
-function formatGateCell(verdict, role, gates) {
-  if (verdict === "pass") {
-    return { status: "Passed", note: role === "verifier" ? "Independent blind verification passed" : "All matching checks passed" };
-  }
-  if (verdict === "fail") {
-    return { status: "Failed", note: role === "verifier" ? "Verifier found an issue on the built artifact" : "Check reported a failure" };
-  }
-  if (verdict === "blocked") {
-    return { status: "Blocked", note: "Needs owner setup or external action" };
-  }
-  if (verdict === "skip") {
-    if (role === "formal" && gates.static !== "pass") {
-      return { status: "Not reached", note: "Stopped at static checks" };
+var GUARDRAIL_ROWS = [
+  { key: "static", name: "Project checks and rules", passed: "Every project check and rule that applies passed.", failed: "A project check or rule failed." },
+  { key: "formal", name: "Proved rules", passed: "Every rule that is proved by a checker passed.", failed: "A proved rule failed." },
+  { key: "prose", name: "Written rules", passed: "A reviewer agent read the changes against the written rules and found no break.", failed: "A written rule was broken." }
+];
+function ranRows(input) {
+  const last = input.attempts[input.attempts.length - 1];
+  const tries = input.attempts.length;
+  const built = last?.builder_complete === true;
+  const rows = [
+    {
+      name: "Build",
+      result: built ? "Done" : tries === 0 ? "Did not run" : "Did not finish",
+      note: tries === 0 ? "Nothing was built." : `${tries} ${tries === 1 ? "try" : "tries"}${built ? "." : ", and the last one did not say it was finished."}`
     }
-    if (role === "prose" && (gates.static !== "pass" || gates.formal === "fail" || gates.formal === "blocked")) {
-      return { status: "Not reached", note: "Stopped at an earlier check" };
-    }
-    if (role === "verifier" && (gates.static !== "pass" || gates.formal === "fail" || gates.prose === "fail")) {
-      return { status: "Not reached", note: "Stopped before blind verification" };
-    }
-    return { status: "Skipped", note: "No matching rules or files" };
+  ];
+  for (const g of GUARDRAIL_ROWS) {
+    const verdict = input.gates[g.key];
+    const count = input.ran?.[g.key];
+    const ranIt = verdict === "pass" ? count === void 0 ? true : count > 0 : verdict === "fail" || verdict === "blocked";
+    if (!ranIt) continue;
+    rows.push({ name: g.name, result: verdict === "pass" ? "Passed" : verdict === "blocked" ? "Needs you" : "Failed", note: verdict === "pass" ? g.passed : g.failed });
   }
-  return { status: "Skipped", note: "Not yet run" };
+  const check = input.gates.verifier;
+  rows.push({
+    name: "Check",
+    result: check === "pass" ? "Passed" : check === "fail" ? "Found a problem" : check === "blocked" ? "Needs you" : "Did not run",
+    note: check === "pass" ? "A second agent checked the work on its own and it held up." : check === "fail" ? "A second agent checked the work on its own and found a problem." : check === "blocked" ? "The second agent could not finish without something from you." : "The second agent did not get to check the work."
+  });
+  return rows;
+}
+function ranLine(input) {
+  return ranRows(input).map((r) => `${r.name}: ${r.result}`).join(" \xB7 ");
 }
 function renderTopBanner(input) {
   const metaParts = [
@@ -23466,10 +23873,15 @@ function renderTopBanner(input) {
     metaParts.push(`${f} ${f === 1 ? "file" : "files"} (\`+${input.diffStat.insertions}\` / \`-${input.diffStat.deletions}\`)`);
   }
   const metaLine = metaParts.join(" \xB7 ");
+  const stacked = input.stackedOn ? [">", `> This builds on #${input.stackedOn.pr} and will move to ${input.defaultBranch ?? "the main branch"} when #${input.stackedOn.pr} merges.`] : [];
+  if (input.outcome === "paused") {
+    return ["> [!NOTE]", `> **Paused** \u2014 ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
+  }
   if (input.outcome === "passed") {
     return [
       "> [!TIP]",
-      `> **Ready for review** \u2014 ${metaLine}`
+      `> **Ready for review** \u2014 ${metaLine}`,
+      ...stacked
     ].join("\n");
   }
   if (input.outcome === "blocked") {
@@ -23481,6 +23893,7 @@ function renderTopBanner(input) {
     if (reason2) {
       lines2.push(">", ...reason2.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
     }
+    lines2.push(...stacked);
     return lines2.join("\n");
   }
   const lines = [
@@ -23491,6 +23904,7 @@ function renderTopBanner(input) {
   if (reason) {
     lines.push(">", ...reason.split(/\r?\n/).map((l) => `> ${l}`.trimEnd()));
   }
+  lines.push(...stacked);
   return lines.join("\n");
 }
 function renderFallbackBrief(input) {
@@ -23533,21 +23947,15 @@ function renderFallbackBrief(input) {
 function renderFooter(input) {
   const dash = normalizeDashboardUrl(input.dashboardUrl);
   const runUrl = buildDashboardRunUrl(dash, input.runId);
-  const staticRow = formatGateCell(input.gates.static, "static", input.gates);
-  const formalRow = formatGateCell(input.gates.formal, "formal", input.gates);
-  const proseRow = formatGateCell(input.gates.prose, "prose", input.gates);
-  const verifierRow = formatGateCell(input.gates.verifier, "verifier", input.gates);
+  const rows = ranRows(input);
   const lines = [
     "---",
     "",
-    "### Checks & Verification",
+    "### What ran",
     "",
-    "| Check | Status | Notes |",
+    "| Step | Result | What it means |",
     "| :--- | :--- | :--- |",
-    `| Static guardrails & tests | **${staticRow.status}** | ${staticRow.note} |`,
-    `| Formal guardrails | **${formalRow.status}** | ${formalRow.note} |`,
-    `| Prose guardrails | **${proseRow.status}** | ${proseRow.note} |`,
-    `| Independent blind verifier | **${verifierRow.status}** | ${verifierRow.note} |`
+    ...rows.map((r) => `| ${r.name} | **${r.result}** | ${r.note} |`)
   ];
   const links = [
     `[Full Run, Attempt History & Proof Media](${runUrl})`
@@ -23602,6 +24010,149 @@ function renderDefinitionEditPrBody(input) {
     "",
     `**Details:** ${links.join(" \xB7 ")}`
   ].join("\n");
+}
+
+// src/work/pause.ts
+var MAX_PAUSE_HITS = 5;
+var MAX_PAUSE_MS = 24 * 36e5;
+var TOOL_NAME = {
+  "claude-code": "Claude",
+  codex: "Codex",
+  copilot: "Copilot",
+  antigravity: "Antigravity",
+  opencode: "The coding tool"
+};
+function decidePause(opts) {
+  const keep = opts.prev !== void 0 && !opts.progressed;
+  const hits = keep ? opts.prev.hits + 1 : 1;
+  const firstHitAt = keep ? opts.prev.first_hit_at : opts.now.toISOString();
+  const stop = stopReason(opts.driver, hits, firstHitAt, opts.now);
+  if (stop !== null) return { kind: "stop", reason: stop };
+  const until = resumeAt(opts.limit, hits, opts.now);
+  return { kind: "pause", paused: { until, reason_plain: pausedSentence(opts.driver, until, opts.now), hits, first_hit_at: firstHitAt } };
+}
+function stopReason(driver, hits, firstHitAt, now) {
+  const tool = TOOL_NAME[driver];
+  if (hits >= MAX_PAUSE_HITS) {
+    return `${tool}'s usage limit stopped this ${MAX_PAUSE_HITS} times in a row without it getting anywhere, so the factory stopped waiting. One thing to do: check how much of your ${tool} plan is left, or pick another tool in Settings, then reply here to start again.`;
+  }
+  if (now.getTime() - Date.parse(firstHitAt) > MAX_PAUSE_MS) {
+    return `${tool}'s usage limit has been reached for more than a day, so the factory stopped waiting. One thing to do: check how much of your ${tool} plan is left, or pick another tool in Settings, then reply here to start again.`;
+  }
+  return null;
+}
+function dueAt(item) {
+  if (item.paused.until !== null) return Date.parse(item.paused.until);
+  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(item.paused.hits, 1), GROWING_GAPS_HOURS.length) - 1];
+  return Date.parse(item.updated_at) + gap * 36e5;
+}
+
+// src/work/stack.ts
+import { execFileSync as execFileSync7 } from "node:child_process";
+function git2(cwd, args) {
+  return execFileSync7("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
+}
+function gitOk(cwd, args) {
+  try {
+    execFileSync7("git", args, { cwd, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function tipOf(repoDir, branch) {
+  for (const ref of [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]) {
+    try {
+      return git2(repoDir, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+    } catch {
+    }
+  }
+  return null;
+}
+async function findStackedOn(opts) {
+  let open = [];
+  try {
+    const got = await opts.gh.get(`repos/${opts.gh.repo}/pulls?state=open&per_page=100`, { paginate: true });
+    if (!Array.isArray(got)) return null;
+    open = got;
+  } catch {
+    return null;
+  }
+  const defaultTip = tipOf(opts.repoDir, opts.defaultBranch);
+  const head = git2(opts.repoDir, ["rev-parse", "HEAD"]);
+  const found = [];
+  for (const p of open) {
+    const ref = p.head.ref;
+    if (ref === opts.workBranch || ref === opts.defaultBranch) continue;
+    if (p.head.repo?.full_name !== void 0 && p.head.repo.full_name !== opts.gh.repo) continue;
+    const tip = tipOf(opts.repoDir, ref);
+    if (tip === null || tip === head) continue;
+    if (!gitOk(opts.repoDir, ["merge-base", "--is-ancestor", tip, head])) continue;
+    if (defaultTip !== null && gitOk(opts.repoDir, ["merge-base", "--is-ancestor", tip, defaultTip])) continue;
+    let distance = Number.MAX_SAFE_INTEGER;
+    try {
+      distance = Number(git2(opts.repoDir, ["rev-list", "--count", `${tip}..${head}`]));
+    } catch {
+    }
+    found.push({ pr: p.number, branch: ref, distance });
+  }
+  found.sort((a, b) => a.distance - b.distance || b.pr - a.pr);
+  const top = found[0];
+  return top ? { pr: top.pr, branch: top.branch } : null;
+}
+async function retargetChildren(opts) {
+  let open = [];
+  try {
+    const got = await opts.gh.get(`repos/${opts.gh.repo}/pulls?state=open&base=${encodeURIComponent(opts.mergedBranch)}&per_page=100`);
+    if (!Array.isArray(got)) return [];
+    open = got;
+  } catch {
+    return [];
+  }
+  const moved = [];
+  for (const p of open) {
+    try {
+      await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${p.number}`, { base: opts.defaultBranch });
+      moved.push(p.number);
+    } catch {
+    }
+  }
+  return moved;
+}
+function diffStatAgainst(repoDir, baseBranch, fallbackSha) {
+  let from = fallbackSha;
+  const baseTip = tipOf(repoDir, baseBranch);
+  if (baseTip !== null) {
+    try {
+      from = git2(repoDir, ["merge-base", baseTip, "HEAD"]);
+    } catch {
+    }
+  }
+  const short = git2(repoDir, ["diff", "--shortstat", `${from}..HEAD`]);
+  const files = /(\d+)\s+files?\s+changed/.exec(short);
+  if (!files) return { stat: null, from };
+  return {
+    from,
+    stat: {
+      filesChanged: Number(files[1] ?? 0),
+      insertions: Number(/(\d+)\s+insertions?\(\+\)/.exec(short)?.[1] ?? 0),
+      deletions: Number(/(\d+)\s+deletions?\(-\)/.exec(short)?.[1] ?? 0),
+      summaryLine: short.trim()
+    }
+  };
+}
+async function githubDiffStat(gh, pr) {
+  try {
+    const p = await gh.get(`repos/${gh.repo}/pulls/${pr}`);
+    if (typeof p.changed_files !== "number" || typeof p.additions !== "number" || typeof p.deletions !== "number") return null;
+    if (p.changed_files === 0 && p.additions === 0 && p.deletions === 0) return null;
+    return { filesChanged: p.changed_files, insertions: p.additions, deletions: p.deletions };
+  } catch {
+    return null;
+  }
+}
+function sameStat(a, b) {
+  return a !== null && b !== null && a.filesChanged === b.filesChanged && a.insertions === b.insertions && a.deletions === b.deletions;
 }
 
 // src/work/pr-presenter.ts
@@ -23881,7 +24432,7 @@ function buildTournamentVerifierSection(candA, candB) {
 
 // src/work/work-loop.ts
 function gitOut2(cwd, args) {
-  return execFileSync7("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
+  return execFileSync8("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 function classifyMediaKind(filename) {
   const ext2 = extname(filename).toLowerCase();
@@ -23916,17 +24467,12 @@ function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
   }
   return { records, uploads };
 }
-function parseShortStat(shortstat) {
-  const filesMatch = /(\d+)\s+files?\s+changed/.exec(shortstat);
-  if (!filesMatch) return null;
-  const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(shortstat);
-  const delMatch = /(\d+)\s+deletions?\(-\)/.exec(shortstat);
-  return {
-    filesChanged: Number(filesMatch[1] ?? 0),
-    insertions: Number(insMatch?.[1] ?? 0),
-    deletions: Number(delMatch?.[1] ?? 0),
-    summaryLine: shortstat.trim()
-  };
+function remoteBranchTip(repoDir, branch) {
+  try {
+    return gitOut2(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}^{commit}`]) || null;
+  } catch {
+    return null;
+  }
 }
 function loadPromptTemplate(repoDir, name) {
   for (const p of [join19(repoDir, ".factory", "prompts", name), join19(repoDir, "templates", "prompts", name)]) {
@@ -23969,8 +24515,8 @@ async function runOneWorkItem(opts) {
     }
     return await superviseWorkItem(opts);
   } catch (err) {
-    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 600).replace(/\.+$/, "");
-    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason }).catch(() => false);
+    const why = plainReason(err);
+    await markWorkItemAborted({ gh: opts.gh, workItemId: opts.workItemId, reason: why.reason, ...why.detail ? { detail: why.detail } : {} }).catch(() => false);
     throw err;
   }
 }
@@ -23984,10 +24530,15 @@ async function superviseWorkItem(opts) {
   const guardrails = loadGuardrails(opts.repoDir);
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
   const stored = await store.readWorkItem(opts.workItemId);
-  const item = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
-  if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  const cleaned = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
+  if (!cleaned) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
+  const prevPaused = cleaned.paused;
+  const item = prevPaused ? (({ paused: _p, ...rest }) => rest)(cleaned) : cleaned;
   if (item.status === "dropped") throw new Error(`Work item ${opts.workItemId} was dropped, so it does not run.`);
   const mode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
+  const resuming = mode === "resume";
+  const restoresSession = mode === "pr-revision" || resuming;
+  const tournamentFlow = mode === "tournament" || resuming && item.dispatch_mode === "tournament" && !item.builder_session_id;
   const harness = resolveHarness(config, process.env, opts.anthropicApiKey);
   const metered = harness.billingMode === "api";
   const budget = await store.readBudget(startedAt);
@@ -24035,15 +24586,35 @@ async function superviseWorkItem(opts) {
   mkdirSync10(builderHome, { recursive: true });
   mkdirSync10(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
+  supervisor.setStepSink((key, text) => live.pushStep(key, text));
   const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads = [];
   const attempts = [];
   let totalSpent = 0;
-  let builderSessionId = mode === "pr-revision" ? item.builder_session_id ?? null : null;
+  let builderSessionId = restoresSession ? item.builder_session_id ?? null : null;
   let finalOutcome = "failed";
   let lastGates = { static: "skip", formal: "skip", prose: "skip", verifier: "skip" };
+  let lastRan;
   let blockedReason = null;
+  let blockedDetail = null;
+  const setBlocked = (raw) => {
+    const r = plainReason(raw, forbiddenSecrets);
+    blockedReason = r.reason;
+    blockedDetail = r.detail;
+  };
+  let pausedInfo = null;
+  const handleLimit = (limit2, progressed) => {
+    const decision = decidePause({ prev: prevPaused, limit: limit2, driver: harness.driver, progressed, now: /* @__PURE__ */ new Date() });
+    if (decision.kind === "stop") {
+      blockedReason = decision.reason;
+      blockedDetail = null;
+      finalOutcome = "blocked";
+    } else {
+      pausedInfo = decision.paused;
+      finalOutcome = "paused";
+    }
+  };
   let cancelled = false;
   const abortController = new AbortController();
   const onSignal = () => {
@@ -24096,13 +24667,15 @@ async function superviseWorkItem(opts) {
     });
     void reapStaleLiveRefs(opts.gh).catch(() => 0);
     if (!hasHarnessAuth(harness)) {
-      blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
+      blockedReason = `The factory has no login for the coding tool it is set to use (${harness.driver}). One thing to do: connect the tool again, then reply here to try again.`;
+      blockedDetail = `No credentials were found for the ${harness.driver} harness. Run bsf connect, or set FACTORY_HARNESS_AUTH in the repository secrets.`;
       finalOutcome = "blocked";
     } else {
       live.setStage("Starting the sandbox", void 0, void 0, "sandbox");
       await live.flush();
+      const savedBranch = restoresSession ? remoteBranchTip(opts.repoDir, workBranch) : null;
       try {
-        gitOut2(opts.repoDir, ["checkout", "-B", workBranch]);
+        gitOut2(opts.repoDir, savedBranch ? ["checkout", "-B", workBranch, savedBranch] : ["checkout", "-B", workBranch]);
       } catch {
       }
       try {
@@ -24155,8 +24728,10 @@ async function superviseWorkItem(opts) {
         };
       }
     }
-    if (mode === "pr-revision" && builderSessionId && item.latest_session_run_id) {
+    if (restoresSession && builderSessionId && !item.latest_session_run_id) builderSessionId = null;
+    if (restoresSession && builderSessionId && item.latest_session_run_id) {
       const rawB64 = await store.media.read(`runs/${item.latest_session_run_id}/sessions/builder-session.jsonl.gz`).catch(() => null);
+      if (!rawB64) builderSessionId = null;
       if (rawB64) {
         try {
           const restored = unsealSessionBlob(Buffer.from(rawB64, "base64"), opts.appPrivateKey);
@@ -24174,15 +24749,17 @@ async function superviseWorkItem(opts) {
       const storedFb = await store.data.readJson(`feedback/${item.id}.json`).catch(() => null);
       if (storedFb?.feedback) feedbackForNextAttempt = storedFb.feedback;
     }
-    let lastCleanSha = baseSha;
+    const startHead = gitOut2(opts.repoDir, ["rev-parse", "HEAD"]);
+    let lastCleanSha = startHead;
     let winnerCandidate = null;
     let autoMerged = false;
-    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && !cancelled; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && finalOutcome !== "paused" && !cancelled; attempt++) {
       const attemptStart = Date.now();
-      if (mode === "tournament" && attempt === 1) {
+      if (tournamentFlow && attempt === 1) {
         live.setStage("Two builders are each building it", attempt, maxAttempts, "build");
         await live.flush();
         const createdWorktrees = [];
+        let tournamentLimit = null;
         const runOneCandidate = async (candidate) => {
           const wtDir = join19(scratchRoot, `tournament-${candidate}`);
           const cHome = join19(scratchRoot, `tournament-home-${candidate}`);
@@ -24209,6 +24786,7 @@ ${cEnvSheet}`;
             onLiveEvent: (ev, s) => live.pushLine({ ...ev, text: `[${candidate}] ${ev.text}` }, totalSpent + s)
           });
           const bRes = readBuilderResult(cOut, bOut.finalText);
+          if (bOut.limit && !existsSync11(join19(cOut, "result.json"))) tournamentLimit = bOut.limit;
           const bMedia = collectMediaFiles(cOut, "builder", runId, 1, sandboxSecrets);
           const trajPath = `runs/${runId}/trajectories/builder-${candidate.toLowerCase()}-attempt-1.jsonl.gz`;
           const status = gitOut2(wtDir, ["status", "--porcelain"]);
@@ -24311,6 +24889,10 @@ ${(r.result.stderr || r.result.stdout).slice(0, 1e3)}`);
           mediaUploads.push({ path: resA.outcome.trajectoryPath, bytes: resA.trajGz });
           mediaUploads.push({ path: resB.outcome.trajectoryPath, bytes: resB.trajGz });
           mediaUploads.push(...resA.media.uploads, ...resB.media.uploads);
+          if (tournamentLimit) {
+            handleLimit(tournamentLimit, false);
+            break;
+          }
           const sel = selectTournamentOutcome(resA.outcome, resB.outcome);
           if (sel.mode === "both_failed") {
             feedbackForNextAttempt = sel.selected.failureSummary;
@@ -24366,6 +24948,12 @@ ${sel.selected.failureSummary}`,
             onLiveEvent: (ev, s) => live.pushLine(ev, totalSpent + s)
           });
           totalSpent += vRun.spentUsd;
+          if (vRun.limit && !existsSync11(join19(judgeOutDir, "result.json"))) {
+            gitOut2(opts.repoDir, ["reset", "--hard", sel.selected.sha]);
+            lastCleanSha = sel.selected.sha;
+            handleLimit(vRun.limit, true);
+            break;
+          }
           const vRes = readVerifierResult(judgeOutDir, vRun.finalText);
           const vMedia = collectMediaFiles(judgeOutDir, "verifier", runId, 1, sandboxSecrets);
           mediaUploads.push(...vMedia.uploads);
@@ -24395,7 +24983,7 @@ ${sel.selected.failureSummary}`,
             break;
           }
           if (vRes.verdict === "blocked") {
-            blockedReason = vRes.owner_setup_needed ?? vRes.breakdown;
+            setBlocked(vRes.owner_setup_needed ?? vRes.breakdown);
             finalOutcome = "blocked";
             break;
           }
@@ -24414,8 +25002,10 @@ ${sel.selected.failureSummary}`,
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
       live.setStage(`Building, try ${attempt} of ${maxAttempts}`, attempt, maxAttempts, "build");
       await live.flush();
+      const carryOn = resuming && attempt === 1 ? "Your earlier work stopped because a usage limit was reached. The work you did is saved on this branch. Carry on where you left off and finish the task." : "";
       const prompt = [
         builderSessionId ? "" : item.spec_markdown,
+        carryOn,
         feedbackForNextAttempt ? `## Defects / Feedback to Fix (Attempt ${attempt})
 
 ${feedbackForNextAttempt}` : "",
@@ -24453,11 +25043,43 @@ ${feedbackForNextAttempt}` : "",
       const builderTrajPath = `runs/${runId}/trajectories/builder-attempt-${attempt}.jsonl.gz`;
       mediaUploads.push({ path: builderTrajPath, bytes: builderOut.trajectoryGz });
       rmSync10(join19(opts.repoDir, ".bsf-budget"), { force: true });
+      if (builderOut.limit && !existsSync11(join19(attemptOut, "result.json")) && !cancelled) {
+        const dirty = gitOut2(opts.repoDir, ["status", "--porcelain"]) !== "";
+        const moved = dirty || gitOut2(opts.repoDir, ["rev-parse", "HEAD"]) !== startHead;
+        handleLimit(builderOut.limit, moved);
+        if (dirty) {
+          gitOut2(opts.repoDir, ["add", "-A"]);
+          gitOut2(opts.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [work so far, waiting for a usage limit]`]);
+          const sofar = gitOut2(opts.repoDir, ["diff", "--name-only", `${baseSha}..HEAD`]).split(/\r?\n/).filter(Boolean);
+          const unsafe = !checkDiffPolicy(sofar, item.pipeline, policy).ok || scanDiffForSecrets(gitOut2(opts.repoDir, ["diff", `${baseSha}..HEAD`]), forbiddenSecrets).length > 0;
+          if (unsafe) {
+            try {
+              gitOut2(opts.repoDir, ["reset", "--hard", lastCleanSha]);
+            } catch {
+            }
+          }
+        }
+        const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
+        attempts.push({
+          attempt,
+          builder_report: builderResult.report,
+          builder_complete: false,
+          gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" },
+          verifier_verdict: "skip",
+          verifier_breakdown: note,
+          steer_notes_delivered: [...builderOut.deliveredSteers],
+          media: builderMedia.records,
+          trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round(builderOut.spentUsd * 100) / 100,
+          duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
+        });
+        break;
+      }
       const harnessErr = classifyHarnessError(harness.driver, `${builderOut.finalText}
 ${builderOut.stderr}
-${builderResult.report}`);
+${builderResult.report}`, { includeLimit: false });
       if (builderResult.owner_setup_needed || harnessErr) {
-        blockedReason = harnessErr ?? builderResult.owner_setup_needed ?? "Owner setup needed.";
+        setBlocked(harnessErr ?? builderResult.owner_setup_needed ?? "The factory needs something from you before it can go on.");
         finalOutcome = "blocked";
         attempts.push({
           attempt,
@@ -24466,7 +25088,7 @@ ${builderResult.report}`);
           owner_setup_needed: blockedReason,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "blocked" },
           verifier_verdict: "blocked",
-          verifier_breakdown: blockedReason,
+          verifier_breakdown: blockedReason ?? "",
           steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
@@ -24548,6 +25170,7 @@ ${feedbackForNextAttempt}`,
       const staticOk = checksRes.ok && staticGr.ok;
       const formalGr = staticOk ? await runFormalGuardrails(opts.repoDir, changedFiles, guardrails, supervisor.sandboxEnv, supervisor.secrets) : { ok: false, ran: 0, failures: [] };
       const proseGr = staticOk && formalGr.ok ? await runProseGuardrails({ repoDir: opts.repoDir, changedFiles, list: guardrails, harness, model: config.models.prose }) : { ok: false, ran: 0, failures: [] };
+      lastRan = { static: checksRes.results.length + staticGr.ran, formal: formalGr.ran, prose: proseGr.ran };
       if (!staticOk || !formalGr.ok || !proseGr.ok) {
         const failLines = [];
         for (const r of checksRes.results.filter((x) => x.result.code !== 0)) {
@@ -24624,6 +25247,23 @@ ${f.detail}`);
         }
       }
       totalSpent += verifierOutRun.spentUsd;
+      if (verifierOutRun.limit && !existsSync11(join19(verifierOut, "result.json"))) {
+        handleLimit(verifierOutRun.limit, true);
+        attempts.push({
+          attempt,
+          builder_report: builderResult.report,
+          builder_complete: builderResult.complete,
+          gates: { static: "pass", formal: formalGr.ran === 0 ? "skip" : "pass", prose: proseGr.ran === 0 ? "skip" : "pass", verifier: "skip" },
+          verifier_verdict: "skip",
+          verifier_breakdown: pausedInfo?.reason_plain ?? blockedReason ?? "",
+          steer_notes_delivered: [...builderOut.deliveredSteers],
+          media: builderMedia.records,
+          trajectories: { builder: builderTrajPath },
+          cost_usd: Math.round((builderOut.spentUsd + verifierOutRun.spentUsd) * 100) / 100,
+          duration_sec: Math.round((Date.now() - attemptStart) / 1e3)
+        });
+        break;
+      }
       const verifierResult = readVerifierResult(verifierOut, verifierOutRun.finalText);
       const verifierMedia = collectMediaFiles(verifierOut, "verifier", runId, attempt, sandboxSecrets);
       mediaUploads.push(...verifierMedia.uploads);
@@ -24653,7 +25293,7 @@ ${f.detail}`);
         break;
       }
       if (verifierResult.verdict === "blocked") {
-        blockedReason = verifierResult.owner_setup_needed ?? verifierResult.breakdown;
+        setBlocked(verifierResult.owner_setup_needed ?? verifierResult.breakdown);
         finalOutcome = "blocked";
         break;
       }
@@ -24679,14 +25319,33 @@ ${f.detail}`);
     let prNumber = item.pr;
     let presenterSummary = null;
     const presenterMedia = [];
+    const isPause = finalOutcome === "paused" && pausedInfo !== null;
+    let stack = item.stacked_on ?? null;
     if (!cancelled && headSha !== baseSha) {
+      const repoInfo = await opts.gh.get(`repos/${opts.gh.repo}`).catch(() => null);
+      const defaultBranch = typeof repoInfo?.default_branch === "string" && repoInfo.default_branch !== "" ? repoInfo.default_branch : baseBranch;
+      stack = await findStackedOn({ gh: opts.gh, repoDir: opts.repoDir, workBranch, defaultBranch });
+      const prBase = stack?.branch ?? defaultBranch;
+      if (isPause && pausedInfo) {
+        await store.saveWorkAndRun({
+          ...item,
+          status: await keepDropped(store, item.id, "queued"),
+          waiting: pausedInfo.reason_plain,
+          paused: pausedInfo,
+          dispatch_mode: tournamentFlow && !builderSessionId ? "tournament" : "standard",
+          branch: workBranch,
+          builder_session_id: builderSessionId,
+          blocked_reason: null,
+          ...stack ? { stacked_on: stack } : {},
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        }).catch(() => void 0);
+      }
       await pushToOrigin(opts.gh, opts.repoDir, workBranch);
-      const diffShortStat = gitOut2(opts.repoDir, ["diff", "--shortstat", `${baseSha}..HEAD`]);
-      const diffStat = parseShortStat(diffShortStat);
-      const diffStatText = gitOut2(opts.repoDir, ["diff", "--stat", `${baseSha}..HEAD`]);
+      const { stat: diffStat, from: diffFrom } = diffStatAgainst(opts.repoDir, prBase, baseSha);
+      const diffStatText = gitOut2(opts.repoDir, ["diff", "--stat", `${diffFrom}..HEAD`]);
       let diffExcerpt = "";
       try {
-        diffExcerpt = gitOut2(opts.repoDir, ["diff", `${baseSha}..HEAD`]);
+        diffExcerpt = gitOut2(opts.repoDir, ["diff", `${diffFrom}..HEAD`]);
       } catch {
         diffExcerpt = diffStatText;
       }
@@ -24698,14 +25357,14 @@ ${f.detail}`);
         return textExcerpt !== void 0 ? { media: m, textExcerpt } : { media: m };
       });
       const updatingExistingPr = prNumber !== null;
-      const presenter = await runPrPresenter({
+      const presenter = isPause ? null : await runPrPresenter({
         repoDir: opts.repoDir,
         repo: opts.gh.repo,
         runId,
         title: item.title,
         pipeline: item.pipeline,
         mode,
-        outcome: finalOutcome,
+        outcome: finalOutcome === "running" || finalOutcome === "paused" ? "failed" : finalOutcome,
         updatingExistingPr,
         specMarkdown: item.spec_markdown,
         diffStatText,
@@ -24739,17 +25398,21 @@ ${f.detail}`);
       }
       const allMediaForPr = [...collectedMedia, ...presenterMedia];
       const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt.getTime()) / 1e3));
-      const prBody = renderPrBody({
+      const bodyWith = (stat) => renderPrBody({
         repo: opts.gh.repo,
         runId,
         pipeline: item.pipeline,
-        outcome: finalOutcome,
+        outcome: finalOutcome === "running" ? "failed" : finalOutcome,
         gates: lastGates,
+        ...lastRan ? { ran: lastRan } : {},
         attempts,
         durationSec: elapsedSec,
         costUsd: Math.round(totalSpent * 100) / 100,
-        diffStat,
+        diffStat: stat,
         blockedReason,
+        pausedSentence: pausedInfo?.reason_plain ?? null,
+        stackedOn: stack ? { pr: stack.pr } : null,
+        defaultBranch,
         presenterMarkdown: presenter?.markdown ?? null,
         media: allMediaForPr,
         mediaCommitSha,
@@ -24757,12 +25420,14 @@ ${f.detail}`);
         actionsRunId: opts.actionsRunId ?? null,
         issue: item.issue
       });
+      const prBody = bodyWith(diffStat);
       const prTitle = presenter?.suggestedTitle ?? item.title;
       if (presenter?.markdown) {
         presenterSummary = presenter.markdown.replace(/^#+\s+.*$/gm, "").trim().slice(0, 1200);
       }
       if (prNumber) {
-        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody });
+        const baseChanged = (stack?.branch ?? null) !== (item.stacked_on?.branch ?? null);
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { title: prTitle, body: prBody, ...baseChanged ? { base: prBase } : {} });
         if (presenter?.revisionNote) {
           await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${prNumber}/comments`, {
             body: `**Revision update:**
@@ -24774,13 +25439,19 @@ ${presenter.revisionNote}`
         const pr = await opts.gh.send("POST", `repos/${opts.gh.repo}/pulls`, {
           title: prTitle,
           head: workBranch,
-          base: baseBranch,
+          base: prBase,
           body: prBody,
           draft: finalOutcome !== "passed"
         });
         prNumber = pr.number;
       }
-      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge;
+      if (prNumber !== null) {
+        const theirs = await githubDiffStat(opts.gh, prNumber);
+        if (theirs && !sameStat(theirs, diffStat)) {
+          await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNumber}`, { body: bodyWith(theirs) }).catch(() => void 0);
+        }
+      }
+      const mayAutoMerge = finalOutcome === "passed" && prNumber !== null && config.pipelines[item.pipeline].auto_merge && stack === null;
       if (mayAutoMerge && prNumber !== null) {
         try {
           await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${prNumber}/merge`, {
@@ -24788,6 +25459,7 @@ ${presenter.revisionNote}`
             commit_title: `${prTitle} (#${prNumber})`
           });
           autoMerged = true;
+          await retargetChildren({ gh: opts.gh, mergedBranch: workBranch, defaultBranch }).catch(() => []);
         } catch {
         }
       }
@@ -24818,7 +25490,7 @@ ${presenter.revisionNote}`
     };
     const nextItem = {
       ...item,
-      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : "escalated"),
+      status: await keepDropped(store, item.id, autoMerged ? "merged" : finalOutcome === "passed" ? "pr_open" : finalOutcome === "blocked" ? "blocked" : isPause ? "queued" : "escalated"),
       pr: prNumber,
       branch: workBranch,
       attempts: item.attempts + attempts.length,
@@ -24826,7 +25498,10 @@ ${presenter.revisionNote}`
       latest_session_run_id: sessionBlobPath ? runId : item.latest_session_run_id ?? null,
       builder_session_id: builderSessionId,
       blocked_reason: blockedReason,
-      updated_at: endedAt.toISOString()
+      updated_at: endedAt.toISOString(),
+      ...blockedDetail !== null ? { blocked_detail: blockedDetail } : {},
+      ...stack ? { stacked_on: stack } : {},
+      ...isPause && pausedInfo ? { waiting: pausedInfo.reason_plain, paused: pausedInfo, dispatch_mode: tournamentFlow && !builderSessionId ? "tournament" : "standard" } : {}
     };
     await store.recordSpend(totalSpent, endedAt);
     await store.saveWorkAndRun(nextItem, runDoc);
@@ -24836,21 +25511,29 @@ ${presenter.revisionNote}`
     const prPart = prNumber ? ` (PR #${prNumber})` : "";
     const cleanBlocked = (blockedReason ?? "setup required").trim().replace(/\.+$/, "");
     const costLabel = harness.billingMode === "subscription" ? `Included (~$${runDoc.cost_usd.toFixed(2)} est.)` : `$${runDoc.cost_usd.toFixed(2)}`;
-    const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 all checks and independent verification passed (${costLabel}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : finalOutcome === "cancelled" ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
-    await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
+    const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 the build finished and a second agent checked it (${costLabel}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : finalOutcome === "cancelled" ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
+    if (isPause && pausedInfo) {
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+    } else {
+      await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
+    }
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
         status: "completed",
-        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : "failure",
+        conclusion: finalOutcome === "passed" ? "success" : finalOutcome === "cancelled" ? "cancelled" : isPause ? "neutral" : "failure",
         completed_at: endedAt.toISOString(),
-        output: { title: finalOutcome === "passed" ? "Factory verification passed" : `Factory run ${finalOutcome}`, summary: renderGateBadges(lastGates) }
+        output: {
+          title: finalOutcome === "passed" ? "Factory verification passed" : isPause ? "Paused until the usage limit resets" : finalOutcome === "blocked" ? "The factory needs something from you" : "The factory run did not finish",
+          summary: isPause && pausedInfo ? pausedInfo.reason_plain : ranLine({ gates: lastGates, attempts, ...lastRan ? { ran: lastRan } : {}, outcome: finalOutcome === "running" ? "failed" : finalOutcome })
+        }
       }).catch(() => void 0);
     }
     return runDoc;
   } catch (err) {
     const endedAt = /* @__PURE__ */ new Date();
     const isCancelled = cancelled;
-    const errText2 = isCancelled ? "Run was cancelled before completion." : (err instanceof Error ? err.message : String(err)).slice(0, 600);
+    const why = isCancelled ? null : plainReason(err, forbiddenSecrets);
+    const errText2 = why === null ? "Run was cancelled before completion." : why.reason;
     const failedOutcome = isCancelled ? "cancelled" : "failed";
     const failedRun = {
       schema: "run/2",
@@ -24880,11 +25563,12 @@ ${presenter.revisionNote}`
       attempts: item.attempts + attempts.length,
       spent_usd: Math.round((item.spent_usd + totalSpent) * 100) / 100,
       blocked_reason: errText2,
+      ...why?.detail ? { blocked_detail: why.detail } : {},
       updated_at: endedAt.toISOString()
     };
     await store.recordSpend(totalSpent, endedAt).catch(() => void 0);
     await store.saveWorkAndRun(failedItem, failedRun).catch(() => void 0);
-    const replyText = isCancelled ? `**${item.title}** was cancelled before it finished. Reply here if you want to start a fresh run.` : `**${item.title}** stopped unexpectedly: ${errText2}. Reply here to retry or adjust the plan.`;
+    const replyText = isCancelled ? `**${item.title}** was cancelled before it finished. Reply here if you want to start a fresh run.` : `**${item.title}** stopped unexpectedly. ${errText2} Reply here to retry or adjust the plan.`;
     await postChatSummary(endedAt, failedRun, "failed", item.pr, errText2, replyText, []);
     if (checkRunId) {
       await opts.gh.send("PATCH", `repos/${opts.gh.repo}/check-runs/${checkRunId}`, {
@@ -24917,6 +25601,8 @@ async function markWorkItemAborted(opts) {
     ...item,
     status: "escalated",
     blocked_reason: opts.reason,
+    ...opts.detail ? { blocked_detail: opts.detail } : {},
+    waiting: null,
     updated_at: now
   });
   await reapStaleLiveRefs(opts.gh, { workItem: opts.workItemId }).catch(() => 0);
@@ -24934,7 +25620,7 @@ async function markWorkItemAborted(opts) {
               role: "assistant",
               actor: "factory-pipeline",
               at: now,
-              text: `**${item.title}** stopped before finishing: ${opts.reason}. Reply here to retry.`
+              text: `**${item.title}** stopped before finishing. ${opts.reason.replace(/\.*$/, ".")} Reply here to retry.`
             }
           ]
         });
@@ -25825,11 +26511,11 @@ You asked: "${asked.slice(0, 500)}". Please send it again.`
 }
 
 // src/commands/check-local.ts
-import { execFileSync as execFileSync8 } from "node:child_process";
+import { execFileSync as execFileSync9 } from "node:child_process";
 function changedFilesFromGit(repoDir) {
   try {
-    const out = execFileSync8("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const untracked = execFileSync8("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync9("git", ["diff", "--name-only", "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const untracked = execFileSync9("git", ["ls-files", "--others", "--exclude-standard"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return [...new Set([...out.split(/\r?\n/), ...untracked.split(/\r?\n/)].filter(Boolean))];
   } catch {
     return [];
@@ -25882,7 +26568,7 @@ ${f.detail}`);
 
 // src/commands/connect.ts
 var import_yaml4 = __toESM(require_dist2(), 1);
-import { execFileSync as execFileSync9 } from "node:child_process";
+import { execFileSync as execFileSync10 } from "node:child_process";
 import { existsSync as existsSync13, readFileSync as readFileSync12, writeFileSync as writeFileSync12 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join21 } from "node:path";
@@ -25891,7 +26577,7 @@ import { stdin, stdout } from "node:process";
 function isRepoPublic(repo, cwd) {
   try {
     const args = ["repo", "view", ...repo ? [repo] : [], "--json", "isPrivate", "-q", ".isPrivate"];
-    const out = execFileSync9("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1e4 }).trim();
+    const out = execFileSync10("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1e4 }).trim();
     if (out === "true") return false;
     if (out === "false") return true;
   } catch {
@@ -25900,11 +26586,11 @@ function isRepoPublic(repo, cwd) {
 }
 function setGitHubSecret(name, value, repo, cwd) {
   const args = ["secret", "set", name, ...repo ? ["-R", repo] : []];
-  execFileSync9("gh", args, { cwd, input: value, stdio: ["pipe", "inherit", "inherit"], timeout: 2e4 });
+  execFileSync10("gh", args, { cwd, input: value, stdio: ["pipe", "inherit", "inherit"], timeout: 2e4 });
 }
 function setGitHubVar(name, value, repo, cwd) {
   const args = ["variable", "set", name, "--body", value, ...repo ? ["-R", repo] : []];
-  execFileSync9("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
+  execFileSync10("gh", args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 2e4 });
 }
 function writeHarnessToFactoryYaml(repoDir, harness, models) {
   const path2 = join21(repoDir, ".factory", "definition", "factory.yaml");
@@ -25944,7 +26630,7 @@ function resolveLocalClaudeSubscriptionAuth() {
 function hasRemoteSecret(name, repo, cwd) {
   try {
     const args = ["secret", "list", ...repo ? ["--repo", repo] : []];
-    const out = execFileSync9("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync10("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return new RegExp(`^${name}\\b`, "m").test(out);
   } catch {
     return false;
@@ -25953,7 +26639,7 @@ function hasRemoteSecret(name, repo, cwd) {
 function isRepoOwnedByOrg(repo, cwd) {
   try {
     const args = repo ? ["api", `repos/${repo}`, "--jq", ".owner.type"] : ["repo", "view", "--json", "owner", "-q", ".owner.__typename"];
-    const out = execFileSync9("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const out = execFileSync10("gh", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (/organization/i.test(out)) return true;
     if (/user/i.test(out)) return false;
     return null;
@@ -26258,9 +26944,51 @@ async function officialUpgradeFiles(opts) {
 }
 
 // src/commands/schedule.ts
-import { execFileSync as execFileSync10 } from "node:child_process";
+import { execFileSync as execFileSync11 } from "node:child_process";
 import { existsSync as existsSync16, readFileSync as readFileSync15 } from "node:fs";
 import { join as join24 } from "node:path";
+
+// src/work/resume.ts
+var RESUME_STALE_MS = 30 * 6e4;
+function isPaused(item) {
+  return item.status === "queued" && item.paused !== void 0;
+}
+async function resumePausedItems(opts) {
+  const now = opts.now ?? /* @__PURE__ */ new Date();
+  const state = await opts.store.readState();
+  const paused = state.open_items.filter(isPaused);
+  if (paused.length === 0) return { resumed: [], stopped: [], waiting: 0 };
+  const resumed = [];
+  const stopped = [];
+  let waiting = 0;
+  for (const item of paused) {
+    if (item.waiting === SLOT_WAIT_NOTE) {
+      waiting += 1;
+      continue;
+    }
+    if (item.waiting === null && now.getTime() - Date.parse(item.updated_at) < RESUME_STALE_MS) {
+      waiting += 1;
+      continue;
+    }
+    const stop = stopReason(opts.driver, item.paused.hits, item.paused.first_hit_at, now);
+    if (stop !== null) {
+      const { paused: _gone, ...rest } = item;
+      await opts.store.saveWorkAndRun({ ...rest, status: "blocked", waiting: null, blocked_reason: stop, updated_at: now.toISOString() });
+      await sayInChat(opts.store, item.chat_id, `**${item.title}**: ${stop}`);
+      stopped.push(item.id);
+      continue;
+    }
+    if (dueAt(item) > now.getTime()) {
+      waiting += 1;
+      continue;
+    }
+    const started = { ...item, waiting: null, dispatch_mode: "resume", updated_at: now.toISOString() };
+    await opts.store.saveWorkAndRun(started);
+    await dispatchOrQueue({ gh: opts.gh, store: opts.store, config: opts.config, item: started, ref: opts.defaultBranch, mode: "resume" });
+    resumed.push(item.id);
+  }
+  return { resumed, stopped, waiting };
+}
 
 // src/commands/upgrade.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -26437,7 +27165,7 @@ async function writeUpgradePull(a) {
     "",
     "The factory found a newer version of itself and prepared this change by itself.",
     "It only changes the factory's own files: the runner in `.factory/bin` and the prompts in `.factory/prompts`.",
-    "Your settings, guardrails and test machine are not touched.",
+    "Your settings, guardrails and sandbox are not touched.",
     ...a.waitingWorkflows > 0 ? ["", `${a.waitingWorkflows} workflow file(s) also changed. GitHub does not let the factory edit those, so the dashboard shows an Update button that finishes them with your own sign-in.`] : [],
     "",
     "The factory checks this change and merges it once the checks pass."
@@ -26481,7 +27209,7 @@ async function mergeOpenUpgrade(gh, defaultBranch) {
 }
 
 // src/commands/schedule.ts
-var JOB_BY_POSITION = ["garden", "harden", "upgrade", "sandbox"];
+var JOB_BY_POSITION = ["garden", "harden", "upgrade", "sandbox", "resume"];
 function jobForCron(repoDir, cron) {
   const wf = join24(repoDir, ".github", "workflows", "factory-schedule.yml");
   if (!existsSync16(wf)) return null;
@@ -26492,7 +27220,7 @@ function sandboxFilesTouched(repoDir, before) {
   if (!before || /^0+$/.test(before)) return "true";
   let changed;
   try {
-    changed = execFileSync10("git", ["diff", "--name-only", before, "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/\\/g, "/"));
+    changed = execFileSync11("git", ["diff", "--name-only", before, "HEAD"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/\\/g, "/"));
   } catch {
     return "true";
   }
@@ -26520,11 +27248,11 @@ function supervisorBooter(repoDir) {
 }
 async function runSandboxCheck(opts) {
   const store = new FactoryStore(opts.gh);
-  if (!existsSync16(join24(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no test machine recipe" };
+  if (!existsSync16(join24(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no sandbox recipe" };
   const machine = opts.sandbox ?? supervisorBooter(opts.repoDir);
   try {
     await machine.boot();
-    return { status: "the test machine starts" };
+    return { status: "the sandbox starts" };
   } catch (err) {
     if (!isBootError(err)) throw err;
     const r = await startSandboxRepair({
@@ -26534,7 +27262,7 @@ async function runSandboxCheck(opts) {
       failure: { stage: err.stage, subject: err.subject, detail: err.detail },
       original: null
     });
-    return r.started ? { status: `the test machine does not start; started a fix (${r.repairItemId})`, workItemId: r.repairItemId } : { status: "skipped: a fix for the test machine is already running" };
+    return r.started ? { status: `the sandbox does not start; started a fix (${r.repairItemId})`, workItemId: r.repairItemId } : { status: "skipped: a fix for the sandbox is already running" };
   } finally {
     await machine.stop().catch(() => void 0);
   }
@@ -26544,6 +27272,11 @@ async function runScheduleJob(opts) {
   if (opts.job === "sandbox") return await runSandboxCheck(opts);
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
+  if (opts.job === "resume") {
+    const r = await resumePausedItems({ gh: opts.gh, store, config, defaultBranch: opts.defaultBranch, driver: resolveHarness(config, process.env).driver });
+    if (r.resumed.length === 0 && r.stopped.length === 0) return { status: r.waiting === 0 ? "skipped: nothing is waiting for a usage limit" : `${r.waiting} waiting for a usage limit to reset` };
+    return { status: `carried on ${r.resumed.length}, stopped ${r.stopped.length}, still waiting ${r.waiting}`, ...r.resumed[0] ? { workItemId: r.resumed[0] } : {} };
+  }
   const state = await store.readState();
   if (opts.job === "upgrade") {
     return await runUpgrade({ gh: opts.gh, repoDir: opts.repoDir, defaultBranch: opts.defaultBranch });
@@ -26665,6 +27398,12 @@ async function runCheckPrPolicy(opts) {
 async function runCheckPrClear(opts) {
   const store = new FactoryStore(opts.gh);
   const state = await store.readState();
+  const waiting = state.open_items.find((i) => i.pr === opts.prNumber && i.status === "queued" && i.paused !== void 0);
+  if (waiting?.paused) {
+    const summary = `${waiting.paused.reason_plain} The checks run when the work is done.`;
+    await postClearCheck(opts.gh, opts.headSha, true, summary, "neutral");
+    return { ok: true, fastPath: false, summary };
+  }
   const matchedRun = state.recent_runs.find((r) => r.pr === opts.prNumber && r.outcome === "passed");
   if (matchedRun) {
     const fullRun = await store.readRun(matchedRun.id);
@@ -26701,22 +27440,22 @@ async function runCheckPrClear(opts) {
       reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
     }
     reasons.push(...proseFailures);
-    const summary = ok ? "All static, formal, and prose checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
+    const summary = ok ? "All of the factory's checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
     await postClearCheck(opts.gh, opts.headSha, ok, summary);
     return { ok, fastPath: false, summary };
   } finally {
     await supervisor.stopAll();
   }
 }
-async function postClearCheck(gh, headSha, ok, summary) {
+async function postClearCheck(gh, headSha, ok, summary, forced) {
   try {
     await gh.send("POST", `repos/${gh.repo}/check-runs`, {
       name: CLEAR_CHECK,
       head_sha: headSha,
       status: "completed",
-      conclusion: ok ? "success" : "failure",
+      conclusion: forced ?? (ok ? "success" : "failure"),
       completed_at: (/* @__PURE__ */ new Date()).toISOString(),
-      output: { title: ok ? "Factory-Clear passed" : "Factory-Clear failed", summary }
+      output: { title: forced === "neutral" ? "Waiting for a usage limit to reset" : ok ? "Factory-Clear passed" : "Factory-Clear failed", summary }
     });
   } catch {
   }
@@ -26762,19 +27501,29 @@ async function handlePrReviewRevision(opts) {
   const where = await dispatchOrQueue({ gh: opts.gh, store, config, item: counted, ref: opts.defaultBranch, mode: "pr-revision" });
   return where === "started" ? { dispatched: true, reason: `Dispatched pr-revision for ${item.id} (PR #${opts.prNumber}).` } : { dispatched: true, reason: `Queued pr-revision for ${item.id} (PR #${opts.prNumber}) until a run slot is free.` };
 }
+function isFactoryCheckName(name) {
+  return /^(factory([-/_ ]|$)|software[- ]factory|policy$)/i.test((name ?? "").trim());
+}
 async function failingWorkflowName(gh, suiteId, fallback) {
-  if (suiteId === void 0 || !Number.isInteger(suiteId) || suiteId <= 0) return /^factory-/i.test(fallback) ? null : fallback;
+  if (suiteId === void 0 || !Number.isInteger(suiteId) || suiteId <= 0) return isFactoryCheckName(fallback) ? null : fallback;
+  const isFactoryRun = (r) => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || isFactoryCheckName(r.name);
+  const isFailure = (r) => r.conclusion === "failure" || r.conclusion === "timed_out";
   let runs = [];
+  let checks = [];
   try {
     runs = (await gh.get(`repos/${gh.repo}/actions/runs?check_suite_id=${suiteId}&per_page=30`)).workflow_runs ?? [];
   } catch {
-    return /^factory-/i.test(fallback) ? null : fallback;
   }
-  const isFactory = (r) => /(^|\/)factory-[^/]*$/i.test(r.path ?? "") || /^factory-/i.test(r.name ?? "");
-  const failed = runs.filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out");
-  const theirs = failed.filter((r) => !isFactory(r));
-  if (theirs.length > 0) return theirs.map((r) => r.name || (r.path ?? "").split("/").pop() || fallback).join(", ");
-  return failed.length > 0 ? null : fallback;
+  try {
+    checks = (await gh.get(`repos/${gh.repo}/check-suites/${suiteId}/check-runs?per_page=100`)).check_runs ?? [];
+  } catch {
+  }
+  const theirs = [
+    ...runs.filter((r) => isFailure(r) && !isFactoryRun(r)).map((r) => r.name || (r.path ?? "").split("/").pop() || ""),
+    // Checks inside a workflow run are covered by the run; a suite with no workflow run is a suite of checks an app posted.
+    ...runs.length === 0 ? checks.filter((r) => isFailure(r) && !isFactoryRun(r)).map((r) => r.name ?? "") : []
+  ].filter((n) => n !== "");
+  return theirs.length > 0 ? [...new Set(theirs)].join(", ") : null;
 }
 async function handleMainlineCiFailure(opts) {
   const workflow = await failingWorkflowName(opts.gh, opts.suiteId, opts.suiteName);
@@ -26840,6 +27589,15 @@ async function handleMainlinePush(opts) {
       if (pr.merged) syncedMerged.push(prNum);
       continue;
     }
+    const base = pr.base?.ref;
+    if (base !== void 0 && base !== opts.defaultBranch) {
+      const parent = await opts.gh.get(`repos/${opts.gh.repo}/pulls?state=all&head=${encodeURIComponent(`${opts.gh.repo.split("/")[0]}:${base}`)}&per_page=1`).catch(() => []);
+      const gone = Array.isArray(parent) && parent[0] !== void 0 && (parent[0].merged_at != null || parent[0].state === "closed");
+      if (gone) {
+        await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${prNum}`, { base: opts.defaultBranch }).catch(() => void 0);
+        continue;
+      }
+    }
     const isDirty = pr.mergeable === false || pr.mergeable_state === "dirty";
     if (!isDirty) continue;
     const conflictTitle = `Resolve merge conflicts on PR #${prNum}: ${item.title}`;
@@ -26882,7 +27640,7 @@ async function handleMainlinePush(opts) {
 }
 
 // src/sandbox/plan.ts
-import { execFileSync as execFileSync11 } from "node:child_process";
+import { execFileSync as execFileSync12 } from "node:child_process";
 import { createHash as createHash4, randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync17, readFileSync as readFileSync16 } from "node:fs";
 import { join as join25 } from "node:path";
@@ -26895,7 +27653,7 @@ function jobMinutes(limits) {
 }
 function trackedFiles(repoDir) {
   try {
-    return execFileSync11("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
+    return execFileSync12("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
   } catch {
     return [];
   }
@@ -26987,7 +27745,7 @@ ${text}` : text, ...pipeline ? { pipeline } : {} };
 }
 
 // src/local/memex-sync.ts
-import { execFileSync as execFileSync12 } from "node:child_process";
+import { execFileSync as execFileSync13 } from "node:child_process";
 import { chmodSync as chmodSync3, existsSync as existsSync20, mkdirSync as mkdirSync14, readFileSync as readFileSync19, writeFileSync as writeFileSync15 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
 import { dirname as dirname4, join as join28, resolve as resolve3 } from "node:path";
@@ -27252,7 +28010,7 @@ function writeLocalConsents(consents, home = homedir6()) {
 }
 function resolveGitHooksDir(repoPath) {
   try {
-    const custom = execFileSync12("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const custom = execFileSync13("git", ["config", "--get", "core.hooksPath"], { cwd: repoPath, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (custom) return resolve3(repoPath, custom);
   } catch {
   }
@@ -27334,12 +28092,12 @@ async function syncMemexCorrections(opts) {
   }
   if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
   try {
-    execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
+    execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
   } catch {
   }
   let sessionsRaw = "[]";
   try {
-    sessionsRaw = execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
+    sessionsRaw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
   } catch {
     return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" };
   }
@@ -27357,7 +28115,7 @@ async function syncMemexCorrections(opts) {
     if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
     let detailRaw = "";
     try {
-      detailRaw = execFileSync12(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
+      detailRaw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
     } catch {
       continue;
     }
@@ -27423,7 +28181,7 @@ function strFlag(flags, key) {
 function detectRepoSlug(cwd) {
   if (process.env["GITHUB_REPOSITORY"]) return process.env["GITHUB_REPOSITORY"];
   try {
-    const url = execFileSync13("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const url = execFileSync14("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i.exec(url);
     if (m?.[1]) return m[1];
   } catch {
@@ -27457,10 +28215,10 @@ function printHelp() {
       "  bsf connect [--detect] [--refresh] [--driver ID] [--provider ID] [--auth MODE] [--base-url URL]",
       "  bsf harness ensure|test",
       "  bsf chat --mode warm|turn|approve|apply-edit|drop [--chat-id ID] [--inbox-id ID] [--issue N] [--actor USER]",
-      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair]",
+      "  bsf work --work-item ID [--mode standard|tournament|pr-revision|setup-trial|sandbox-repair|resume]",
       "  bsf check-pr policy|clear|review|ci-failure [options]",
       "  bsf check-local [--prose]",
-      '  bsf schedule [--job garden|harden|upgrade|sandbox|all] [--cron "TIME"] [--default-branch NAME]',
+      '  bsf schedule [--job garden|harden|upgrade|sandbox|resume|all] [--cron "TIME"] [--default-branch NAME]',
       "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
@@ -27628,7 +28386,7 @@ async function main() {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
         let isPublic = false;
         try {
-          const isPrivate = execFileSync13("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+          const isPrivate = execFileSync14("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
             cwd: repoDir,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
@@ -27856,7 +28614,7 @@ async function main() {
       }
       if (job === "") job = "all";
       const defaultBranch = strFlag(flags, "default-branch") ?? "main";
-      const jobs = job === "all" ? ["garden", "harden", "upgrade"] : [job];
+      const jobs = job === "all" ? ["garden", "harden", "upgrade", "resume"] : [job];
       for (const j of jobs) {
         const r = await runScheduleJob({ gh, repoDir, job: j, defaultBranch });
         process.stdout.write(`${j}: ${r.status}
@@ -27871,9 +28629,9 @@ async function main() {
       const specPath = strFlag(flags, "spec");
       const noLlm = Boolean(flags["no-llm"]);
       const specMarkdown = specPath && existsSync21(specPath) ? readFileSync20(specPath, "utf8") : title;
-      const diffShort = execFileSync13("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffStatText = execFileSync13("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
-      const diffExcerpt = execFileSync13("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
+      const diffShort = execFileSync14("git", ["diff", "--shortstat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffStatText = execFileSync14("git", ["diff", "--stat", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8" }).trim();
+      const diffExcerpt = execFileSync14("git", ["diff", `${base}..HEAD`], { cwd: repoDir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).trim();
       const filesMatch = /(\d+)\s+files?\s+changed/.exec(diffShort);
       const insMatch = /(\d+)\s+insertions?\(\+\)/.exec(diffShort);
       const delMatch = /(\d+)\s+deletions?\(-\)/.exec(diffShort);
@@ -27946,8 +28704,8 @@ async function main() {
       const harness = resolveHarness(cfg);
       if (flags["verify-remote"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        const varsOut = execFileSync13("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
-        const secretsOut = execFileSync13("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const varsOut = execFileSync14("gh", ["variable", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
+        const secretsOut = execFileSync14("gh", ["secret", "list", "-R", repo], { cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15e3 });
         const missing = [];
         if (!/^FACTORY_APP_ID\b/m.test(varsOut)) missing.push("variable FACTORY_APP_ID");
         if (!/^FACTORY_APP_PRIVATE_KEY\b/m.test(secretsOut)) missing.push("secret FACTORY_APP_PRIVATE_KEY");

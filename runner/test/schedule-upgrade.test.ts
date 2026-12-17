@@ -47,11 +47,11 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const scheduleFile = (): string => join(repo, ".github", "workflows", "factory-schedule.yml");
 
 describe("each scheduled time runs its own job", () => {
-  it("ships four distinct times and the runner maps each by position", () => {
+  it("ships five distinct times and the runner maps each by position", () => {
     const crons = cronsOf(readFileSync(scheduleFile(), "utf8"));
     expect(crons).toEqual([...DEFAULT_SCHEDULE_CRONS]);
-    expect(new Set(crons).size).toBe(4);
-    expect(crons.map((c) => jobForCron(repo, c))).toEqual(["garden", "harden", "upgrade", "sandbox"]);
+    expect(new Set(crons).size).toBe(5);
+    expect(crons.map((c) => jobForCron(repo, c))).toEqual(["garden", "harden", "upgrade", "sandbox", "resume"]);
     expect(jobForCron(repo, "1 2 3 4 5")).toBeNull();
   });
 
@@ -76,7 +76,7 @@ describe("an upgrade keeps the owner's cron times", () => {
     writeFileSync(scheduleFile(), before.replace('"0 6 * * *"', '"0 2 * * *"').replace('"30 5 * * *"', '"45 4 * * *"'));
     execFileSync(process.execPath, [join(factory, "cli", "scripts", "install-factory.mjs"), "--into", repo, "--no-branch"], { stdio: "ignore" });
     const after = readFileSync(scheduleFile(), "utf8");
-    expect(cronsOf(after)).toEqual(["0 2 * * *", "0 8 */2 * *", "17 9 * * *", "45 4 * * *"]);
+    expect(cronsOf(after)).toEqual(["0 2 * * *", "0 8 */2 * *", "17 9 * * *", "45 4 * * *", "41 * * * *"]);
     expect(after).toContain("github.event.schedule == '45 4 * * *'");
     const upstream = /FACTORY_REPOSITORY:\s*(\S+)/.exec(after)![1]!;
     const shipped = readFileSync(join(factory, "cli/assets/workflows/factory-schedule.yml"), "utf8").replace(/\r\n/g, "\n");
@@ -182,7 +182,7 @@ describe("the automatic upgrade", () => {
   });
 });
 
-describe("the test machine's plan", () => {
+describe("the sandbox's plan", () => {
   function recipe(dir: string, r: object): void {
     mkdirSync(join(dir, ".factory/sandbox"), { recursive: true });
     writeFileSync(join(dir, ".factory/sandbox/sandbox.json"), JSON.stringify({ schema: "sandbox/2", runs_on: "ubuntu-24.04", setup: [], services: [], daemons: [], checks: [], env: [], cache_inputs: ["lock.json"], caches: ["~/.cache/x", "node_modules"], ...r }));

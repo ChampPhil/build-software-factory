@@ -9,6 +9,8 @@ import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "..
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, loadFactoryConfig } from "../state/store.js";
 import { dispatchOrQueue, startQueuedRuns } from "../work/dispatch.js";
+import { resumePausedItems } from "../work/resume.js";
+import { resolveHarness } from "../harness/index.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
 import { ulid } from "../lib/ids.js";
 import { cronsOf } from "@bsf/shared";
@@ -16,10 +18,10 @@ import { runUpgrade } from "./upgrade.js";
 
 export { readTrustedFactoryRepo } from "./official-files.js";
 
-export type ScheduleJob = "garden" | "harden" | "upgrade" | "sandbox";
+export type ScheduleJob = "garden" | "harden" | "upgrade" | "sandbox" | "resume";
 
-/** What each time in factory-schedule.yml does, by its position: cleanup, hardening, upgrade check, test machine check. */
-const JOB_BY_POSITION: readonly ScheduleJob[] = ["garden", "harden", "upgrade", "sandbox"];
+/** What each time in factory-schedule.yml does, by its position: cleanup, hardening, upgrade check, sandbox check, carry on after a usage limit. */
+const JOB_BY_POSITION: readonly ScheduleJob[] = ["garden", "harden", "upgrade", "sandbox", "resume"];
 
 /**
  * The job a scheduled time stands for, found by where that time sits in the workflow file and not by
@@ -34,7 +36,7 @@ export function jobForCron(repoDir: string, cron: string): ScheduleJob | null {
 }
 
 /**
- * Whether a push changed the test machine's recipe, or a file its caches are built from. Answers
+ * Whether a push changed the sandbox's recipe, or a file its caches are built from. Answers
  * "true" when it cannot tell, so a missing history never hides a break.
  */
 export function sandboxFilesTouched(repoDir: string, before: string | undefined): "true" | "false" {
@@ -66,21 +68,21 @@ function supervisorBooter(repoDir: string): SandboxBooter {
   };
 }
 
-/** Starts the test machine as written. When it will not start, the same repair run that work uses fixes it, with no person waiting. */
+/** Starts the sandbox as written. When it will not start, the same repair run that work uses fixes it, with no person waiting. */
 async function runSandboxCheck(opts: { readonly gh: GitHub; readonly repoDir: string; readonly defaultBranch: string; readonly sandbox?: SandboxBooter }): Promise<{ readonly status: string; readonly workItemId?: string }> {
   const store = new FactoryStore(opts.gh);
-  if (!existsSync(join(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no test machine recipe" };
+  if (!existsSync(join(opts.repoDir, ".factory", "sandbox", "sandbox.json"))) return { status: "skipped: no sandbox recipe" };
   const machine = opts.sandbox ?? supervisorBooter(opts.repoDir);
   try {
     await machine.boot();
-    return { status: "the test machine starts" };
+    return { status: "the sandbox starts" };
   } catch (err) {
     if (!isBootError(err)) throw err;
     const r = await startSandboxRepair({
       gh: opts.gh, store, defaultBranch: opts.defaultBranch,
       failure: { stage: err.stage, subject: err.subject, detail: err.detail }, original: null,
     });
-    return r.started ? { status: `the test machine does not start; started a fix (${r.repairItemId})`, workItemId: r.repairItemId! } : { status: "skipped: a fix for the test machine is already running" };
+    return r.started ? { status: `the sandbox does not start; started a fix (${r.repairItemId})`, workItemId: r.repairItemId! } : { status: "skipped: a fix for the sandbox is already running" };
   } finally {
     await machine.stop().catch(() => undefined);
   }
@@ -93,6 +95,12 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   if (opts.job === "sandbox") return await runSandboxCheck(opts);
   const store = new FactoryStore(opts.gh);
   const config = loadFactoryConfig(opts.repoDir);
+  if (opts.job === "resume") {
+    // Hourly. One read of the factory's state; when nothing waits for a usage limit, that is all it does.
+    const r = await resumePausedItems({ gh: opts.gh, store, config, defaultBranch: opts.defaultBranch, driver: resolveHarness(config, process.env).driver });
+    if (r.resumed.length === 0 && r.stopped.length === 0) return { status: r.waiting === 0 ? "skipped: nothing is waiting for a usage limit" : `${r.waiting} waiting for a usage limit to reset` };
+    return { status: `carried on ${r.resumed.length}, stopped ${r.stopped.length}, still waiting ${r.waiting}`, ...(r.resumed[0] ? { workItemId: r.resumed[0] } : {}) };
+  }
   const state = await store.readState();
 
   if (opts.job === "upgrade") {

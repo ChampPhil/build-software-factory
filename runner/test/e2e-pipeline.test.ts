@@ -20,6 +20,8 @@ import { dispatchOrQueue, SLOT_WAIT_NOTE } from "../src/work/dispatch.js";
 import { installLocalHook, uploadCorrection } from "../src/local/memex-sync.js";
 import { reapStaleLiveRefs } from "../src/live/live-publisher.js";
 import { ulid } from "../src/lib/ids.js";
+import { resumePausedItems } from "../src/work/resume.js";
+import { MAX_PAUSE_HITS } from "../src/work/pause.js";
 
 /* -------------------------------------------------------------------------- */
 /* Real in-process HTTP GitHub REST API Server                                */
@@ -34,6 +36,10 @@ interface MockPull {
   draft: boolean;
   state: string;
   merged: boolean;
+  /** What GitHub would report as the size of the change, when a test wants it to differ from the branch. */
+  changed_files?: number;
+  additions?: number;
+  deletions?: number;
 }
 
 class MockGitHubServer {
@@ -235,7 +241,15 @@ class MockGitHubServer {
       if (!pr) return this.sendJson(res, 404, { message: "Not Found" });
       if (typeof body["title"] === "string") pr.title = body["title"];
       if (typeof body["body"] === "string") pr.body = body["body"];
+      if (typeof body["base"] === "string") pr.base = { ref: body["base"] };
       return this.sendJson(res, 200, pr);
+    }
+    if (method === "GET" && /^\/repos\/[^/]+\/[^/]+$/.test(path)) return this.sendJson(res, 200, { default_branch: "main" });
+    if (method === "GET" && path === "pulls") {
+      const state = fullUrl.searchParams.get("state") ?? "open";
+      const base = fullUrl.searchParams.get("base");
+      const list = [...this.pulls.values()].filter((p) => (state === "all" || p.state === state) && (!base || p.base.ref === base));
+      return this.sendJson(res, 200, list);
     }
     if (method === "GET" && /^pulls\/\d+$/.test(path)) {
       const num = Number(path.split("/")[1]);
@@ -345,6 +359,7 @@ const state = stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(state
 state.calls += 1;
 state.lastPromptBytes = Buffer.byteLength(prompt, "utf8");
 state.lastPromptExcerpt = prompt.slice(0, 600);
+if (prompt.includes("Your earlier work stopped because a usage limit was reached")) state.sawLimitNote = true;
 if (stateFile) writeFileSync(stateFile, JSON.stringify(state), "utf8");
 
 mkdirSync(join(outDir, "media"), { recursive: true });
@@ -431,6 +446,23 @@ if (cfg.mode === "fail-static-then-fix") {
   writeFileSync(join(outDir, "result.json"), JSON.stringify({ complete: true, report: "Attempt " + attempt + " done." }), "utf8");
   emit({ type: "result", session_id: "sess_b_retry", result: JSON.stringify({ complete: true, report: "Attempt " + attempt + " done." }) });
   process.exit(0);
+}
+
+if (cfg.mode === "usage-limit" || cfg.mode === "usage-limit-then-finish") {
+  // A tool that stops on its usage limit: it reports the limit the way the real stream does, then exits with an error.
+  const first = (state.limitCalls = (state.limitCalls || 0) + 1) === 1;
+  if (stateFile) writeFileSync(stateFile, JSON.stringify(state), "utf8");
+  if (cfg.mode === "usage-limit-then-finish" && !first) {
+    writeFileSync(join(process.cwd(), "src", "app.js"), "export function greet(n) { return 'Hello, ' + n + '!'; }\\n", "utf8");
+    writeFileSync(join(outDir, "result.json"), JSON.stringify({ complete: true, report: "Finished after the limit reset." }), "utf8");
+    emit({ type: "result", session_id: "sess_limit", result: JSON.stringify({ complete: true, report: "Finished after the limit reset." }) });
+    process.exit(0);
+  }
+  if (cfg.writeBeforeLimit !== false) writeFileSync(join(process.cwd(), "src", "partial.js"), "export const half = " + state.limitCalls + ";\\n", "utf8");
+  emit({ type: "system", session_id: "sess_limit" });
+  emit({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: cfg.resetsAt ?? Math.floor(Date.now() / 1000) + 3600, rateLimitType: "five_hour" } });
+  emit({ type: "result", subtype: "error_during_execution", is_error: true, api_error_status: 429, session_id: "sess_limit", result: "API Error: Request rejected (429) You've hit your limit \u00b7 resets 3pm" });
+  process.exit(1);
 }
 
 if (cfg.mode === "secret-leak") {
@@ -1186,4 +1218,207 @@ describe("Exhaustive E2E Factory Pipeline Suite (10 scenarios)", () => {
       await server.stop();
     }
   }, 45_000);
+
+  /** A request ready to run, with nothing saved yet. */
+  function newItem(over: Partial<WorkItemDoc> = {}): WorkItemDoc {
+    const now = new Date().toISOString();
+    return {
+      schema: "work-item/2", id: `wi_${ulid()}`, pipeline: "product_work", status: "queued", title: "Limit test",
+      issue: null, pr: null, branch: null, spec_markdown: "Export greet", spec_version: 1,
+      agreed_at: now, attempts: 0, spent_usd: 0, blocked_reason: null, waiting: null, created_at: now, updated_at: now, ...over,
+    };
+  }
+
+  it("Scenario 12: a usage limit pauses the work, keeps its branch and draft pull request, and resumes by itself", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s12-"));
+    try {
+      const { repoDir, bareDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      const item = newItem();
+      await store.saveWorkAndRun(item);
+
+      // 1. The tool stops on its limit after writing part of the work.
+      setStubMode({ mode: "usage-limit-then-finish" });
+      const run = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "standard" });
+      expect(run.outcome).toBe("paused");
+      const paused = (await store.readState()).open_items.find((i) => i.id === item.id)!;
+      // Not blocked, not escalated: waiting, with one plain sentence and no raw error text.
+      expect(paused.status).toBe("queued");
+      expect(paused.blocked_reason).toBeNull();
+      expect(paused.paused?.hits).toBe(1);
+      expect(paused.paused?.until).not.toBeNull();
+      expect(paused.paused?.reason_plain).toBe(paused.waiting);
+      expect(paused.paused?.reason_plain).toMatch(/^Claude's usage limit was reached\. The factory carries on by itself when it resets \(/);
+      expect(JSON.stringify(paused)).not.toMatch(/429|Request rejected|API Error/);
+      // It keeps its session id, its branch and a draft pull request that already holds the work so far.
+      expect(paused.builder_session_id).toBe("sess_limit");
+      expect(paused.branch).toMatch(/^factory\/product_work\//);
+      expect(paused.pr).toBe(1);
+      expect(server.pulls.get(1)?.draft).toBe(true);
+      expect(server.pulls.get(1)?.body).toContain("**Paused**");
+      expect(server.pulls.get(1)?.body).toContain("carries on by itself");
+      expect(execFileSync("git", ["show", `${paused.branch}:src/partial.js`], { cwd: bareDir, encoding: "utf8" })).toContain("half");
+      // No red check anywhere: the run's check is neutral, and says it plainly.
+      expect(server.checkRuns.filter((c) => c.conclusion === "failure")).toEqual([]);
+      const live = server.checkRuns.find((c) => c.name === "factory/live")!;
+      expect(live.conclusion).toBe("neutral");
+      expect(String((live.output as { summary?: string }).summary)).toContain("carries on by itself");
+      // The chat gets one plain line and no result card.
+      const nothingDue = await resumePausedItems({ gh, store, config: YAML.parse(readFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), "utf8")) as FactoryConfig, defaultBranch: "main", driver: "claude-code" });
+      expect(nothingDue.resumed).toEqual([]);
+      expect(nothingDue.waiting).toBe(1);
+
+      // 2. The hourly job, after the reset time, sends it again in resume mode.
+      const config = YAML.parse(readFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), "utf8")) as FactoryConfig;
+      const later = new Date(Date.parse(paused.paused!.until!) + 60_000);
+      const dispatchesBefore = server.dispatches.length;
+      const r = await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now: later });
+      expect(r.resumed).toEqual([item.id]);
+      expect(server.dispatches.length).toBe(dispatchesBefore + 1);
+      expect(server.dispatches.at(-1)?.inputs["mode"]).toBe("resume");
+      // A second tick while that run has not begun does not send it twice.
+      const again = await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now: new Date(later.getTime() + 60_000) });
+      expect(again.resumed).toEqual([]);
+      expect(server.dispatches.length).toBe(dispatchesBefore + 1);
+
+      // 3. The resumed run carries on from the saved branch and finishes the same pull request.
+      const resumed = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "resume" });
+      expect(resumed.outcome).toBe("passed");
+      expect(resumed.pr).toBe(1);
+      expect(server.pulls.size).toBe(1);
+      const done = (await store.readState()).open_items.find((i) => i.id === item.id)!;
+      expect(done.paused).toBeUndefined();
+      expect(done.status).toBe("pr_open");
+      expect(readFileSync(join(repoDir, "src", "partial.js"), "utf8")).toContain("half");
+      expect(JSON.parse(readFileSync(stateFile, "utf8")).sawLimitNote).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  }, 90_000);
+
+  it("Scenario 13: after five limit stops with no progress the work stops with one plain message, and a day of waiting stops it too", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s13-"));
+    try {
+      const { repoDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      const now = new Date();
+      const first = new Date(now.getTime() - 3 * 3600_000).toISOString();
+      const item = newItem({ paused: { until: now.toISOString(), reason_plain: "waiting", hits: MAX_PAUSE_HITS - 1, first_hit_at: first }, waiting: "waiting" });
+      await store.saveWorkAndRun(item);
+
+      setStubMode({ mode: "usage-limit", writeBeforeLimit: false });
+      const run = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "resume" });
+      expect(run.outcome).toBe("blocked");
+      const stopped = (await store.readState()).open_items.find((i) => i.id === item.id)!;
+      expect(stopped.status).toBe("blocked");
+      expect(stopped.paused).toBeUndefined();
+      expect(stopped.blocked_reason).toMatch(/usage limit stopped this 5 times in a row/);
+      expect(stopped.blocked_reason).toMatch(/One thing to do:/);
+      expect(stopped.blocked_reason).not.toMatch(/[`*#]|429|API Error/);
+
+      // Paused for more than a day: the hourly job stops it instead of sending it again.
+      const config = YAML.parse(readFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), "utf8")) as FactoryConfig;
+      const old = newItem({ paused: { until: new Date(now.getTime() - 3600_000).toISOString(), reason_plain: "waiting", hits: 2, first_hit_at: new Date(now.getTime() - 25 * 3600_000).toISOString() }, waiting: "waiting", updated_at: new Date(now.getTime() - 3600_000).toISOString() });
+      await store.saveWorkAndRun(old);
+      const before = server.dispatches.length;
+      const r = await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now });
+      expect(r.stopped).toEqual([old.id]);
+      expect(server.dispatches.length).toBe(before);
+      const day = (await store.readState()).open_items.find((i) => i.id === old.id)!;
+      expect(day.status).toBe("blocked");
+      expect(day.blocked_reason).toContain("for more than a day");
+    } finally {
+      await server.stop();
+    }
+  }, 90_000);
+
+  it("Scenario 14: a limit with no reset time is tried again after growing gaps, and an idle hour does almost nothing", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s14-"));
+    try {
+      const { repoDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      const config = YAML.parse(readFileSync(join(repoDir, ".factory", "definition", "factory.yaml"), "utf8")) as FactoryConfig;
+      const t0 = new Date("2030-01-01T00:00:00Z");
+      // Nothing paused: no dispatch, no write.
+      const idle = await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now: t0 });
+      expect(idle).toEqual({ resumed: [], stopped: [], waiting: 0 });
+      // No reset time known: due one gap (by hits) after its last change.
+      const item = newItem({ paused: { until: null, reason_plain: "waiting", hits: 2, first_hit_at: t0.toISOString() }, waiting: "waiting", updated_at: t0.toISOString() });
+      await store.saveWorkAndRun(item);
+      expect((await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now: new Date(t0.getTime() + 90 * 60_000) })).resumed).toEqual([]);
+      expect((await resumePausedItems({ gh, store, config, defaultBranch: "main", driver: "claude-code", now: new Date(t0.getTime() + 121 * 60_000) })).resumed).toEqual([item.id]);
+    } finally {
+      await server.stop();
+    }
+  }, 45_000);
+
+  it("Scenario 15: work built on an open pull request opens against that branch, says so, and shows GitHub's own counts", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s15-"));
+    try {
+      const { repoDir, bareDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      // An earlier request left a branch with its own change and an open pull request that has not merged.
+      execFileSync("git", ["checkout", "-b", "factory/product_work/earlier"], { cwd: repoDir, stdio: "ignore" });
+      writeFileSync(join(repoDir, "src", "earlier.js"), "export const earlier = 1;\n", "utf8");
+      execFileSync("git", ["add", "-A"], { cwd: repoDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "earlier work"], { cwd: repoDir, stdio: "ignore" });
+      execFileSync("git", ["push", "-u", "origin", "factory/product_work/earlier"], { cwd: repoDir, stdio: "ignore" });
+      server.pulls.set(5, { number: 5, title: "Earlier", body: "", head: { ref: "factory/product_work/earlier" }, base: { ref: "main" }, draft: false, state: "open", merged: false });
+      // The follow-up starts from that branch (the run's checkout is on it).
+      const item = newItem({ title: "Follow-up" });
+      await store.saveWorkAndRun(item);
+      setStubMode({ mode: "happy", prTitle: "Follow-up" });
+      const run = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "standard" });
+      expect(run.outcome).toBe("passed");
+      const pr = server.pulls.get(run.pr!)!;
+      expect(pr.base.ref).toBe("factory/product_work/earlier");
+      expect(pr.body).toContain("This builds on #5 and will move to main when #5 merges.");
+      // Only its own change is counted: the earlier pull request's file is not.
+      expect(pr.body).toMatch(/1 file \(`\+1` \/ `-1`\)/);
+      expect((await store.readState()).open_items.find((i) => i.id === item.id)?.stacked_on).toEqual({ pr: 5, branch: "factory/product_work/earlier" });
+      // Never merged into the branch below by itself, and that branch is never deleted by the factory.
+      expect(server.pulls.get(run.pr!)?.merged).toBe(false);
+      expect(execFileSync("git", ["branch", "-a"], { cwd: bareDir, encoding: "utf8" })).toContain("factory/product_work/earlier");
+    } finally {
+      await server.stop();
+    }
+  }, 90_000);
+
+  it("Scenario 16: when GitHub counts the change differently, the text shows GitHub's numbers", async () => {
+    const server = new MockGitHubServer();
+    await server.start();
+    const caseDir = mkdtempSync(join(root, "s16-"));
+    try {
+      const { repoDir } = createFixtureRepo(caseDir);
+      const gh = new LocalHttpGitHub(server.url);
+      const store = new FactoryStore(gh);
+      const item = newItem();
+      await store.saveWorkAndRun(item);
+      // Make GitHub report its own count as soon as the pull request exists.
+      const realSend = gh.send.bind(gh);
+      (gh as { send: typeof gh.send }).send = (async (method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
+        const out = await realSend(method, path, body);
+        if (method === "POST" && /\/pulls$/.test(path)) Object.assign(server.pulls.get((out as { number: number }).number)!, { changed_files: 43, additions: 1874, deletions: 46 });
+        return out;
+      }) as typeof gh.send;
+      setStubMode({ mode: "happy", prTitle: "Counts" });
+      const run = await runWorkSupervisor({ gh, repoDir, workItemId: item.id, mode: "standard" });
+      expect(run.outcome).toBe("passed");
+      expect(server.pulls.get(run.pr!)?.body).toContain("43 files (`+1874` / `-46`)");
+    } finally {
+      await server.stop();
+    }
+  }, 60_000);
 });

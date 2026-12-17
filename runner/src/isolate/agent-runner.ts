@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { BuilderResult, VerifierResult } from "@bsf/shared";
+import type { ClaudeStreamFacts } from "../harness/limits.js";
 
 const BLOCKED_ENV_PREFIXES = [
   "GITHUB_", "ACTIONS_", "RUNNER_", "FACTORY_", "AWS_", "AZURE_",
@@ -99,6 +100,28 @@ export interface AgentRunOutput {
   readonly finalText: string;
   readonly stderr: string;
   readonly timedOut: boolean;
+  /** What the tool's own event stream said about a usage limit; filled only when it said something. */
+  readonly limitFacts?: ClaudeStreamFacts;
+}
+
+/** Reads the two stream-json events that carry a usage limit: `rate_limit_event` and an error `result`. */
+function noteLimitEvent(ev: Record<string, unknown>, into: { rejected: ClaudeStreamFacts["rejected"]; resultError: ClaudeStreamFacts["resultError"] }): void {
+  if (ev["type"] === "rate_limit_event") {
+    const info = ev["rate_limit_info"] as Record<string, unknown> | undefined;
+    if (info && info["status"] === "rejected") {
+      into.rejected = {
+        resetsAt: typeof info["resetsAt"] === "number" || typeof info["resetsAt"] === "string" ? (info["resetsAt"]) : null,
+        rateLimitType: typeof info["rateLimitType"] === "string" ? info["rateLimitType"] : null,
+      };
+    }
+  }
+  if (ev["type"] === "result" && ev["is_error"] === true) {
+    const status = ev["api_error_status"];
+    into.resultError = {
+      status: typeof status === "number" || typeof status === "string" ? status : null,
+      text: typeof ev["result"] === "string" ? ev["result"] : "",
+    };
+  }
 }
 
 export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOutput> {
@@ -179,6 +202,9 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
     let finalText = "";
     let timedOut = false;
     let finished = false;
+    const limitNotes: { rejected: ClaudeStreamFacts["rejected"]; resultError: ClaudeStreamFacts["resultError"] } = { rejected: null, resultError: null };
+    const limitFacts = (): { readonly limitFacts?: ClaudeStreamFacts } =>
+      limitNotes.rejected || limitNotes.resultError ? { limitFacts: { rejected: limitNotes.rejected ?? null, resultError: limitNotes.resultError ?? null } } : {};
 
     const killChild = (): void => {
       try {
@@ -232,6 +258,7 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
         try {
           const ev = JSON.parse(line) as { type?: string; session_id?: string; result?: string; message?: { content?: Array<{ type?: string; text?: string }> } };
           if (typeof ev.session_id === "string" && ev.session_id.length > 0) sessionId = ev.session_id;
+          noteLimitEvent(ev, limitNotes);
           if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
           if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
             const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
@@ -249,16 +276,17 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
       if (stdoutBuf.trim()) {
         try {
           const ev = JSON.parse(stdoutBuf) as { session_id?: string; result?: string };
+          noteLimitEvent(ev, limitNotes);
           if (typeof ev.session_id === "string") sessionId = ev.session_id;
           if (typeof ev.result === "string") finalText = ev.result;
         } catch {
           finalText += (finalText ? "\n" : "") + stdoutBuf.trim();
         }
       }
-      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut });
+      resolveOnce({ exitCode: code ?? (timedOut ? 124 : 1), sessionId, finalText, stderr, timedOut, ...limitFacts() });
     });
     child.on("error", (err) => {
-      resolveOnce({ exitCode: 1, sessionId, finalText, stderr: `${stderr}\n${err.message}`, timedOut });
+      resolveOnce({ exitCode: 1, sessionId, finalText, stderr: `${stderr}\n${err.message}`, timedOut, ...limitFacts() });
     });
   });
 }

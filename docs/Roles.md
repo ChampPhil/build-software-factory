@@ -8,7 +8,7 @@ The factory uses five kinds of agent. Each one's instructions are a file in `.fa
 | Builder | `builder.md` | Makes the change in a scratch copy of the repository and runs the checks as it goes. |
 | Verifier | `verifier.md` | Tests the finished change as a user would, without having seen the builder's reasoning, and gives a pass or fail with evidence. |
 | PR presenter | `pr-presenter.md` | Writes the pull request in plain words, with the screenshots and video that prove it. |
-| Sandbox repair | `sandbox-repair.md` | Fixes the test machine's recipe when the machine will not start. |
+| Sandbox repair | `sandbox-repair.md` | Fixes the sandbox's recipe when the machine will not start. |
 
 ## What every role gets and never gets
 
