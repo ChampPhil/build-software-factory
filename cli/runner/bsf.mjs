@@ -25519,7 +25519,7 @@ ${presenter.revisionNote}`
     const costLabel = harness.billingMode === "subscription" ? `Included (~$${runDoc.cost_usd.toFixed(2)} est.)` : `$${runDoc.cost_usd.toFixed(2)}`;
     const replyText = cardOutcome === "passed" ? `Finished **${item.title}**${prPart} \u2014 the build finished and a second agent checked it (${costLabel}). Reply here to review, request revisions, or start the next step.` : cardOutcome === "blocked" ? `**${item.title}** paused and needs your help${prPart}: ${cleanBlocked}. Reply here once it is ready or tell me how you want to proceed.` : finalOutcome === "cancelled" ? `**${item.title}** was cancelled before it finished${prPart}. Reply here if you want to start a fresh run.` : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
     if (isPause && pausedInfo) {
-      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain.replace(/ \([^)]*\)\.$/, ".")} Your work, its branch and its draft pull request are kept.`);
     } else {
       await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
     }

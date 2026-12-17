@@ -1127,7 +1127,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             : `**${item.title}** finished with open issues after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}${prPart}. Reply here to adjust the plan or try another round.`;
     if (isPause && pausedInfo) {
       // A pause is not a result: one plain line in the chat, no result card.
-      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain} Your work, its branch and its draft pull request are kept.`);
+      await sayInChat(store, item.chat_id, `**${item.title}**${prPart}: ${pausedInfo.reason_plain.replace(/ \([^)]*\)\.$/, ".")} Your work, its branch and its draft pull request are kept.`);
     } else {
       await postChatSummary(endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, lastAttempt?.media ?? []);
     }
