@@ -17590,7 +17590,7 @@ async function startAnthropicProxy(opts) {
         const parsed = JSON.parse(rawBody.toString("utf8"));
         modelName = typeof parsed.model === "string" ? parsed.model : "";
         isStreaming = parsed.stream === true;
-        if (!opts.omitThinking && parsed.thinking !== void 0 && parsed.thinking !== null && typeof parsed.thinking === "object" && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && parsed.thinking.display === void 0) {
+        if (!opts.omitThinking && parsed.thinking !== void 0 && parsed.thinking !== null && typeof parsed.thinking === "object" && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && (parsed.thinking.display === void 0 || parsed.thinking.display === "omitted")) {
           parsed.thinking.display = "summarized";
           forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
         }
