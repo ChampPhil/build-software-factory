@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/policy.json",
+  "title": "Policy (policy/1)",
+  "type": "object",
+  "required": ["schema", "trust", "paths", "pipelines"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "policy/1" },
+    "trust": {
+      "type": "object",
+      "required": ["associations"],
+      "additionalProperties": false,
+      "properties": {
+        "associations": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["OWNER", "MEMBER", "COLLABORATOR"] },
+          "minItems": 1
+        },
+        "accept_label": { "type": "string", "minLength": 1, "description": "No longer used. Accepted so existing settings files stay valid." },
+        "require_write_access": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "required": ["definition", "guardrails", "protected"],
+      "additionalProperties": false,
+      "properties": {
+        "definition": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "guardrails": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "protected": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "tests": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "pipelines": {
+      "type": "object",
+      "required": ["product_work", "gardening", "hardening", "definition", "conflict"],
+      "additionalProperties": false,
+      "properties": {
+        "product_work": { "$ref": "#/$defs/pipelineRule" },
+        "gardening": { "$ref": "#/$defs/pipelineRule" },
+        "hardening": { "$ref": "#/$defs/pipelineRule" },
+        "definition": { "$ref": "#/$defs/pipelineRule" },
+        "conflict": { "$ref": "#/$defs/pipelineRule" }
+      }
+    },
+    "sandbox_repairs": { "type": "string", "enum": ["automatic", "reviewed"], "description": "No longer used. Accepted so existing settings files stay valid." }
+  },
+  "$defs": {
+    "pipelineRule": {
+      "type": "object",
+      "required": ["may_change"],
+      "additionalProperties": false,
+      "properties": {
+        "may_change": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["code", "tests", "guardrails:tighten", "guardrails", "definition", "prose"]
+          }
+        },
+        "requires": { "type": "string", "enum": ["trusted_human_approval"], "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    }
+  }
+}

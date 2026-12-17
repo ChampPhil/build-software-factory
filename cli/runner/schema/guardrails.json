@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/guardrails.json",
+  "title": "Universal path-glob guardrails (guardrails/2)",
+  "type": "object",
+  "required": ["schema", "guardrails"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "guardrails/2" },
+    "guardrails": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "command", "bad_example", "good_example"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "static" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "command": { "type": "string", "minLength": 1 },
+              "bad_example": { "type": "string", "minLength": 1 },
+              "good_example": { "type": "string", "minLength": 1 },
+              "origin": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "command", "seeded_violation_command"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "formal" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "command": { "type": "string", "minLength": 1 },
+              "seeded_violation_command": { "type": "string", "minLength": 1 },
+              "time_limit_s": { "type": "integer", "minimum": 1, "maximum": 3600 },
+              "origin": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "check"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "runtime" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "check": { "type": "string", "minLength": 1 },
+              "origin": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "kind", "status", "title", "why", "paths", "rule"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "kind": { "const": "prose" },
+              "status": { "type": "string", "enum": ["active", "proposed", "disabled"] },
+              "title": { "type": "string", "minLength": 1 },
+              "why": { "type": "string", "minLength": 1 },
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+              "rule": { "type": "string", "minLength": 1 },
+              "bad_example": { "type": "string" },
+              "good_example": { "type": "string" },
+              "origin": { "type": "string" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

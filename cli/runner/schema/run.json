@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/run.json",
+  "title": "Execution run (run/2)",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "work_item",
+    "pipeline",
+    "pr",
+    "issue",
+    "head_sha",
+    "actions_run_id",
+    "started_at",
+    "ended_at",
+    "duration_sec",
+    "cost_usd",
+    "outcome",
+    "gates",
+    "attempts",
+    "sandbox_edits"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "run/2" },
+    "id": { "$ref": "_common.json#/$defs/runId" },
+    "work_item": { "$ref": "_common.json#/$defs/workItemId" },
+    "pipeline": { "$ref": "_common.json#/$defs/pipeline" },
+    "mode": { "type": "string", "enum": ["standard", "tournament", "pr-revision", "setup-trial", "sandbox-repair", "resume"] },
+    "pr": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "issue": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "head_sha": { "oneOf": [{ "$ref": "_common.json#/$defs/gitSha" }, { "type": "null" }] },
+    "actions_run_id": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+    "started_at": { "$ref": "_common.json#/$defs/timestamp" },
+    "ended_at": { "oneOf": [{ "$ref": "_common.json#/$defs/timestamp" }, { "type": "null" }] },
+    "duration_sec": { "$ref": "_common.json#/$defs/seconds" },
+    "cost_usd": { "$ref": "_common.json#/$defs/usd" },
+    "outcome": { "type": "string", "enum": ["passed", "failed", "blocked", "running", "cancelled", "paused"] },
+    "winner_candidate": { "oneOf": [{ "type": "string", "enum": ["A", "B"] }, { "type": "null" }] },
+    "gates": { "$ref": "_common.json#/$defs/gateSummary" },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "attempt",
+          "builder_report",
+          "builder_complete",
+          "gates",
+          "verifier_verdict",
+          "verifier_breakdown",
+          "media",
+          "trajectories",
+          "cost_usd",
+          "duration_sec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "attempt": { "type": "integer", "minimum": 1 },
+          "candidate": { "type": "string", "enum": ["A", "B"] },
+          "builder_report": { "type": "string" },
+          "builder_complete": { "type": "boolean" },
+          "owner_setup_needed": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+          "gates": { "$ref": "_common.json#/$defs/gateSummary" },
+          "verifier_verdict": { "type": "string", "enum": ["pass", "fail", "blocked", "skip"] },
+          "verifier_breakdown": { "type": "string" },
+          "steer_notes_delivered": { "type": "array", "items": { "type": "string" } },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "kind", "path", "role"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "kind": { "type": "string", "enum": ["video", "image", "text", "json", "svg", "cast", "jsx"] },
+                "path": { "type": "string", "minLength": 1 },
+                "role": { "type": "string", "enum": ["builder", "verifier", "presenter"] },
+                "caption": { "type": "string" }
+              }
+            }
+          },
+          "trajectories": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "builder": { "type": "string" },
+              "builder_b": { "type": "string" },
+              "verifier": { "type": "string" }
+            }
+          },
+          "builder_session_blob": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+          "cost_usd": { "$ref": "_common.json#/$defs/usd" },
+          "duration_sec": { "$ref": "_common.json#/$defs/seconds" }
+        }
+      }
+    },
+    "sandbox_edits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "why", "changes", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "enum": ["for_this_check", "sandbox_is_wrong"] },
+          "why": { "type": "string", "minLength": 1 },
+          "changes": { "type": "object", "additionalProperties": { "type": "string" } },
+          "at": { "$ref": "_common.json#/$defs/timestamp" }
+        }
+      }
+    },
+    "media_commit_sha": { "oneOf": [{ "$ref": "_common.json#/$defs/gitSha" }, { "type": "null" }] },
+    "harness_driver": { "type": "string", "enum": ["claude-code", "codex", "copilot", "antigravity", "opencode"] },
+    "billing_mode": { "type": "string", "enum": ["api", "subscription", "credits"] }
+  }
+}

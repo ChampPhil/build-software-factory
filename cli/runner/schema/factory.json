@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/factory.json",
+  "title": "Factory configuration (factory/3)",
+  "type": "object",
+  "required": ["schema", "models", "budget", "pipelines", "limits", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "factory/3" },
+    "harness": {
+      "type": "object",
+      "required": ["driver", "auth"],
+      "additionalProperties": false,
+      "properties": {
+        "driver": { "type": "string", "enum": ["claude-code", "codex", "copilot", "antigravity", "opencode"] },
+        "auth": { "type": "string", "enum": ["subscription", "api_key", "github_token", "self_hosted"] },
+        "provider": { "type": "string", "minLength": 1 },
+        "base_url": { "type": "string" },
+        "max_ai_credits": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      }
+    },
+    "models": {
+      "type": "object",
+      "required": ["chief_of_staff", "builder", "verifier", "prose"],
+      "additionalProperties": false,
+      "properties": {
+        "chief_of_staff": { "type": "string", "minLength": 1 },
+        "builder": { "type": "string", "minLength": 1 },
+        "verifier": { "type": "string", "minLength": 1 },
+        "prose": { "type": "string", "minLength": 1 }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["monthly_usd", "per_item_usd", "product_work_hard_stop_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "monthly_usd": { "$ref": "_common.json#/$defs/usd" },
+        "per_item_usd": { "$ref": "_common.json#/$defs/usd" },
+        "product_work_hard_stop_pct": { "type": "number", "minimum": 100, "maximum": 200 },
+        "monthly_actions_minutes": { "type": "integer", "minimum": 0, "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    },
+    "pipelines": {
+      "type": "object",
+      "required": ["product_work", "gardening", "hardening", "definition", "conflict"],
+      "additionalProperties": false,
+      "properties": {
+        "product_work": {
+          "type": "object",
+          "required": ["auto_merge"],
+          "additionalProperties": false,
+          "properties": { "auto_merge": { "type": "boolean" } }
+        },
+        "gardening": {
+          "type": "object",
+          "required": ["auto_merge", "schedule"],
+          "additionalProperties": false,
+          "properties": {
+            "auto_merge": { "type": "boolean" },
+            "schedule": { "type": "string", "minLength": 1 }
+          }
+        },
+        "hardening": {
+          "type": "object",
+          "required": ["auto_merge"],
+          "additionalProperties": false,
+          "properties": {
+            "auto_merge": { "type": "boolean" },
+            "schedule": { "type": "string", "minLength": 1, "description": "No longer used. Accepted so existing settings files stay valid." }
+          }
+        },
+        "definition": {
+          "type": "object",
+          "required": ["auto_merge"],
+          "additionalProperties": false,
+          "properties": { "auto_merge": { "type": "boolean" } }
+        },
+        "conflict": {
+          "type": "object",
+          "required": ["auto_merge"],
+          "additionalProperties": false,
+          "properties": { "auto_merge": { "type": "boolean" } }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "chat_thread_usd",
+        "chat_warm_minutes",
+        "max_attempts",
+        "max_revisions",
+        "step_time_budget_sec",
+        "concurrency",
+        "files_per_tidy_pr"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chat_thread_usd": { "$ref": "_common.json#/$defs/usd" },
+        "chat_warm_minutes": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "max_revisions": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "step_time_budget_sec": { "type": "integer", "minimum": 60, "maximum": 14400 },
+        "concurrency": {
+          "type": "object",
+          "required": ["max_runs"],
+          "additionalProperties": false,
+          "properties": { "max_runs": { "type": "integer", "minimum": 1, "maximum": 20 } }
+        },
+        "files_per_tidy_pr": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "hardening_review_hours": { "type": "integer", "minimum": 1, "maximum": 720, "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image_cache": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "open_network": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "amendments_auto_merge": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": ["sessions"],
+      "additionalProperties": false,
+      "properties": {
+        "location": { "const": "same_repo", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "sessions": { "type": "string", "enum": ["auto", "always", "never"] }
+      }
+    },
+    "triggers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issue_comments": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "pr_reviews": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." },
+        "ci_failures": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." }
+      }
+    },
+    "enforcement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "mode": { "type": "string", "enum": ["enforce", "advisory"], "description": "No longer used. Accepted so existing settings files stay valid." } }
+    },
+    "human_prs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "run_gates": { "type": "boolean", "description": "No longer used. Accepted so existing settings files stay valid." } }
+    }
+  }
+}
