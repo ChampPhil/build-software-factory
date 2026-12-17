@@ -45,7 +45,7 @@ describe("renderPrBody", () => {
       issue: 149,
     });
 
-    expect(md).toContain("> [!TIP]");
+    expect(md).toContain("> **Agent status**");
     expect(md).toContain("**Ready for review** — Product work · 1 attempt · 2m 5s · 4 files (`+120` / `-15`)");
     expect(md).toContain("Adds a user cap with waitlist fallback.");
     // Only what really ran: the build, the rules that ran, and the second agent's check. A skipped kind is not listed.
@@ -80,7 +80,7 @@ describe("renderPrBody", () => {
       mediaCommitSha: "abcdef1234567890abcdef1234567890abcdef12",
     });
 
-    expect(md).toContain("> [!WARNING]");
+    expect(md).toContain("> **Agent status**");
     expect(md).toContain("**Action needed before this can pass** — Merge conflict resolution");
     expect(md).toContain("Install hypothesis in .factory/sandbox/sandbox.json.");
     expect(md).toContain("| Project checks and rules | **Failed** |");
@@ -111,7 +111,7 @@ describe("renderPrBody", () => {
       autoMerged: true,
       chatId: "chat_123",
     });
-    expect(md).toContain("> [!TIP]");
+    expect(md).toContain("> **Agent status**");
     expect(md).toContain("Applied automatically");
     expect(md).toContain("| `.factory/definition/factory.json` | Updated | 4 lines |");
     expect(md).toContain("[Chief of Staff Thread](https://buildsoftwarefactory.com/chat/?id=chat_123)");

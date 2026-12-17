@@ -156,12 +156,12 @@ function renderTopBanner(input: PrBodyInput): string {
     : [];
 
   if (input.outcome === "paused") {
-    return ["> [!NOTE]", `> **Paused** — ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
+    return ["> **Agent status**", ">", `> **Paused** — ${metaLine}`, ">", ...(input.pausedSentence ?? "The factory carries on by itself when the usage limit resets.").split(/\r?\n/).map((l) => `> ${l}`), ...stacked].join("\n");
   }
 
   if (input.outcome === "passed") {
     return [
-      "> [!TIP]",
+      "> **Agent status**", ">",
       `> **Ready for review** — ${metaLine}`,
       ...stacked,
     ].join("\n");
@@ -169,7 +169,7 @@ function renderTopBanner(input: PrBodyInput): string {
 
   if (input.outcome === "blocked") {
     const lines = [
-      "> [!WARNING]",
+      "> **Agent status**", ">",
       `> **Action needed before this can pass** — ${metaLine}`,
     ];
     const reason = (input.blockedReason ?? "").trim();
@@ -181,7 +181,7 @@ function renderTopBanner(input: PrBodyInput): string {
   }
 
   const lines = [
-    "> [!CAUTION]",
+    "> **Agent status**", ">",
     `> **Needs your guidance** — ${metaLine}`,
   ];
   const reason = (input.blockedReason ?? "").trim();
@@ -301,7 +301,8 @@ export function renderDefinitionEditPrBody(input: DefinitionEditPrBodyInput): st
   links.push(`[Factory Settings](${dash}/factory/)`);
 
   return [
-    "> [!TIP]",
+    "> **Agent status**",
+    ">",
     statusLine,
     "",
     input.summary.trim(),

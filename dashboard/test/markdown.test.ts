@@ -91,6 +91,15 @@ describe("this repository's stored media", () => {
     expect(html("> just a quote")).toContain("<blockquote>");
   });
 
+  it("titles the factory's status box \"Agent status\" and colours it by the status under it", () => {
+    for (const [said, kind] of [["Ready for review", "tip"], ["Paused", "note"], ["Action needed before this can pass", "warning"], ["Needs your guidance", "caution"]] as const) {
+      const out = html(`> **Agent status**\n>\n> **${said}** — Product work · 1 attempt`, false);
+      expect(out).toContain(`<blockquote class="alert alert-${kind}">`);
+      expect(out).toContain('<p class="alert-title">Agent status</p>');
+      expect(out).toContain(said);
+    }
+  });
+
   it("shows a pull request's own text whole: callout, tables, task lists, folds, a picture and a very long word", () => {
     const out = html(HOSTILE_PR_BODY, false);
     expect(out).toContain('class="alert alert-warning"');

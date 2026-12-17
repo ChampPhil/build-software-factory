@@ -136,7 +136,19 @@ export function rehypeAlerts() {
     if (first === undefined || first.tagName !== "p") return;
     const text = (first.children ?? [])[0];
     const m = text?.type === "text" ? /^\[!(note|tip|important|warning|caution)\][ \t]*\r?\n?/i.exec(text.value ?? "") : null;
-    if (m === null || text === undefined) return;
+    if (m === null || text === undefined) {
+      // The factory's own status box: a quote headed "Agent status". GitHub shows it as a plain quote, so the
+      // colour here comes from the first words of the line under it.
+      const head = (first.children ?? []).map((c) => (c.type === "element" ? (c.children ?? []).map((g) => g.value ?? "").join("") : c.value ?? "")).join("").trim();
+      if (head !== "Agent status") return;
+      const next = kids.filter((c) => c.type === "element")[1];
+      const said = ((next?.children ?? [])[0]?.children ?? [])[0]?.value ?? "";
+      const kind = /^Ready/.test(said) ? "tip" : /^Paused/.test(said) ? "note" : /^Action needed/.test(said) ? "warning" : "caution";
+      node.properties = { ...(node.properties ?? {}), className: ["alert", `alert-${kind}`] };
+      kids.splice(kids.indexOf(first), 1, { type: "element", tagName: "p", properties: { className: ["alert-title"] }, children: [{ type: "text", value: "Agent status" }] });
+      node.children = kids;
+      return;
+    }
     const kind = m[1]!.toLowerCase();
     text.value = (text.value ?? "").slice(m[0].length);
     const rest = first.children ?? [];

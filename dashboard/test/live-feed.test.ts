@@ -81,7 +81,7 @@ describe("a sandbox repair on a request", () => {
 describe("a finished run's history", () => {
   it("lists what each agent did", () => {
     expect(trajectoryLinks({ attempts: [{ attempt: 1, trajectories: { builder: "a", verifier: "b" } }] })).toEqual([
-      { path: "a", label: "Build, try 1" }, { path: "b", label: "Check, try 1" },
+      { path: "a", label: "Build, try 1", attempt: 1, role: "builder" }, { path: "b", label: "Check, try 1", attempt: 1, role: "verifier" },
     ]);
     expect(trajectoryLinks({ schema: "run/1" })).toEqual([]);
   });
