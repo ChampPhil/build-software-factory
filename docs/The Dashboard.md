@@ -191,7 +191,7 @@ Every change the dashboard makes is a normal GitHub action taken as the signed-i
 | Approve / request changes | Submits a PR review as the user |
 | Answer a triage question, give guidance | Posts a comment on the issue or PR |
 | Turn on / turn down a proposed guardrail | Dispatches the intake workflow with `kind` `guardrail_accept` or `guardrail_reject` and the guardrail's id as the title |
-| Change a setting (budget, shares, merge by itself, cleanup PRs and time) | Opens a pull request labelled `factory:settings` with the change (and, for the cleanup time, the one cron line of the cleanup workflow), waits for the `factory/policy` check, merges it as the user, and deletes the branch |
+| Change a setting (budget, shares, merge by itself, cleanup PRs and time) | Opens a pull request labelled `factory:settings` with the change (and, for the cleanup time, the one cron line of the cleanup workflow), waits for the `policy` and `Factory-Clear` checks, merges it as the user, and deletes the branch |
 | Ask the factory | Creates an issue labelled `factory:ask` |
 | Add or remove a standing goal, change a request's pipeline | Dispatches the intake workflow with a `kind` |
 | Run gardening now, run a review | Dispatches the workflow (`workflow_dispatch`) |
@@ -199,7 +199,7 @@ Every change the dashboard makes is a normal GitHub action taken as the signed-i
 
 **Settings PRs from the dashboard:** GitHub does not let a person approve their own pull request, and the dashboard opens and merges the change as the signed-in person, so for this narrow case the author is the approver. The path policy counts a PR as the author's approval only when all of these hold: it is labelled `factory:settings`; it comes from this repository, from no pipeline; its author is a person (never a bot or an App) who actually holds write access; it changes nothing but the settings file and, at most, the one cron line of the cleanup workflow; and every key it moved is on the list above, set to a value the list accepts (shares adding to 100, a daily hour). Anything else a person changes in the definition, a second trusted person still approves. Agents cannot open such a PR: they never hold a person's token, and their pipelines may not change the definition.
 
-The dashboard waits for the `factory/policy` check that ran after the label was added (a result from before the label is ignored), merges when it passes, and otherwise leaves the PR open and says why: the check failed, it has not finished, or GitHub wants a review or the merge queue. The token needs write access to contents and pull requests, and to workflows when the cleanup time changes; a missing permission is reported in words, not as a status code.
+The dashboard waits for the `policy` and `Factory-Clear` checks that ran after the label was added (a result from before the label is ignored), merges when it passes, and otherwise leaves the PR open and says why: the check failed, it has not finished, or GitHub wants a review or the merge queue. The token needs write access to contents and pull requests, and to workflows when the cleanup time changes; a missing permission is reported in words, not as a status code.
 
 ## Design direction
 

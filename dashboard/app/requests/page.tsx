@@ -145,7 +145,7 @@ export default function Requests() {
                   })()}
                 </span>
                 <span role="cell">{pipeName(r.pipeline)}</span>
-                <span role="cell">{r.doc !== null ? (r.doc.source.actor === "factory" ? (SOURCE[r.doc.source.kind] ?? r.doc.source.kind) : r.doc.source.actor) : (stateSourceById.get(r.id) ?? "Factory")}</span>
+                <span role="cell">{r.doc !== null && r.doc.source.actor !== "" && r.doc.source.actor !== "factory" ? r.doc.source.actor : (stateSourceById.get(r.id) ?? (r.doc === null ? "Factory" : (SOURCE[r.doc.source.kind] ?? r.doc.source.kind)))}</span>
                 <span role="cell">{ago(r.merged_at ?? r.created_at)}</span>
               </Link>
             ))}

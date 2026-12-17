@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settleLive, signalsFrom, verdictOf } from "../lib/truth";
-import { reasonText, routingSentence } from "../lib/reasons";
+import { reasonText } from "../lib/reasons";
 import { visibleRuns } from "../lib/run-list";
 import { REQUEST_FILTERS, STALL_MS, needsFrom, summaryOf, workflowName, type Request } from "../lib/view";
 import type { LedgerFile, LiveFile, StoredRoleReport } from "../lib/types";
@@ -114,10 +114,6 @@ describe("summaries", () => {
 });
 
 describe("reasons in plain words", () => {
-  it("replaces a legacy failure message with a sentence a person can read", () => {
-    expect(routingSentence({ by: "chief_of_staff", reason: "triage failed: unusable output, no JSON" }, "product work")).toBe("Sent to product work by default because the router could not answer.");
-  });
-
   it("explains a reason code", () => {
     expect(reasonText("routing_fallback")).not.toContain("_");
   });

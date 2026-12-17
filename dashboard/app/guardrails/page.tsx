@@ -1,12 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { useFactoryState, useImprovement, useRunFiles } from "@/lib/data";
-import { reviewDueNow, reviewInputFrom } from "@/lib/review-due";
-import { day, pct, plural } from "@/lib/view";
-import { GUARD_KINDS, auditSummary, groupByKind, oldCasesFor, oldCasesTotal, originWords, proposedOf, scopeWords, type GuardrailEntry } from "@/lib/guardrails";
-import type { ReviewFile } from "@/lib/types";
+import { day, plural } from "@/lib/view";
+import { GUARD_KINDS, groupByKind, oldCasesFor, oldCasesTotal, originWords, proposedOf, scopeWords, type GuardrailEntry } from "@/lib/guardrails";
+import { useFactoryState } from "@/lib/data";
 import { useApp } from "@/components/app";
 import { Bar, EmptyState, Loading, Problem } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -14,27 +11,18 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /**
  * The rules the code must keep: what is waiting for a person, what is in force (in four kinds,
- * each named by what it does), the old cases still to clear, and when the whole codebase was last
- * checked. Below that, the factory's review of its own recent work.
+ * each named by what it does), and the old cases still to clear.
  */
 export default function Guardrails() {
-  const { client, guardrails, act, installed, compose, demo, index, held, version, factoryState: sharedState } = useApp();
+  const { client, guardrails, act, installed, held, version, factoryState: sharedState } = useApp();
   useTitle("Guardrails");
   const localFactoryState = useFactoryState(sharedState ? null : client, version);
   const factoryState = sharedState ?? localFactoryState;
   const stateDoc = factoryState.state === "ready" ? factoryState.data : null;
-  const improvement = useImprovement(client);
-  const recent = [
-    ...new Set([
-      ...(stateDoc?.recent_runs.map((r) => r.id) ?? []),
-      ...(index.state === "ready" ? (index.data?.recent_runs ?? []) : []),
-    ]),
-  ];
-  const runFiles = useRunFiles(client, recent.slice(0, 60));
 
   if (guardrails.state === "loading") return <Page><Loading what="the guardrails" /></Page>;
   if (guardrails.state === "error") return <Page><Problem error={guardrails.error} retry={guardrails.retry} /></Page>;
-  const { list, baselines, coverage, audit } = guardrails.data;
+  const { list, baselines, coverage } = guardrails.data;
   const nothing = list === null && baselines === null && coverage === null;
   const waiting = proposedOf(list ?? []).filter((g) => !held(`guardrail-decided:${g.id}`));
   const groups = groupByKind(list ?? [])
@@ -43,13 +31,6 @@ export default function Guardrails() {
   const inForce = groups.reduce((n, g) => n + g.items.length, 0);
   const oldRules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
   const oldLeft = oldCasesTotal(baselines);
-  const checked = auditSummary(audit);
-  const reviews = improvement.state === "ready" ? improvement.data.reviews : [];
-  const latest: ReviewFile | undefined = reviews[0];
-  const due =
-    runFiles.state === "ready" && improvement.state === "ready"
-      ? reviewDueNow(reviewInputFrom(runFiles.data, latest?.window.to ?? null, new Date().toISOString()))
-      : null;
 
   return (
     <Page>
@@ -61,7 +42,7 @@ export default function Guardrails() {
               Waiting for you {waiting.length > 0 && <span className="count">{waiting.length}</span>}
             </h2>
             {waiting.length === 0 ? (
-              <EmptyState title="Nothing is waiting.">When the factory spots a rule worth keeping, it shows here for you to turn on or turn down.</EmptyState>
+              <EmptyState title="Nothing is waiting.">When the factory spots a rule worth keeping, it shows here for you to turn on.</EmptyState>
             ) : (
               waiting.map((g) => (
                 <article className="cand" key={g.id}>
@@ -71,13 +52,10 @@ export default function Guardrails() {
                   <p className="muted small">
                     {kindLabel(g)}. {scopeWords(g)}.{originWords(g.origin) !== "" ? ` ${originWords(g.origin)}.` : ""}
                   </p>
-                  <p className="muted small">Turning it on asks the factory to open a change for you to review. Turning it down means it is not proposed again.</p>
+                  <p className="muted small">Turning it on asks the Chief of Staff to open a change for you to review.</p>
                   <div className="acts">
-                    <button className="btn go" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "accept"), "Accepted. The factory turns it on in a change for you to review.", `guardrail-decided:${g.id}`)}>
+                    <button className="btn go" type="button" onClick={() => void act(() => client.turnOnGuardrail(g.id), "Asked the Chief of Staff to turn it on. It opens a change for you to review.", `guardrail-decided:${g.id}`)}>
                       Turn it on
-                    </button>
-                    <button className="btn" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "reject"), "Noted. It won't be proposed again.", `guardrail-decided:${g.id}`)}>
-                      Not a guardrail
                     </button>
                   </div>
                 </article>
@@ -110,7 +88,7 @@ export default function Guardrails() {
                           {scopeWords(e)}.{originWords(e.origin) !== "" ? ` ${originWords(e.origin)}.` : ""}
                           {e.why !== "" ? ` Why: ${e.why}` : ""}
                         </span>
-                        <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(e.id), "Removal requested. The factory opens a change for you to review.", `guardrail-decided:${e.id}`)}>
+                        <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(e.id), "Asked the Chief of Staff to remove it. It opens a change for you to review.", `guardrail-decided:${e.id}`)}>
                           Remove
                         </button>
                       </li>
@@ -155,52 +133,6 @@ export default function Guardrails() {
             </section>
           )}
 
-          <section>
-            <h2 className="sect">Last check of the whole codebase</h2>
-            <p className={audit === null ? "muted" : ""}>{checked.said}</p>
-            {audit !== null && checked.parts > 0 && <p className="muted small">Also tried by using the app, as the guardrails that need it describe: {checked.partNames.join(", ")}.</p>}
-          </section>
-
-          <section>
-            <h2 className="sect">The factory&rsquo;s self-review</h2>
-            {improvement.state === "loading" && <Loading what="the reviews" />}
-            {latest === undefined && improvement.state === "ready" && <EmptyState title="No review yet.">The factory grades its own recent work every few days.</EmptyState>}
-            {due !== null && (
-              <p className="muted small">
-                {due.due ? "A review is due now and the scheduled run will start one" : "No review is due yet; the scheduled run skips itself"}: {due.reason}. Run a review now always starts one.
-              </p>
-            )}
-            {latest !== undefined && <Review review={latest} onAsk={(title) => compose({ title, details: "", goal: "", kind: "harden" })} />}
-            <div className="acts">
-              <button
-                className="btn small"
-                type="button"
-                disabled={held("run-review")}
-                onClick={() =>
-                  void act(
-                    () => client.runWorkflowNow(stateDoc !== null ? "factory-schedule.yml" : "factory-review.yml"),
-                    "The review is running. It shows here when it finishes.",
-                    "run-review",
-                  )
-                }
-              >
-                {held("run-review") ? "Starting…" : "Run a review now"}
-              </button>
-              {demo && <span className="muted small">In the demo this is refused, like every change.</span>}
-            </div>
-            {reviews.length > 1 && (
-              <details className="past">
-                <summary>{plural(reviews.length - 1, "earlier review")}</summary>
-                <ul className="plain-list">
-                  {reviews.slice(1).map((r) => (
-                    <li key={r.id}>
-                      {day(r.window.from)} to {day(r.window.to)}: {plural(r.window.runs, "run")}, {plural(r.problems.length, "problem")} sent to hardening.
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
         </div>
 
         <aside className="rail">
@@ -226,14 +158,6 @@ export default function Guardrails() {
               {plural(inForce, "guardrail")} in force, {plural(oldLeft, "old case")} left to clear.
             </p>
           </section>
-          {latest !== undefined && (
-            <section>
-              <h2 className="part">Last review</h2>
-              <p className="muted">
-                {day(latest.window.to)}, over {plural(latest.window.runs, "run")}. {pct(passRate(latest))} of scores passed.
-              </p>
-            </section>
-          )}
         </aside>
       </div>
     </Page>
@@ -252,68 +176,4 @@ function Page({ children }: { children: ReactNode }) {
       {children}
     </main>
   );
-}
-
-const passRate = (r: ReviewFile): number => (r.scores.length === 0 ? 0 : r.scores.filter((s) => s.score > 2).length / r.scores.length);
-
-function Review({ review, onAsk }: { review: ReviewFile; onAsk: (title: string) => void }) {
-  const by = new Map<string, number[]>();
-  for (const s of review.scores) by.set(s.criterion, [...(by.get(s.criterion) ?? []), s.score]);
-  const rows = [...by.entries()].map(([criterion, scores]) => ({ criterion, avg: scores.reduce((a, b) => a + b, 0) / scores.length })).sort((a, b) => a.avg - b.avg);
-  return (
-    <>
-      <p>
-        {plural(review.window.runs, "run")} from {day(review.window.from)} to {day(review.window.to)}, each scored out of 5.
-      </p>
-      <div className="scores">
-        {rows.map((r) => (
-          <div className="score" key={r.criterion}>
-            <span>{r.criterion.replace(/_/g, " ")}</span>
-            <span className="bar">
-              <i style={{ width: `${(r.avg / 5) * 100}%` }} />
-            </span>
-            <b>{r.avg.toFixed(1)}</b>
-          </div>
-        ))}
-      </div>
-      {(review.problems.length > 0 || (review.unrouted?.length ?? 0) > 0) && (
-        <>
-          <h3 className="sub">What it found, and what it did about it</h3>
-          <ul className="plain-list">
-            {review.problems.map((p, i) => (
-              <li key={i}>
-                <b>{p.title}</b> ({plural(p.runs.length, "run")}). Sent to hardening
-                {p.work_item !== undefined && (
-                  <>
-                    {" "}as <Link href={`/request/?id=${encodeURIComponent(p.work_item)}`}>{p.work_item}</Link>
-                  </>
-                )}
-                {p.pr !== undefined ? `, merged in #${p.pr}` : ", queued"}.
-              </li>
-            ))}
-            {sameLeftForYou(review.unrouted ?? []).map(({ u, n }, i) => (
-              <li key={`u${i}`}>
-                <b>Left for you{n > 1 ? ` (${n} times)` : ""}:</b> {u.reason} {u.detail ?? ""}{" "}
-                <button className="link" type="button" onClick={() => onAsk(u.reason.replace(/\.$/, ""))}>
-                  Make it a request
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </>
-  );
-}
-
-/** The same reason and detail listed once, with how many times it came up. */
-function sameLeftForYou<T extends { reason: string; detail?: string | undefined }>(all: readonly T[]): readonly { u: T; n: number }[] {
-  const seen = new Map<string, { u: T; n: number }>();
-  for (const u of all) {
-    const key = `${u.reason} ${u.detail ?? ""}`;
-    const at = seen.get(key);
-    if (at === undefined) seen.set(key, { u, n: 1 });
-    else at.n += 1;
-  }
-  return [...seen.values()];
 }

@@ -791,9 +791,13 @@ export function ChatWorkspace() {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
 
+  // Follow new messages to the bottom. An empty chat has nothing to follow, so it opens at the top
+  // where its heading is.
+  const emptyChat = mergedTurns.length === 0 && !liveChat && !awaitingReply;
   useEffect(() => {
-    if (!showJumpDown) scrollToBottom();
-  }, [mergedTurns.length, liveChat?.streaming_markdown, showJumpDown, scrollToBottom]);
+    if (emptyChat) scrollRef.current?.scrollTo({ top: 0 });
+    else if (!showJumpDown) scrollToBottom();
+  }, [emptyChat, mergedTurns.length, liveChat?.streaming_markdown, showJumpDown, scrollToBottom]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -1150,7 +1154,7 @@ export function ChatWorkspace() {
 
         <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
           <div className="chat-column">
-            {mergedTurns.length === 0 && !liveChat && !awaitingReply ? (
+            {emptyChat ? (
               activeChatId && chatRes.state === "loading" ? (
                 <div className="chat-welcome">
                   <div className="chat-tools-pill">
@@ -1389,7 +1393,7 @@ export function ChatWorkspace() {
               ref={textareaRef}
               rows={1}
               className="chat-textarea"
-              placeholder={app.demo ? "Demo mode — sign in to chat with Chief of Staff…" : "Message Chief of Staff…"}
+              placeholder={app.demo ? "Demo: sign in to chat" : "Message Chief of Staff…"}
               value={input}
               disabled={app.demo || sending}
               onFocus={() => setComposerFocused(true)}

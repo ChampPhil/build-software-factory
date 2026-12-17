@@ -267,10 +267,11 @@ export class GitHubClient {
   }
 
   /**
-   * Sends a structured factory action through Chief of Staff (`factory-chat.yml`) on v2 repos
-   * when legacy v1 intake/drop workflows do not exist.
+   * Sends one message to the Chief of Staff chat as the person, and starts it.
+   * Used for the few things only the chat can do for a person (write a change to the factory's
+   * own guardrail list); the caller says in plain words that it asked, not that it is done.
    */
-  private async sendV2Action(text: string): Promise<Dispatched> {
+  private async askChiefOfStaff(text: string): Promise<Dispatched> {
     const now = new Date().toISOString();
     const id = `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const chatId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -286,65 +287,14 @@ export class GitHubClient {
     return await this.dispatchFactoryChat("turn", { chatId, inboxId: id });
   }
 
-  /** Accept or reject a proposed guardrail. Routes via Chief of Staff on v2, or legacy intake on v1. */
-  async decideGuardrail(id: string, decision: "accept" | "reject"): Promise<void> {
-    try {
-      await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), {
-        kind: decision === "accept" ? "guardrail_accept" : "guardrail_reject",
-        title: id,
-      });
-    } catch (e) {
-      if (e instanceof GitHubHttpError && e.status === 404) {
-        const verb = decision === "accept" ? "Accept and activate" : "Reject and remove";
-        await this.sendV2Action(`${verb} proposed guardrail \`${id}\` in .factory/guardrails/guardrails.yaml.`);
-        return;
-      }
-      throw e;
-    }
+  /** Ask the Chief of Staff to turn on a guardrail the factory proposed. It opens a change for the owner to review. */
+  async turnOnGuardrail(id: string): Promise<Dispatched> {
+    return await this.askChiefOfStaff(`Turn on the proposed guardrail \`${id}\` in .factory/guardrails/guardrails.yaml.`);
   }
 
-  /** Ask the factory to take an installed guardrail out. Routes via Chief of Staff on v2, or legacy intake on v1. */
-  async removeGuardrail(id: string): Promise<void> {
-    try {
-      await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), { kind: "guardrail_remove", title: id });
-    } catch (e) {
-      if (e instanceof GitHubHttpError && e.status === 404) {
-        await this.sendV2Action(`Remove guardrail \`${id}\` from .factory/guardrails/guardrails.yaml.`);
-        return;
-      }
-      throw e;
-    }
-  }
-
-  /** Send one dashboard decision to the factory's intake (falls back to Chief of Staff on v2 repos). */
-  async dispatchIntake(kind: string, title: string, body?: string): Promise<void> {
-    try {
-      await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), {
-        kind,
-        title,
-        ...(body === undefined ? {} : { body }),
-      });
-    } catch (e) {
-      if (e instanceof GitHubHttpError && e.status === 404) {
-        const extra = body ? ` (${body})` : "";
-        await this.sendV2Action(`Dashboard action \`${kind}\`: ${title}${extra}`);
-        return;
-      }
-      throw e;
-    }
-  }
-
-  /** Move a request that has not started to another pipeline. The factory refuses it if work has begun. */
-  async moveRequest(workItem: string, pipeline: string): Promise<void> {
-    await this.dispatchIntake("route_override", workItem, pipeline);
-  }
-
-  async addStandingGoal(text: string, lane: string | null): Promise<void> {
-    await this.dispatchIntake("standing_goal_add", text, lane ?? "");
-  }
-
-  async removeStandingGoal(id: string): Promise<void> {
-    await this.dispatchIntake("standing_goal_remove", id);
+  /** Ask the Chief of Staff to take an installed guardrail out. It opens a change for the owner to review. */
+  async removeGuardrail(id: string): Promise<Dispatched> {
+    return await this.askChiefOfStaff(`Remove guardrail \`${id}\` from .factory/guardrails/guardrails.yaml.`);
   }
 
   /**
@@ -481,9 +431,9 @@ export class GitHubClient {
     });
   }
 
-  /** Dispatch Chief of Staff (`factory-chat.yml`) in `warm`, `turn`, `approve`, or `apply-edit` mode. */
+  /** Dispatch Chief of Staff (`factory-chat.yml`) in `warm`, `turn`, `approve`, `apply-edit`, or `drop` mode. */
   async dispatchFactoryChat(
-    mode: "warm" | "turn" | "approve" | "apply-edit",
+    mode: "warm" | "turn" | "approve" | "apply-edit" | "drop",
     opts: { readonly chatId?: string; readonly inboxId?: string; readonly issue?: string } = {},
   ): Promise<Dispatched> {
     return await this.dispatchWorkflow(
@@ -651,34 +601,19 @@ export class GitHubClient {
   }
 
   /**
-   * Drop requests: the factory closes their pull requests with the reason and
-   * stops working on them. Only someone who can start a workflow can do this,
-   * which is the same set of people who can start work.
+   * Drop requests. The factory marks each one dropped, tells a live run to stop and closes its pull request
+   * with the reason. This writes the drop to the factory's inbox and starts the Chief of Staff to act on it.
    */
   async dropRequests(workItems: readonly string[], why: string): Promise<Dispatched> {
-    try {
-      return await this.dispatchWorkflow("factory-drop.yml", await this.defaultBranch(), {
-        work_items: workItems.join(","),
-        why,
-      }, `Drop ${workItems.length === 1 ? `request ${workItems[0]}` : `${workItems.length} requests`}`);
-    } catch (e) {
-      if (e instanceof GitHubHttpError && e.status === 404) {
-        return await this.sendV2Action(`Drop work item(s) ${workItems.join(", ")}. Reason: ${why}`);
-      }
-      throw e;
-    }
+    const id = `drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const env: InboxEnvelope = { id, kind: "drop", work_items: workItems, why, actor: "dashboard", at: new Date().toISOString() };
+    await this.writeInboxEnvelope(env);
+    return await this.dispatchFactoryChat("drop", { inboxId: id });
   }
 
-  /** Start a request again. Uses v2 `factory-work.yml` first, falling back to v1 `factory-run.yml`. */
+  /** Start a request again. */
   async retryRequest(workItem: string): Promise<Dispatched> {
-    try {
-      return await this.dispatchFactoryWork(workItem);
-    } catch (e) {
-      if (e instanceof GitHubHttpError && e.status === 404) {
-        return await this.dispatchWorkflow("factory-run.yml", await this.defaultBranch(), { work_item: workItem }, `Start request ${workItem} again`);
-      }
-      throw e;
-    }
+    return await this.dispatchFactoryWork(workItem);
   }
 
   /** The newest run of one workflow, for rows the shared recent-runs list does not cover. Cached for a minute. */

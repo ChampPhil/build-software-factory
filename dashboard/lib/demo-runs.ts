@@ -73,17 +73,6 @@ function items(now: number): readonly WorkItemDoc[] {
   }));
 }
 
-/** A finished build, with the records of what its two agents did. */
-export function demoPastRun(now: number): Record<string, unknown> {
-  return {
-    schema: "run/2", id: "run-0050", work_item: "wi-0163", pipeline: "product_work", pr: 58, issue: null, head_sha: null,
-    actions_run_id: 1, started_at: iso(now - 90 * MIN), ended_at: iso(now - 70 * MIN), duration_sec: 1200, cost_usd: 1.3, outcome: "passed",
-    gates: { static: "pass", formal: "skip", prose: "pass", verifier: "pass" }, sandbox_edits: [],
-    attempts: [{ attempt: 1, builder_report: "Added the reorder button.", builder_complete: true, gates: {}, verifier_verdict: "pass", verifier_breakdown: "", media: [], cost_usd: 1.3, duration_sec: 1200,
-      trajectories: { builder: "runs/run-0050/trajectories/builder-attempt-1.jsonl.gz", verifier: "runs/run-0050/trajectories/verifier-attempt-1.jsonl.gz" } }],
-  };
-}
-
 export function demoTrajectory(now: number): string {
   return [
     { at: iso(now - 80 * MIN), turn: 1, role: "builder", kind: "tool_use", tool: "Read", text: "src/orders/history.tsx" },
@@ -92,15 +81,10 @@ export function demoTrajectory(now: number): string {
   ].map((e) => JSON.stringify(e)).join("\n");
 }
 
-/** The records on the data ref that the chat and the request pages read. */
-export function demoData(now: number): Record<string, unknown> {
-  const gates = { static: "pass", formal: "skip", prose: "pass", verifier: "pass" } as const;
-  const state: StateDoc = {
-    schema: "state/1", updated_at: iso(now), warm_chat: null, merge_queue: [], open_items: items(now),
-    recent_chats: REQUESTS.map((r) => ({ id: r.chat, title: r.title, updated_at: iso(now - MIN), spent_usd: 0.1, active_work_item: r.id })),
-    recent_runs: [{ id: "run-0050", work_item: "wi-0163", pipeline: "product_work", title: "Add a reorder button", pr: 58, outcome: "passed", cost_usd: 1.3, duration_sec: 1200, started_at: iso(now - 90 * MIN), ended_at: iso(now - 70 * MIN), gates }],
-    metrics: { runs_30d: 31, merged_30d: 24, merged_without_edits_30d: 20, total_cost_usd_30d: 18.4, avg_duration_sec_30d: 900 },
-  };
+/** The demo's records with the three requests that hit a sandbox repair added: their state, items and chats. */
+export function withDemoRepairs(data: Readonly<Record<string, unknown>>, now: number): Record<string, unknown> {
+  const state = data["state.json"] as StateDoc;
+  const repairs = items(now);
   const chats = Object.fromEntries(REQUESTS.map((r): [string, ChatDoc] => [`chats/${r.chat}.json`, {
     schema: "chat/1", id: r.chat, title: r.title, created_at: iso(now - 5 * MIN), updated_at: iso(now - MIN), spent_usd: 0.1,
     turns: [
@@ -110,12 +94,13 @@ export function demoData(now: number): Record<string, unknown> {
     ],
   }]));
   return {
-    "state.json": state,
-    ...chats,
-    "runs/run-0050.json": demoPastRun(now),
-    "items/wi-0163.json": {
-      schema: "work-item/2", id: "wi-0163", pipeline: "product_work", status: "merged", title: "Add a reorder button", issue: null, pr: 58,
-      created_at: iso(now - 95 * MIN), updated_at: iso(now - 70 * MIN),
+    ...data,
+    "state.json": {
+      ...state,
+      open_items: [...state.open_items, ...repairs],
+      recent_chats: REQUESTS.map((r) => ({ id: r.chat, title: r.title, updated_at: iso(now - MIN), spent_usd: 0.1, active_work_item: r.id })),
     },
+    ...Object.fromEntries(repairs.map((r) => [`items/${r.id}.json`, r])),
+    ...chats,
   };
 }

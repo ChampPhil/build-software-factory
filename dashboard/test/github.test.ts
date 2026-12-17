@@ -231,14 +231,34 @@ describe("the client's pull request and Actions additions", () => {
     expect(pr.mergeable_state).toBe("clean");
   });
 
-  it("drops requests through the drop workflow, with the reason", async () => {
+  it("drops requests by writing a drop to the factory's inbox and starting the Chief of Staff on it", async () => {
     const { fetch, calls } = stubFetch({
       "repos/owner/name": { body: { default_branch: "trunk" } },
-      "factory-drop.yml/dispatches": { status: 204 },
+      "git/blobs": { body: { sha: "b1" } },
+      "git/trees": { body: { sha: "t1" } },
+      "git/commits": { body: { sha: "c1" } },
+      "git/refs": { body: {} },
+      "factory-chat.yml/dispatches": { status: 204 },
     });
     await new GitHubClient(auth, fetch).dropRequests(["wi-1", "wi-2"], "Not needed any more");
-    const call = calls.find((c) => c.url.includes("factory-drop.yml"));
-    expect(JSON.parse(bodyOf(call))).toEqual({ ref: "trunk", inputs: { work_items: "wi-1,wi-2", why: "Not needed any more" } });
+    const blob = JSON.parse(bodyOf(calls.find((c) => c.url.endsWith("git/blobs"))));
+    expect(JSON.parse(blob.content)).toMatchObject({ kind: "drop", work_items: ["wi-1", "wi-2"], why: "Not needed any more" });
+    const ref = JSON.parse(bodyOf(calls.find((c) => c.url.endsWith("git/refs"))));
+    expect(ref.ref).toMatch(/^refs\/factory\/inbox\/drop_/);
+    const dispatch = JSON.parse(bodyOf(calls.find((c) => c.url.includes("factory-chat.yml/dispatches"))));
+    expect(dispatch).toMatchObject({ ref: "trunk", inputs: { mode: "drop" } });
+    expect(dispatch.inputs.inbox_id).toBe(ref.ref.replace("refs/factory/inbox/", ""));
+    // The old workflows are gone: nothing is sent to them, and a 404 is not turned into a chat message.
+    expect(calls.some((c) => /factory-(drop|intake|run)\.yml/.test(c.url))).toBe(false);
+  });
+
+  it("starts a request again through the work workflow only", async () => {
+    const { fetch, calls } = stubFetch({
+      "factory-work.yml/dispatches": { status: 404, body: { message: "Not Found" } },
+      "repos/owner/name": { body: { default_branch: "main" } },
+    });
+    await expect(new GitHubClient(auth, fetch).retryRequest("wi-1")).rejects.toBeInstanceOf(GitHubHttpError);
+    expect(calls.some((c) => c.url.includes("factory-run.yml"))).toBe(false);
   });
 
   it("runs the review now with force, and other workflows with no inputs", async () => {

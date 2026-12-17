@@ -25,8 +25,6 @@
       "id": "product_work_hard_stop_pct",
       "path": "budget.product_work_hard_stop_pct",
       "kind": "integer",
-      "min": 100,
-      "max": 500,
       "unit": "percent",
       "label": "Product work's grace over budget",
       "help": "Product work and conflict fixes may spend past the monthly budget, up to this percent of it, since that is work a person is waiting on. Everything else stops at 100%."

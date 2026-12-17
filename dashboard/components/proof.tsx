@@ -1,13 +1,14 @@
 "use client";
 
 import type { GitHubClient } from "@/lib/github";
-import { useProofManifest } from "@/lib/data";
 import { briefedProof, currencyLabel, groupProof, NOT_VIEWED_WORDS, observedWords, proofArtifacts, type ProofArtifact } from "@/lib/proof";
 import type { EvidenceItem } from "@/lib/evidence";
+import { verdictOf } from "@/lib/truth";
 import type { StoredRoleReport } from "@/lib/types";
 import { Document, Film, Still } from "@/components/evidence";
 import { Diagram } from "@/components/diagram";
 import { Prose } from "@/components/prose";
+import { Check, Cross } from "@/components/ui";
 
 /**
  * The Proof view: every "verified" claim opens onto its evidence. Artifacts are grouped by the acceptance check
@@ -75,21 +76,36 @@ function Artifact({ client, a, head, notLooked }: { client: GitHubClient; a: Pro
 /**
  * The Proof view for a request's pull request.
  *
- * reports: the stored role reports, used when no manifest exists.
+ * reports: the role reports drawn from the request's newest finished run.
  * head: the pull request's head commit, to mark artifacts taken against older code.
  * body: the pull request description, whose pictures count as used by the briefer.
  */
-export function Proof({ client, workItem, reports, head, body }: { client: GitHubClient; workItem: string | null; reports: readonly { readonly role: string; readonly report: StoredRoleReport }[]; head: string | null; body: string | null }) {
-  const manifest = useProofManifest(client, workItem);
-  if (manifest.state === "loading") return null;
-  const artifacts = proofArtifacts(manifest.state === "ready" ? manifest.data : null, reports);
-  const unlooked = notLookedIds(manifest.state === "ready" ? manifest.data : null);
+export function Proof({ client, reports, head, body }: { client: GitHubClient; workItem: string | null; reports: readonly { readonly role: string; readonly report: StoredRoleReport }[]; head: string | null; body: string | null }) {
+  // No file lists what was looked at: the proof is what the run itself kept.
+  const artifacts = proofArtifacts(null, reports);
+  const unlooked = notLookedIds(null);
   const briefed = briefedProof(reports, artifacts);
-  if (artifacts.length === 0 && briefed.items.length === 0) return null;
+  // The second agent's own line for each thing it checked, the passes as well as the failures.
+  const verdict = verdictOf(reports.find((r) => r.role === "verifier")?.report ?? null);
+  const checked = [...verdict.failures.map((words) => ({ words, failed: true })), ...verdict.passes.map((words) => ({ words, failed: false }))];
+  if (artifacts.length === 0 && briefed.items.length === 0 && checked.length === 0) return null;
   const { groups, rest } = groupProof(artifacts.filter((a) => !briefed.used.has(a.id)), body);
   return (
     <section className="proof">
       <h2 className="sect">Proof</h2>
+      {checked.length > 0 && (
+        <ul className="verdict-lines" aria-label="What was checked">
+          {checked.map((c, i) => (
+            <li key={i} className={c.failed ? "caption verdict-fail" : "caption verdict-pass"}>
+              {c.failed ? <Cross /> : <Check />}
+              <span>
+                <span className="sr-only">{c.failed ? "Failed: " : "Passed: "}</span>
+                {c.words}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {briefed.items.length > 0 && (
         <div className="proof-briefed">
           <h3 className="proof-sub">What was built, and how it was checked</h3>

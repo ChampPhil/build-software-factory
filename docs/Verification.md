@@ -17,7 +17,7 @@ In tournament mode two builders work in parallel on the first attempt, the gates
 
 ## Checks on the pull request
 
-`factory-check.yml` runs two checks on every pull request from this repository. **factory/policy** refuses changes to protected files by an agent pipeline. **Factory-Clear** runs the gates and the recipe's checks; a run the factory already cleared is not run twice. A person's own pull request runs the gates too when `human_prs.run_gates` is on.
+`factory-check.yml` runs two checks on every pull request from this repository. **policy** refuses changes to protected files by an agent pipeline. **Factory-Clear** runs the gates and the recipe's checks; a run the factory already cleared is not run twice. A person's own pull request runs the gates too when `human_prs.run_gates` is on.
 
 ## Guardrails
 

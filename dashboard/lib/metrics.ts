@@ -1,6 +1,6 @@
 import type {
   IndexFile, LedgerFile, LiveFile, RunFile, DailyPoint, Pipeline,
-  BaselinesFile, CoverageFile, ReviewFile,
+  BaselinesFile, CoverageFile,
 } from "./types.js";
 
 /**
@@ -513,24 +513,4 @@ export function elapsedSince(iso: string | undefined, now: Date = new Date()): s
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return "—";
   return formatDuration(Math.max(0, (now.getTime() - then) / 1000));
-}
-
-/* ------------------------------------------------------------- improvement */
-
-/** Pass rate per criterion across a review's scores, for the scorer cards. */
-export function scorerCards(
-  review: ReviewFile,
-): readonly { readonly criterion: string; readonly passRate: number; readonly runs: number }[] {
-  const byCriterion = new Map<string, { pass: number; total: number }>();
-  for (const s of review.scores) {
-    const entry = byCriterion.get(s.criterion) ?? { pass: 0, total: 0 };
-    entry.total += 1;
-    // The scorers answer 1-5 and the review routes anything at or below 2, so
-    // that is the line a card has to draw.
-    if (s.score > 2) entry.pass += 1;
-    byCriterion.set(s.criterion, entry);
-  }
-  return [...byCriterion.entries()]
-    .map(([criterion, e]) => ({ criterion, passRate: e.pass / e.total, runs: e.total }))
-    .sort((a, b) => a.passRate - b.passRate);
 }

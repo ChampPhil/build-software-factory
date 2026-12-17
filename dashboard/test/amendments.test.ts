@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { POLICY_CHECK } from "@bsf/shared";
 import { amendmentSummary, isAmendment, settledAmendments, waitsOnOwner } from "../lib/amendments";
 
 const pull = (n: number, extra: Record<string, unknown> = {}) =>
@@ -22,9 +23,9 @@ describe("the Briefing's sandbox section", () => {
   });
 
   it("says it waits on the owner only when policy asked for a person", () => {
-    expect(waitsOnOwner([{ name: "factory/policy", status: "completed", conclusion: "action_required" }])).toBe(true);
-    expect(waitsOnOwner([{ name: "factory/policy", status: "in_progress", conclusion: null }])).toBe(true);
-    expect(waitsOnOwner([{ name: "factory/policy", status: "completed", conclusion: "success" }])).toBe(false);
+    expect(waitsOnOwner([{ name: POLICY_CHECK, status: "completed", conclusion: "action_required" }])).toBe(true);
+    expect(waitsOnOwner([{ name: POLICY_CHECK, status: "in_progress", conclusion: null }])).toBe(true);
+    expect(waitsOnOwner([{ name: POLICY_CHECK, status: "completed", conclusion: "success" }])).toBe(false);
     expect(waitsOnOwner([])).toBe(false);
   });
 
