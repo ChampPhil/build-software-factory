@@ -16368,6 +16368,14 @@ function pausedDueAt(item) {
   return Date.parse(item.updated_at) + growingGapHours(item.paused.hits) * 36e5;
 }
 
+// ../node_modules/@bsf/shared/dist/plain-text.js
+function stripMarkdown(text) {
+  return text.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
+}
+function looksTechnical(text) {
+  return /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text) || /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text) || /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text) || /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text) || /[|&;]{1,2}\s*\S/.test(text) || /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text);
+}
+
 // src/lib/ids.ts
 import { randomBytes } from "node:crypto";
 var ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -22281,12 +22289,6 @@ function scanDiffForSecrets(diffText, secrets) {
 var DETAIL_MAX = 4e3;
 var REASON_MAX = 280;
 var WHOLE_MAX = 420;
-function stripMarkdown(text) {
-  return text.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
-}
-function looksTechnical(text) {
-  return /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text) || /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text) || /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text) || /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text) || /[|&;]{1,2}\s*\S/.test(text) || /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text);
-}
 function firstSentence(text) {
   const flat = text.replace(/\s+/g, " ").trim();
   const m = /^.*?[.!?](?=\s|$)/.exec(flat);

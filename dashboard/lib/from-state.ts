@@ -1,5 +1,5 @@
 import { isPausedItem, viewStatus } from "./paused";
-import type { RunDoc, StateDoc, WorkItemDoc as ItemDoc } from "@bsf/shared";
+import { plainStoredReason, type RunDoc, type StateDoc, type WorkItemDoc as ItemDoc } from "@bsf/shared";
 import type {
   Blocked, DailyPoint, IndexFile, LedgerFile, LedgerOpenItem, PipelineMetrics, StoredRoleReport, WorkItemDoc,
 } from "./types";
@@ -102,7 +102,7 @@ export function workItemFromItem(item: ItemDoc): WorkItemDoc {
     // A sandbox that could not be fixed says so in its own words, under the request's own status.
     item.blocked_reason === null || item.blocked_reason === "" || item.repair !== undefined
       ? undefined
-      : { kind: "person", who: "you", reason: item.blocked_reason, action: "Review in chat or on the pull request.", since: item.updated_at, ref: null };
+      : { kind: "person", who: "you", reason: plainStoredReason(item.blocked_reason), action: "Review in chat or on the pull request.", since: item.updated_at, ref: null };
   return {
     id: item.id,
     created_at: item.created_at,

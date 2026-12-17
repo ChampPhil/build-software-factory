@@ -5,7 +5,7 @@
  * all come from here, so they cannot disagree. A request is counted once however many records
  * mention it (the ledger, the factory state, an issue).
  */
-import type { StateDoc } from "@bsf/shared";
+import { plainStoredReason, type StateDoc } from "@bsf/shared";
 import type { IssueSummary } from "./github";
 import type { PendingRequest } from "./request";
 import type { LedgerFile, LiveFile, WorkItemDoc } from "./types";
@@ -57,7 +57,7 @@ export function requestRows(input: {
       open: OPEN_STATUSES.includes(item.status),
       ...(isPausedItem(item) ? { pause: { paused: item.paused, updated_at: item.updated_at } } : {}),
       ...(item.blocked_reason && repairView(item) === null
-        ? { blocked: { kind: "person" as const, who: "you" as const, reason: item.blocked_reason, action: "Review in chat or PR", since: item.updated_at, ref: null } }
+        ? { blocked: { kind: "person" as const, who: "you" as const, reason: plainStoredReason(item.blocked_reason), action: "Review in chat or PR", since: item.updated_at, ref: null } }
         : {}),
       doc: null,
     }));
