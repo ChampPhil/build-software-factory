@@ -214,9 +214,11 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
         // Newer Claude models return their thinking blocks with the text left out unless the request asks for a
         // summary (platform.claude.com/docs/en/build-with-claude/thinking: "display" defaults to "omitted"). The
         // agent's tool never asks, so the factory asks for it here, once, for every harness that goes through this
-        // proxy. A run kept private from a public repo keeps thinking off the record, so it does not ask there.
+        // proxy. The tool often sends "omitted" itself (a headless tool has no screen to show it on), so that value is
+        // replaced too; the factory shows thinking in its own views. A run kept private from a public repo keeps
+        // thinking off the record, so it does not ask there.
         if (!opts.omitThinking && parsed.thinking !== undefined && parsed.thinking !== null && typeof parsed.thinking === "object"
-          && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && parsed.thinking.display === undefined) {
+          && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && (parsed.thinking.display === undefined || parsed.thinking.display === "omitted")) {
           parsed.thinking.display = "summarized";
           forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
         }

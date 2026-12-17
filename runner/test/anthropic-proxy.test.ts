@@ -125,9 +125,9 @@ describe("anthropic-proxy", () => {
       expect(r.live.some((l) => l.kind === "thinking" && l.text.includes("read the route"))).toBe(true);
     });
 
-    it("leaves a request that chose its own display, or has no thinking, alone", async () => {
+    it("replaces the tool's own \"omitted\", and leaves no thinking alone", async () => {
       const own = await run({ thinking: { type: "adaptive", display: "omitted" }, reply: "x" });
-      expect((own.sent[0]?.["thinking"] as { display?: string }).display).toBe("omitted");
+      expect((own.sent[0]?.["thinking"] as { display?: string }).display).toBe("summarized");
       const none = await run({ thinking: undefined, reply: "x" });
       expect(none.sent[0]?.["thinking"]).toBeUndefined();
     });
