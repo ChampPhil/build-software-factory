@@ -9,6 +9,8 @@ import { useApp } from "@/components/app";
 import { PhaseLine } from "@/components/run-view";
 import { Badge, Loading, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
+import { ContinueNow } from "@/components/paused";
+import { pausedShort } from "@/lib/paused";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /** Everything the factory has been asked to do, whatever it came in as. */
@@ -131,7 +133,13 @@ export default function Requests() {
                   {r.blocked && <small className="req-block-note" title={r.blocked.reason}>{r.blocked.reason}</small>}
                 </span>
                 <span role="cell">
-                  <Badge status={r.status} blocked={r.blocked} />
+                  <Badge status={r.status === "paused" && held(`resume:${r.id}`) ? "resuming" : r.status} blocked={r.blocked} />
+                  {r.status === "paused" && r.pause !== undefined && (
+                    <>
+                      <small className="paused-note">{pausedShort(r.pause, new Date()).replace(/^Paused, /, "").replace(/^./, (c) => c.toUpperCase())}</small>
+                      <ContinueNow id={r.id} pipeline={r.pipeline} quiet small stop />
+                    </>
+                  )}
                   {(() => {
                     const g = live.state === "ready" ? live.data.find((l) => l.work_item === r.id) : undefined;
                     return g === undefined ? null : <PhaseLine live={g} requestKind={r.request_kind} />;

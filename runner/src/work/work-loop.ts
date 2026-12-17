@@ -700,9 +700,10 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         }
         const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
         attempts.push({
-          attempt, builder_report: builderResult.report, builder_complete: false,
+          // The builder's own words here are the tool's limit message, which is raw text. The page shows the plain sentence instead.
+          attempt, builder_report: note, builder_complete: false,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" }, verifier_verdict: "skip",
-          verifier_breakdown: note, steer_notes_delivered: [...builderOut.deliveredSteers],
+          verifier_breakdown: "", steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records, trajectories: { builder: builderTrajPath },
           cost_usd: Math.round(builderOut.spentUsd * 100) / 100, duration_sec: Math.round((Date.now() - attemptStart) / 1000),
         });

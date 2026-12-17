@@ -261,6 +261,27 @@ describe("the client's pull request and Actions additions", () => {
     expect(calls.some((c) => c.url.includes("factory-run.yml"))).toBe(false);
   });
 
+  it("continues a paused request through the work workflow in resume mode, with its work item and pipeline", async () => {
+    const { fetch, calls } = stubFetch({
+      "factory-work.yml/dispatches": { status: 202 },
+      "repos/owner/name": { body: { default_branch: "trunk" } },
+    });
+    const sent = await new GitHubClient(auth, fetch).resumeRequest("wi-9", "gardening");
+    const dispatch = JSON.parse(bodyOf(calls.find((c) => c.url.includes("factory-work.yml/dispatches"))));
+    expect(dispatch).toEqual({ ref: "trunk", inputs: { work_item: "wi-9", pipeline: "gardening", mode: "resume" } });
+    expect(sent.workflow).toBe("factory-work.yml");
+  });
+
+  it("says plainly what to do when GitHub refuses to continue a paused request", async () => {
+    const { fetch } = stubFetch({
+      "factory-work.yml/dispatches": { status: 403, body: { message: "Resource not accessible by personal access token" } },
+      "repos/owner/name": { body: { default_branch: "trunk" } },
+    });
+    const error = await new GitHubClient(auth, fetch).resumeRequest("wi-9", "product_work").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GitHubHttpError);
+    expect((error as GitHubHttpError).human).toMatch(/not allowed to do that.*Actions.*Add that permission, then sign in again/);
+  });
+
   it("runs the review now with force, and other workflows with no inputs", async () => {
     const { fetch, calls } = stubFetch({
       "repos/owner/name": { body: { default_branch: "main" } },

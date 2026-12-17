@@ -616,6 +616,16 @@ export class GitHubClient {
     return await this.dispatchFactoryWork(workItem);
   }
 
+  /**
+   * Skip the wait of a request paused for a usage limit: start the work workflow on it in resume mode.
+   * Resume mode ignores the waiting time and carries on from the saved session (docs/Triggers.md, "Continue now").
+   *
+   * pipeline: the request's own pipeline, which the workflow needs to find it.
+   */
+  async resumeRequest(workItem: string, pipeline: string): Promise<Dispatched> {
+    return await this.dispatchFactoryWork(workItem, pipeline, "resume");
+  }
+
   /** The newest run of one workflow, for rows the shared recent-runs list does not cover. Cached for a minute. */
   private readonly lastRuns = new Map<number, { at: number; run: WorkflowRunSummary | null }>();
   async lastRunOf(workflowId: number): Promise<WorkflowRunSummary | null> {

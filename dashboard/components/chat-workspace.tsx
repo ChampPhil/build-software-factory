@@ -56,6 +56,8 @@ import { useApp } from "@/components/app";
 import { useChatThread, useFactoryState, useLiveStream } from "@/lib/data";
 import { RepairProgress } from "@/components/sandbox-repair";
 import { repairView } from "@/lib/sandbox-repair";
+import { PausedCard } from "@/components/paused";
+import { isPausedItem, suggestsGuardrail } from "@/lib/paused";
 import { lineText } from "@/components/live-feed";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
 import { Diagram } from "@/components/diagram";
@@ -430,14 +432,16 @@ function LivePipelineCard({
   onOpenXray,
 }: {
   readonly client: GitHubClient | null;
-  readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null } & Partial<Pick<WorkItemDoc, "repair" | "waiting" | "blocked_reason">>;
+  readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null } & Partial<Pick<WorkItemDoc, "repair" | "waiting" | "blocked_reason" | "paused" | "updated_at">>;
   readonly liveId: string | null;
   readonly billingMode?: string | null | undefined;
   readonly onSteer: (runId: string, note: string) => Promise<void>;
   readonly onOpenXray?: () => void;
 }) {
-  const isRunning = item.status === "queued" || item.status === "running";
   const asItem = item as WorkItemDoc;
+  // Waiting for a usage limit: calm, with its own words and its own button. It is not running, so nothing is watched live.
+  const pausedItem = isPausedItem(item) ? item : null;
+  const isRunning = pausedItem === null && (item.status === "queued" || item.status === "running");
   const repair = repairView(asItem);
   const liveRes = useLiveStream(client, isRunning ? liveId : null, true);
   const live: LiveDoc | null = liveRes.state === "ready" ? liveRes.data : null;
@@ -463,7 +467,7 @@ function LivePipelineCard({
     <div className="chat-run-card">
       <div className="chat-run-top">
         <div className="chat-run-title">
-          <span className={`chat-status-dot st-${item.status}`} />
+          <span className={`chat-status-dot st-${pausedItem !== null ? "paused" : item.status}`} />
           <strong>{item.title}</strong>
           <span className="chat-pipe-badge">{item.pipeline.replace("_", " ")}</span>
         </div>
@@ -479,10 +483,14 @@ function LivePipelineCard({
           ) : liveId ? (
             <Link href={`/runs/?id=${encodeURIComponent(liveId)}`} className="link small">Live run</Link>
           ) : (
-            <span className="muted small">{item.status === "queued" ? "Queued" : item.status === "running" ? "Running" : ""}</span>
+            <span className="muted small">{pausedItem !== null ? "Paused" : item.status === "queued" ? "Queued" : item.status === "running" ? "Running" : ""}</span>
           )}
         </div>
       </div>
+
+      {pausedItem !== null && repair === null && (
+        <PausedCard id={item.id} pipeline={item.pipeline} paused={pausedItem.paused} updated_at={pausedItem.updated_at ?? new Date().toISOString()} inChat />
+      )}
 
       {repair !== null && (
         <div className="chat-run-live">
@@ -534,9 +542,12 @@ function PipelineResultView({
   onOpenXray,
   onQuickReply,
   onLightbox,
+  paused,
 }: {
   readonly client: GitHubClient | null;
   readonly result: PipelineResultCard;
+  /** The request is waiting for a usage limit now. */
+  readonly paused?: boolean;
   readonly billingMode?: string | null | undefined;
   readonly onOpenXray: () => void;
   readonly onQuickReply: (prompt: string) => void;
@@ -602,9 +613,12 @@ function PipelineResultView({
         <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Review the result of "${result.title}"${result.pr ? ` (PR #${result.pr})` : ""} and tell me what we should do next.`)}>
           What should we do next?
         </button>
-        <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Add a guardrail to protect the changes from "${result.title}".`)}>
-          Add a guardrail for this
-        </button>
+        {/* A guardrail protects a change that was made: only a finished, passing result suggests one, never a paused request. */}
+        {suggestsGuardrail(result.outcome, paused === true) && (
+          <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Add a guardrail to protect the changes from "${result.title}".`)}>
+            Add a guardrail for this
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1098,8 +1112,11 @@ export function ChatWorkspace() {
                 >
                   {c.active_work_item && (() => {
                     // The dot says what the request is doing now, not that it once had work: a held request is red, never green.
-                    const st = state?.open_items.find((i) => i.id === c.active_work_item)?.status;
+                    const open = state?.open_items.find((i) => i.id === c.active_work_item);
+                    const st = open?.status;
                     if (st === "blocked" || st === "escalated") return <span className={`chat-status-dot st-${st}`} title="This request is blocked" role="img" aria-label="This request is blocked" />;
+                    // Waiting for a usage limit: a calm ring, not the green pulse of a running job and never red.
+                    if (isPausedItem(open)) return <span className="chat-pause-dot" title="Paused until the usage limit resets" role="img" aria-label="Paused until the usage limit resets" />;
                     if (st === undefined || st === "running" || st === "queued") return <span className="chat-pulse-dot" />;
                     return null;
                   })()}
@@ -1315,6 +1332,7 @@ export function ChatWorkspace() {
                             <PipelineResultView
                               client={client}
                               result={turn.pipeline_result}
+                              paused={isPausedItem(state?.open_items.find((i) => i.id === turn.pipeline_result!.work_item_id))}
                               billingMode={
                                 state?.recent_runs.find((r) => r.id === turn.pipeline_result!.run_id)?.billing_mode ??
                                 (app.settings.state === "ready" && /\bauth:\s*["']?subscription["']?/m.test(app.settings.data ?? "")

@@ -11,7 +11,7 @@
  * to GitHub, because the client given this fetch cannot reach GitHub.
  */
 
-import { demoLive, demoTrajectory, withDemoRepairs } from "./demo-runs";
+import { demoLive, demoPausedRuns, demoTrajectory, withDemoPauses, withDemoRepairs } from "./demo-runs";
 
 export const DEMO_TOKEN = "demo-mode-no-token";
 export const DEMO_REPO = "demo/storefront";
@@ -39,6 +39,8 @@ const SHA59 = "5f3e9c2d1b0a8f7e6d5c4b3a29180f7e6d5c4b3a";
 const SHA62 = "62".repeat(20);
 const SHA63 = "63".repeat(20);
 const SHA64 = "64".repeat(20);
+const SHA65 = "65".repeat(20);
+const SHA66 = "66".repeat(20);
 const BOT = { login: "software-factory[bot]", type: "Bot" };
 const ME = { login: "maya", type: "User" };
 
@@ -298,6 +300,7 @@ export function sampleFactory(
       { id: 4, body: "Shoppers on Safari are signed out after the laptop sleeps.", created_at: at(28 * HOUR), user: { login: "devon", type: "User" } },
       { id: 5, body: "I tried twice and stopped. In the sandbox, WebKit drops the session cookie when a sleeping tab wakes, on both attempts, though Chrome and Firefox keep it. I can't tell whether real Safari does the same. Should I change the cookie to SameSite=None, or is this something to check on a real device first?", created_at: at(25 * HOUR), user: BOT },
     ],
+    "52": [{ id: 21, body: "Shoppers want to save things for later. A heart on each product, and a list on the account page.", created_at: at(2 * HOUR), user: ME }],
     "47": [{ id: 6, body: "Could you add Apple Pay? I'd buy more often.", created_at: at(7 * HOUR), user: { login: "kai-ext", type: "User" } }],
     "59": [
       { id: 7, body: "Opened with the recording of March's export. Both gates passed.", created_at: at(3 * HOUR), user: BOT },
@@ -305,7 +308,7 @@ export function sampleFactory(
   };
 
   const dirs: Record<string, readonly string[]> = {
-    runs: runs.map((r) => `${r.id}.json`),
+    runs: [...demoPausedRuns(now).map((r) => `${r.id}.json`), ...runs.map((r) => `${r.id}.json`)],
   };
 
   const repoFiles: Record<string, unknown> = {
@@ -387,11 +390,14 @@ export function sampleFactory(
     pull(62, "Add a billing summary page", 3 * HOUR, "factory/wi-0150", true, ["factory:product-work"], SHA62),
     pull(63, "Let shoppers change their email on the settings page", 2 * HOUR, "factory/wi-0151", true, ["factory:product-work"], SHA63),
     pull(64, "Show last month's total on the dashboard", 4 * HOUR, "factory/wi-0152", true, ["factory:product-work"], SHA64),
+    pull(65, "Add a wishlist to the account page", 2 * HOUR, "factory/wi-0165", true, ["factory:product-work"], SHA65),
+    pull(66, "Show stock levels on product pages", 2 * HOUR, "factory/wi-0166", true, ["factory:product-work"], SHA66),
   ];
   const issue = (number: number, title: string, ageMs: number, login: string, association: string, names: string[] = []) => ({
     number, title, html_url: `https://github.com/${DEMO_REPO}/issues/${number}`, created_at: at(ageMs), user: { login }, labels: labels(...names), author_association: association,
   });
   const issues = [
+    issue(52, "[Feature] Add a wishlist to the account page", 2 * HOUR, "maya", "OWNER"),
     issue(48, "Gift cards", 2 * HOUR, "pat-q", "NONE"),
     issue(47, "[Feature] Add Apple Pay at checkout", 7 * HOUR, "kai-ext", "NONE"),
     issue(46, "[Bug] Signed out after Safari sleeps", 28 * HOUR, "devon", "COLLABORATOR", ["factory:escalated"]),
@@ -400,7 +406,7 @@ export function sampleFactory(
     issue(42, "[Feature] Filter order history by date", 26 * HOUR, "maya", "OWNER", ["factory:needs-info"]),
   ];
 
-  return { data: withDemoRepairs(data, now), dirs, repoFiles, live, comments, pulls, issues };
+  return { data: withDemoPauses(withDemoRepairs(data, now), now), dirs, repoFiles, live, comments, pulls, issues };
 }
 
 /** The pull request the demo shows in full: what the factory writes, and the change it made. */
@@ -416,6 +422,8 @@ function pullDetail(now: number, number: number, base: Record<string, unknown>):
       "A recording of March's 212 invoices exporting and opening in a spreadsheet.",
     ].join("\n"),
     60: "Renames `cartTotal` to `subtotal` in 14 files, which is what the receipt and the API already call it.\n\nNo behaviour changes; both gates passed.",
+    65: "> [!NOTE]\n> **Paused** — the work so far is kept on this branch.\n>\n> Claude's usage limit was reached. The factory carries on by itself when it resets.",
+    66: "> [!NOTE]\n> **Paused** — the work so far is kept on this branch.\n>\n> Claude's usage limit was reached. The factory carries on by itself and tries again every few hours.",
     61: "A standing instruction declared with `/practice` on #48's review:\n\n- Round money only through `formatMoney()`, never with `toFixed` or `Math.round`.\n\nEvery agent follows it once a trusted person merges this.",
   };
   return {
@@ -456,7 +464,11 @@ function pullFiles(number: number): unknown[] {
   return [{ filename: "src/cart/total.ts", status: "modified", additions: 3, deletions: 3, changes: 6, patch: "@@ -4,6 +4,6 @@\n-export function cartTotal(items: Item[]) {\n+export function subtotal(items: Item[]) {\n   return items.reduce((n, i) => n + i.price * i.qty, 0);\n }" }];
 }
 
-function checkRuns(_sha = SHA): unknown {
+function checkRuns(sha = SHA): unknown {
+  // A request paused for a usage limit has one neutral check that says so, as the runner reports it.
+  if (sha === SHA65 || sha === SHA66) {
+    return { total_count: 1, check_runs: [{ id: 5, name: "Factory-Clear", status: "completed", conclusion: "neutral", output: { title: "Paused until the usage limit resets", summary: "The checks run when the work is done." } }] };
+  }
   return {
     total_count: 3,
     check_runs: [

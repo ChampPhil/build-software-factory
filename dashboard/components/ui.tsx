@@ -57,6 +57,17 @@ export function Pending() {
   );
 }
 
+/** Two calm bars: waiting on purpose, nothing wrong. Never the colour of a stop or the pulse of a running job. */
+export function PauseMark() {
+  return (
+    <svg className="ic pause-mark" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="8" fill="var(--ink-3)" opacity=".22" />
+      <rect x="5.2" y="4.6" width="2" height="6.8" rx=".7" fill="var(--ink-2)" />
+      <rect x="8.8" y="4.6" width="2" height="6.8" rx=".7" fill="var(--ink-2)" />
+    </svg>
+  );
+}
+
 export const Spin = () => <span className="spinner" aria-hidden="true" />;
 
 export function SearchIcon() {
@@ -111,6 +122,14 @@ export function Badge({ status, blocked }: { status: string; blocked?: Blocked |
       </span>
     );
   }
+  if (status === "paused") {
+    return (
+      <span className="badge calm">
+        <PauseMark />
+        Paused
+      </span>
+    );
+  }
   return <span className={`badge ${toneOf(status)}`}>{statusName(status)}</span>;
 }
 
@@ -129,6 +148,14 @@ export function OutcomeBadge({ outcome, pr, blocked }: { outcome: string; pr?: n
       <span className="badge busy">
         <Spin />
         Running
+      </span>
+    );
+  }
+  if (outcome === "paused") {
+    return (
+      <span className="badge calm">
+        <PauseMark />
+        Paused
       </span>
     );
   }

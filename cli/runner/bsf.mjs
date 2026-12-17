@@ -16357,6 +16357,17 @@ function appendFeedLine(lines, line) {
   return [...lines, line];
 }
 
+// ../node_modules/@bsf/shared/dist/pause.js
+var GROWING_GAPS_HOURS = [1, 2, 4, 8];
+function growingGapHours(hits) {
+  return GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1];
+}
+function pausedDueAt(item) {
+  if (item.paused.until !== null)
+    return Date.parse(item.paused.until);
+  return Date.parse(item.updated_at) + growingGapHours(item.paused.hits) * 36e5;
+}
+
 // src/lib/ids.ts
 import { randomBytes } from "node:crypto";
 var ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -16580,15 +16591,13 @@ function limitFromText(driver, text, now = /* @__PURE__ */ new Date()) {
       return genericLimit(text, now);
   }
 }
-var GROWING_GAPS_HOURS = [1, 2, 4, 8];
 function resumeAt(limit2, hits, now) {
   if (limit2.resetsAt !== null) {
     const t = Date.parse(limit2.resetsAt);
     if (Number.isFinite(t)) return toIso(Math.max(t, now.getTime()) + 6e4);
   }
   if (limit2.kind === "burst" && hits <= 1) return toIso(now.getTime() + 10 * 6e4);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(hits, 1), GROWING_GAPS_HOURS.length) - 1];
-  return toIso(now.getTime() + gap * 36e5);
+  return toIso(now.getTime() + growingGapHours(hits) * 36e5);
 }
 var DRIVER_NAME = {
   "claude-code": "Claude",
@@ -24041,11 +24050,7 @@ function stopReason(driver, hits, firstHitAt, now) {
   }
   return null;
 }
-function dueAt(item) {
-  if (item.paused.until !== null) return Date.parse(item.paused.until);
-  const gap = GROWING_GAPS_HOURS[Math.min(Math.max(item.paused.hits, 1), GROWING_GAPS_HOURS.length) - 1];
-  return Date.parse(item.updated_at) + gap * 36e5;
-}
+var dueAt = pausedDueAt;
 
 // src/work/stack.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
@@ -25061,12 +25066,13 @@ ${feedbackForNextAttempt}` : "",
         }
         const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
         attempts.push({
+          // The builder's own words here are the tool's limit message, which is raw text. The page shows the plain sentence instead.
           attempt,
-          builder_report: builderResult.report,
+          builder_report: note,
           builder_complete: false,
           gates: { static: "skip", formal: "skip", prose: "skip", verifier: "skip" },
           verifier_verdict: "skip",
-          verifier_breakdown: note,
+          verifier_breakdown: "",
           steer_notes_delivered: [...builderOut.deliveredSteers],
           media: builderMedia.records,
           trajectories: { builder: builderTrajPath },
