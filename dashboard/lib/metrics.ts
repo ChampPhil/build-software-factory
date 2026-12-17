@@ -230,15 +230,18 @@ function stationForStatus(status: string): Station {
 function stationForStep(step: LiveFile["step"]): Station {
   switch (step) {
     case "starting":
+    case "sandbox":
       return "Queued";
     case "triage":
     case "talk":
     case "brainstorm":
       return "Triage";
     case "spec": return "Spec";
+    case "build":
     case "builder":
     case "hardener":
       return "Build";
+    case "check":
     case "gate":
     case "verifier":
     case "briefer":

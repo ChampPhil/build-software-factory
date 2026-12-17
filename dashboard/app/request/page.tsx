@@ -21,6 +21,8 @@ import { PullPane } from "@/components/pull";
 import { LiveRun, RunCard } from "@/components/run-view";
 import { Badge, Cross, Dialog, Loading, Out, Problem } from "@/components/ui";
 import { Prose } from "@/components/prose";
+import { RepairProgress } from "@/components/sandbox-repair";
+import { repairView } from "@/lib/sandbox-repair";
 import { useTitle } from "@/components/title";
 
 type Tab = "talk" | "pr" | "runs" | "activity";
@@ -61,7 +63,8 @@ function OneRequest() {
         ? allRequests.find((r) => r.issue === issueNum)
         : undefined;
   const doc: WorkItemDoc | undefined = id === "" ? undefined : docMap[id];
-  if (request === undefined && doc !== undefined) request = fromDoc(doc, issueList);
+  // The factory's state is read more often than the item's own file, so an open item is told from there.
+  if (request === undefined && doc !== undefined && !stateDoc?.open_items.some((i) => i.id === doc.id)) request = fromDoc(doc, issueList);
   const stateItem =
     request === undefined && stateDoc !== null
       ? stateDoc.open_items.find((i) => (id !== "" && i.id === id) || (issueNum !== null && i.issue === issueNum))
@@ -78,10 +81,10 @@ function OneRequest() {
       created_at: stateItem.created_at,
       merged_at: null,
       open: true,
-      ...(stateItem.blocked_reason
+      ...(stateItem.blocked_reason && repairView(stateItem) === null
         ? { blocked: { kind: "person" as const, who: "you" as const, reason: stateItem.blocked_reason, action: "Review in chat or PR", since: stateItem.updated_at, ref: null } }
         : {}),
-      doc: null,
+      doc: doc ?? null,
     };
   }
 
@@ -142,7 +145,8 @@ function OneRequest() {
   const r = request;
   // What the page calls this request: the ledger's word, unless the factory's own records say it has stopped or failed.
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
-  const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
+  const repair = repairView(stateDoc?.open_items.find((x) => x.id === r.id));
+  const shownStatus = repair?.state === "fixing" ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const mine = runs.state === "ready" ? runsFor(runs.data, r.id) : [];
   const totals = runTotals(mine, live.state === "ready" ? live.data : [], r.id);
   const spent = totals.spentUsd;
@@ -297,10 +301,19 @@ function fromDoc(doc: WorkItemDoc, issues: readonly IssueSummary[]): Request {
 
 /** What the state asks of the person, said once above whatever tab is open. */
 function Callout({ request: r }: { request: Request }) {
-  const { client, act, ask, live, version, held, needs } = useApp();
+  const { client, act, ask, live, version, held, needs, factoryState } = useApp();
   const target = r.pr ?? r.issue;
   const comments = useIssueComments(client, r.status === "escalated" ? target : null, version);
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
+  const item = factoryState?.state === "ready" ? factoryState.data?.open_items.find((i) => i.id === r.id) : undefined;
+  if (item !== undefined && repairView(item) !== null) {
+    const lines = live.state === "ready" ? live.data.find((l) => l.work_item === r.id)?.feed?.lines : undefined;
+    return (
+      <div className="callout">
+        <RepairProgress item={item} lines={lines ?? []} chatLink />
+      </div>
+    );
+  }
   if (need?.kind === "failed") {
     return (
       <div className="callout care">
@@ -499,9 +512,10 @@ function ReopenButton({ issue }: { issue: number }) {
 }
 
 function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
-  const { client, act, ask, issues, repo, held, heldAll, needs, settings } = useApp();
+  const { client, act, ask, issues, repo, held, heldAll, needs, settings, factoryState } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
-  const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
+  const fixing = repairView(factoryState?.state === "ready" ? factoryState.data?.open_items.find((x) => x.id === r.id) : undefined)?.state === "fixing";
+  const shownStatus = fixing ? "repairing" : need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const doc = r.doc;
   const issue = r.issue === null || issues.state !== "ready" ? undefined : issues.data.find((i) => i.number === r.issue);
   return (
@@ -633,8 +647,10 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
 }
 
 function RunsPane({ request: r, runs, loading }: { request: Request; runs: readonly RunFile[]; loading: boolean }) {
-  const { live } = useApp();
-  const going = live.state === "ready" ? live.data.filter((l) => l.work_item === r.id) : [];
+  const { live, factoryState } = useApp();
+  // A sandbox fix says its own steps above the tabs; the build path drawn here would not describe it.
+  const fixing = factoryState?.state === "ready" && factoryState.data?.open_items.find((i) => i.id === r.id)?.repair?.state === "fixing";
+  const going = live.state === "ready" && !fixing ? live.data.filter((l) => l.work_item === r.id) : [];
   if (loading && runs.length === 0) return <Loading what="the runs" />;
   return (
     <>

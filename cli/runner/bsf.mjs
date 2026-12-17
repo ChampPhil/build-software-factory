@@ -22015,7 +22015,7 @@ var fence = (text) => `\`\`\`
 ${text.trim().replace(/```/g, "'''")}
 \`\`\``;
 function failureSentence(f) {
-  return `The test machine stopped ${describeStage(f.stage)}${f.subject ? ` (${f.subject})` : ""}.`;
+  return `The sandbox stopped ${describeStage(f.stage)}${f.subject ? ` (${f.subject})` : ""}.`;
 }
 function buildRepairInput(failure, recipe) {
   return [
@@ -22037,6 +22037,31 @@ ${why.trim()}
 
 Fix that and try again.`;
 }
+var WHAT_FAILED = {
+  setup: "a setup step failed",
+  service_download: "downloading a helper service failed",
+  service_ready: "a helper service never answered",
+  app_start: "the app did not start",
+  app_ready: "the app never answered",
+  seed: "filling it with starting data failed"
+};
+function whatFailed(f) {
+  return `${WHAT_FAILED[f.stage]}${f.subject ? ` (${f.subject.replace(/\s+/g, " ").slice(0, 60)})` : ""}`;
+}
+function repairingSentence(f, attempt, of) {
+  return `Your app's sandbox didn't start: ${whatFailed(f)}. The factory is fixing the sandbox now, try ${attempt} of ${of}.`;
+}
+var fixedSentence = (pr) => `I fixed the sandbox and merged the change (PR #${pr}). Now restarting your request.`;
+var repairPrTitle = (f) => `Fix the sandbox: ${whatFailed(f)}`;
+function shortSummary(report) {
+  const flat = report.replace(/\s+/g, " ").trim();
+  const first = /^.*?[.!?](?=\s|$)/.exec(flat)?.[0] ?? flat;
+  return first.length > 160 ? `${first.slice(0, 157)}...` : first;
+}
+function namedFiles(files) {
+  const shown = files.slice(0, 3).join(", ");
+  return files.length > 3 ? `${shown} and ${files.length - 3} more` : shown;
+}
 var list = (items) => items.map((i) => `- ${i}`).join("\n");
 function refusalReason(c) {
   if (!c.needsPerson) return "";
@@ -22056,7 +22081,7 @@ Fix the cause without giving anything up. You may make a wait longer.`;
 function renderRepairPrBody(input) {
   return [
     "## What this is",
-    "Before the factory changes anything, it starts a **test machine** from a short recipe in `.factory/sandbox/`.",
+    "Before the factory changes anything, it starts a **sandbox** (a private test computer) from a short recipe in `.factory/sandbox/`.",
     "",
     "## What broke",
     failureSentence(input.failure),
@@ -22064,25 +22089,25 @@ function renderRepairPrBody(input) {
     fence(input.failure.detail),
     "",
     "## What this change does",
-    input.report.trim() || "It changes what is needed so the test machine starts.",
+    input.report.trim() || "It changes what is needed so the sandbox starts.",
     "",
     "Files changed:",
     list(input.files.map((f) => `\`${f}\``)),
     "",
     "## How it was checked",
-    `The test machine started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable.`,
+    `The sandbox started with this change${input.attempts > 1 ? ` on try ${input.attempts}` : ""}. Every service, app, check and readiness test is still there, no wait is shorter, and no new host, secret or value is reachable. This pull request was opened only after that check passed.`,
     "",
     "## What happens next",
     "This merges by itself, and the work that waited on it carries on."
   ].join("\n");
 }
-var CHAT_FIXING = "The test machine would not start, so I am fixing it first. Then I will carry on with this.";
-var CHAT_FIXED = "The test machine needed a fix first. Fixed it, now continuing.";
-var CHAT_BUSY = "The test machine is already being fixed by another run. Reply here to try again once that is done.";
+var CHAT_BUSY = "The sandbox is already being fixed by another run. Reply here to try again once that is done.";
 function chatGaveUp(input) {
   const tried = input.tried.length === 0 ? "I did not get as far as changing anything." : `I tried ${input.tried.length} fix${input.tried.length === 1 ? "" : "es"}: ${input.tried.map((t) => t.replace(/\s+/g, " ").slice(0, 200)).join("; ")}.`;
   const todo = input.ownerNote ? `One thing to do: ${input.ownerNote.trim().replace(/\.+$/, "")}.` : "One thing to do: open `.factory/sandbox/sandbox.json`, fix the step named above by hand, then reply here to try again.";
-  return [`I could not get the test machine to start. ${failureSentence(input.failure)}`, tried, todo].join(" ");
+  const said = input.failure.detail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
+  const cause = said ? `The last thing it said was: "${said.slice(0, 200)}".` : "";
+  return [`I could not get the sandbox to start: ${whatFailed(input.failure)}.`, cause, tried, todo].filter(Boolean).join(" ");
 }
 
 // src/sandbox/repair.ts
@@ -22092,8 +22117,8 @@ var REPAIR_BUDGET_SHARE = 0.25;
 var REPAIR_MIN_BUDGET_USD = 1;
 var REPAIR_ATTEMPT_SEC = 25 * 60;
 var REPAIR_BRANCH_PREFIX = "factory/sandbox-repair/";
-var REPAIR_STAGE_LABEL = "Fixing the test machine first";
-var REPAIR_TITLE = "Fix the test machine";
+var REPAIR_STAGE_LABEL = "Fixing the sandbox first";
+var REPAIR_TITLE = "Fix the sandbox";
 function git(dir, args) {
   return execFileSync5("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
@@ -22116,6 +22141,20 @@ function loadRepairPrompt(repoDir) {
   }
   return 'Fix whatever stops the test machine from starting. Never touch .github/, .factory/definition/ or .factory/guardrails/. Keep every service, app and check, never make a test easier to pass, and add no new host, secret or value. Write $BSF_OUT_DIR/result.json as {"complete":true|false,"report":"...","owner_setup_needed":null}.';
 }
+function watchChanges(dir, onChange) {
+  let seen = "";
+  const timer = setInterval(() => {
+    try {
+      const files = git(dir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]).split(/\r?\n/).filter(Boolean).map((l) => l.replace(/^.{1,2}\s+/, ""));
+      if (files.length === 0 || files.join() === seen) return;
+      seen = files.join();
+      onChange(files);
+    } catch {
+    }
+  }, 5e3);
+  timer.unref();
+  return () => clearInterval(timer);
+}
 async function updateItem(store, id, patch) {
   const item = await store.readWorkItem(id);
   if (!item) return null;
@@ -22133,11 +22172,17 @@ async function sayInChat(store, chatId, text) {
   } catch {
   }
 }
-async function restartOriginal(input) {
+async function restartOriginal(input, pr, attempt, of) {
   if (!input.original) return false;
-  const item = await updateItem(input.store, input.original.itemId, () => ({ status: "queued", waiting: null, blocked_reason: null }));
+  const item = await updateItem(input.store, input.original.itemId, () => ({
+    status: "queued",
+    waiting: fixedSentence(pr),
+    blocked_reason: null,
+    repair: { state: "fixed", attempt, of }
+  }));
   if (!item) return false;
-  await sayInChat(input.store, item.chat_id, CHAT_FIXED);
+  await sayInChat(input.store, item.chat_id, fixedSentence(pr));
+  input.onStage?.("Restarting your request");
   try {
     await input.gh.send("POST", `repos/${input.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
       ref: input.baseBranch,
@@ -22147,14 +22192,21 @@ async function restartOriginal(input) {
   } catch (err) {
     await updateItem(input.store, item.id, () => ({
       status: "escalated",
-      blocked_reason: `The test machine was fixed, but the work could not be started again: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`
+      waiting: null,
+      repair: { state: "gave_up", attempt, of },
+      blocked_reason: `The sandbox was fixed, but the work could not be started again: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`
     }));
     return false;
   }
 }
-async function stopOriginal(input, status, text) {
+async function stopOriginal(input, status, text, attempt = 1, of = MAX_REPAIR_ATTEMPTS) {
   if (!input.original) return;
-  const item = await updateItem(input.store, input.original.itemId, () => ({ status, blocked_reason: text, waiting: null }));
+  const item = await updateItem(input.store, input.original.itemId, () => ({
+    status,
+    blocked_reason: text,
+    waiting: null,
+    repair: { state: "gave_up", attempt, of }
+  }));
   if (item) await sayInChat(input.store, item.chat_id, text);
 }
 function forbiddenTouched(files, policy) {
@@ -22162,7 +22214,6 @@ function forbiddenTouched(files, policy) {
   return files.filter((f) => f.includes("..") || forbidden.some((p) => minimatch(f, p, { dot: true })));
 }
 async function runSandboxRepair(input) {
-  input.onStage?.(REPAIR_STAGE_LABEL);
   const baseRecipe = loadSandboxRecipe(input.repoDir);
   const cap = input.metered ? Math.min(input.allowanceUsd, Math.max(REPAIR_MIN_BUDGET_USD, input.config.budget.per_item_usd * REPAIR_BUDGET_SHARE)) : 0;
   const maxAttempts = Math.max(1, Math.min(MAX_REPAIR_ATTEMPTS, input.config.limits.max_attempts));
@@ -22175,13 +22226,25 @@ async function runSandboxRepair(input) {
   let sessionId = null;
   let feedback = "";
   let lastFailure = input.failure;
+  let attempted = 1;
   for (let attempt = 1; attempt <= maxAttempts && !input.signal?.aborted; attempt++) {
     if (input.metered && cap - spent <= 0.05) {
       tried.push("(stopped: the money set aside for this ran out)");
       break;
     }
+    attempted = attempt;
+    const onTry = `try ${attempt} of ${maxAttempts}`;
+    if (input.original) {
+      await updateItem(input.store, input.original.itemId, () => ({
+        status: "queued",
+        waiting: repairingSentence(input.failure, attempt, maxAttempts),
+        repair: { state: "fixing", attempt, of: maxAttempts }
+      })).catch(() => null);
+    }
+    input.onStage?.(attempt === 1 ? `Reading why the sandbox failed, ${onTry}` : `The last fix did not work. Trying another, ${onTry}`);
     const outDir = join15(input.scratchRoot, `repair-${attempt}-out`);
     mkdirSync8(outDir, { recursive: true });
+    const stopWatching = watchChanges(input.repoDir, (changed) => input.onStage?.(`Changing the sandbox: ${namedFiles(changed)}, ${onTry}`));
     const run2 = await input.runAgent({
       role: "builder",
       model: input.config.models.builder,
@@ -22195,16 +22258,17 @@ async function runSandboxRepair(input) {
       timeoutMs: Math.min(input.config.limits.step_time_budget_sec, REPAIR_ATTEMPT_SEC) * 1e3,
       forbiddenSecrets: input.forbiddenSecrets,
       ...input.signal ? { signal: input.signal } : {}
-    });
+    }).finally(stopWatching);
     spent += run2.spentUsd;
     if (run2.sessionId) sessionId = run2.sessionId;
     const result = readBuilderResult(outDir, run2.finalText);
-    const said = result.report.trim();
+    const said = redact2(result.report.trim());
     git(input.repoDir, ["add", "-A"]);
     const files = git(input.repoDir, ["diff", "--cached", "--name-only"]).split(/\r?\n/).filter(Boolean).map((f) => f.replace(/\\/g, "/"));
     if (result.owner_setup_needed && files.length === 0) {
-      const message2 = chatGaveUp({ failure: lastFailure, tried: [], ownerNote: result.owner_setup_needed });
-      await stopOriginal(input, "blocked", message2);
+      const message2 = chatGaveUp({ failure: lastFailure, tried: [], ownerNote: redact2(result.owner_setup_needed) });
+      input.onStage?.("The sandbox needs one thing from you before it can start");
+      await stopOriginal(input, "blocked", message2, attempt, maxAttempts);
       return { kind: "gave_up", spentUsd: spent, message: message2 };
     }
     if (run2.timedOut) {
@@ -22246,7 +22310,8 @@ async function runSandboxRepair(input) {
       tried.push(`${said || "a change"} (it gave something up or reached further)`);
       continue;
     }
-    input.onStage?.(`${REPAIR_STAGE_LABEL} (checking the fix, try ${attempt})`);
+    input.onStage?.(`Changed ${namedFiles(files)}: ${shortSummary(said) || "a change to the sandbox"}`);
+    input.onStage?.(`Starting the sandbox again to check the fix, ${onTry}`);
     const machine = makeMachine(input.repoDir);
     try {
       await machine.boot();
@@ -22260,18 +22325,20 @@ ${lastFailure.detail}` : redact2(err instanceof Error ? err.message : String(err
     } finally {
       await machine.stop().catch(() => void 0);
     }
-    return await land(input, { attempt, report: said, files, spent });
+    return await land(input, { attempt, of: maxAttempts, report: said, files, spent });
   }
   const message = chatGaveUp({ failure: lastFailure, tried });
-  await stopOriginal(input, "escalated", message);
+  input.onStage?.("The sandbox still does not start, so the factory stopped trying");
+  await stopOriginal(input, "escalated", message, attempted, maxAttempts);
   return { kind: "gave_up", spentUsd: spent, message };
 }
 async function land(input, a) {
   const branch = `${REPAIR_BRANCH_PREFIX}${ulid().slice(-10).toLowerCase()}`;
   git(input.repoDir, ["checkout", "-B", branch]);
-  git(input.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", "factory(sandbox): fix the test machine so it starts"]);
+  git(input.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", "factory(sandbox): fix the sandbox so it starts"]);
   await pushToOrigin(input.gh, input.repoDir, branch);
-  const title = "Fix the test machine so it starts again";
+  const title = repairPrTitle(input.failure);
+  input.onStage?.("Fixed. Merging the change");
   const pr = await input.gh.send("POST", `repos/${input.gh.repo}/pulls`, {
     title,
     head: branch,
@@ -22282,11 +22349,14 @@ async function land(input, a) {
   try {
     await input.gh.send("PUT", `repos/${input.gh.repo}/pulls/${pr.number}/merge`, { merge_method: "squash", commit_title: `${title} (#${pr.number})` });
   } catch (err) {
-    const message = `I fixed the test machine in PR #${pr.number}, but GitHub would not let it merge (${(err instanceof Error ? err.message : String(err)).slice(0, 160)}). One thing to do: merge PR #${pr.number}, then reply here to carry on.`;
-    await stopOriginal(input, "blocked", message);
+    const why = redactValues(err instanceof Error ? err.message : String(err), input.forbiddenSecrets).slice(0, 160);
+    const message = `I fixed the sandbox in PR #${pr.number}, but GitHub would not let it merge (${why}). One thing to do: merge PR #${pr.number}, then reply here to carry on.`;
+    input.onStage?.(`GitHub would not merge the fix in PR #${pr.number}`);
+    await stopOriginal(input, "escalated", message, a.attempt, a.of);
     return { kind: "gave_up", spentUsd: a.spent, message };
   }
-  return { kind: "fixed", pr: pr.number, spentUsd: a.spent, restarted: await restartOriginal(input) };
+  input.onStage?.(`Fixed: merged the change (PR #${pr.number})`);
+  return { kind: "fixed", pr: pr.number, spentUsd: a.spent, restarted: await restartOriginal(input, pr.number, a.attempt, a.of) };
 }
 
 // src/sandbox/repair-run.ts
@@ -22687,6 +22757,7 @@ var DataRefStore = class {
 // src/live/live-publisher.ts
 var MAX_CHECK_SUMMARY_BYTES = 48 * 1024;
 var MAX_LIVE_LINES = 80;
+var HEARTBEAT_MS = 3e4;
 function capCheckSummary(markdown, maxBytes = MAX_CHECK_SUMMARY_BYTES) {
   const buf = Buffer.from(markdown, "utf8");
   if (buf.length <= maxBytes) return markdown;
@@ -22699,6 +22770,12 @@ var LivePublisher = class {
     this.opts = opts;
     this.liveRef = `refs/factory/live/${opts.id}`;
     this.debounceMs = opts.debounceMs ?? (opts.kind === "chat" ? 1500 : 3500);
+    if (opts.kind === "work") {
+      this.heartbeat = setInterval(() => {
+        void this.flush();
+      }, HEARTBEAT_MS);
+      this.heartbeat.unref();
+    }
   }
   opts;
   liveRef;
@@ -22713,20 +22790,23 @@ var LivePublisher = class {
   timer;
   flushing = Promise.resolve();
   closed = false;
+  step;
+  startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  heartbeat;
   get refName() {
     return this.liveRef;
   }
-  setStage(stage, attempt, maxAttempts) {
+  setStage(stage, attempt, maxAttempts, step) {
     this.stage = stage;
+    if (step !== void 0) this.step = step;
     if (attempt !== void 0) this.attempt = attempt;
     if (maxAttempts !== void 0) this.maxAttempts = maxAttempts;
     this.pushLine({ at: (/* @__PURE__ */ new Date()).toISOString(), kind: "stage", text: stage }, this.spentUsd);
   }
   pushLine(line, spentUsd) {
     this.spentUsd = spentUsd;
-    if (line.kind === "text") {
-      this.streamingMarkdown = line.text;
-    } else {
+    if (line.kind === "text") this.streamingMarkdown = line.text;
+    if (line.kind !== "text" || this.opts.kind === "work") {
       this.lines = [...this.lines.slice(-(MAX_LIVE_LINES - 1)), line];
       if (line.kind === "tool" && line.tool) {
         this.toolPills = [...this.toolPills.slice(-24), { tool: line.tool, label: line.text.slice(0, 120) }];
@@ -22742,6 +22822,9 @@ var LivePublisher = class {
       ...this.opts.workItem !== void 0 ? { work_item: this.opts.workItem } : {},
       ...this.opts.chatId !== void 0 ? { chat_id: this.opts.chatId } : {},
       stage: this.stage,
+      ...this.step !== void 0 ? { step: this.step } : {},
+      ...this.opts.pipeline !== void 0 ? { pipeline: this.opts.pipeline } : {},
+      started_at: this.startedAt,
       ...this.attempt !== void 0 ? { attempt: this.attempt } : {},
       ...this.maxAttempts !== void 0 ? { max_attempts: this.maxAttempts } : {},
       spent_usd: Math.round(this.spentUsd * 100) / 100,
@@ -22799,6 +22882,7 @@ var LivePublisher = class {
   }
   async close() {
     this.closed = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = void 0;
@@ -23100,7 +23184,7 @@ async function startSandboxRepair(opts) {
     pr: null,
     branch: null,
     spec_markdown: [
-      `The test machine does not start. It stopped ${describeStage(opts.failure.stage)}.`,
+      `The sandbox does not start. It stopped ${describeStage(opts.failure.stage)}.`,
       "Fix the recipe in `.factory/sandbox/` so it starts again.",
       "",
       encodeFailureMarker({ ...opts.failure, original: opts.original })
@@ -23116,8 +23200,15 @@ async function startSandboxRepair(opts) {
   };
   await opts.store.saveWorkAndRun(item);
   if (opts.original) {
-    const orig = await updateItem(opts.store, opts.original.itemId, () => ({ status: "queued", waiting: "The test machine is being fixed first.", blocked_reason: null }));
-    if (orig) await sayInChat(opts.store, orig.chat_id, CHAT_FIXING);
+    const of = Math.max(1, Math.min(MAX_REPAIR_ATTEMPTS, opts.tries ?? MAX_REPAIR_ATTEMPTS));
+    const sentence = repairingSentence(opts.failure, 1, of);
+    const orig = await updateItem(opts.store, opts.original.itemId, () => ({
+      status: "queued",
+      waiting: sentence,
+      blocked_reason: null,
+      repair: { state: "fixing", attempt: 1, of }
+    }));
+    if (orig) await sayInChat(opts.store, orig.chat_id, sentence);
   }
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
     ref: opts.defaultBranch,
@@ -23178,16 +23269,20 @@ async function runSandboxRepairItem(opts) {
     await store.saveWorkAndRun({ ...item, ...patch, spent_usd: Math.round((item.spent_usd + spent) * 100) / 100, attempts: item.attempts + 1, updated_at: endedAt.toISOString() }, run2);
     return run2;
   };
+  const waitingOn = { store, original: marker.original };
   if (!hasHarnessAuth(harness)) {
-    return await finish({ status: "blocked", blocked_reason: `No credentials found for the ${harness.driver} harness, so the test machine cannot be fixed. Run \`./.factory/bin/bsf connect\`.` }, "blocked", 0);
+    const reason = `No credentials found for the ${harness.driver} harness, so the sandbox cannot be fixed. One thing to do: run \`./.factory/bin/bsf connect\`, then reply here to try again.`;
+    await stopOriginal(waitingOn, "blocked", reason);
+    return await finish({ status: "blocked", blocked_reason: reason }, "blocked", 0);
   }
   await store.saveWorkAndRun({ ...item, status: "running", updated_at: startedAt.toISOString() });
-  const live = new LivePublisher({ gh: opts.gh, id: runId, kind: "work", workItem: item.id, budgetUsd: allowanceUsd, checkRunId: null, actionsRunId: opts.actionsRunId ?? null, billingMode: harness.billingMode });
-  live.setStage(REPAIR_STAGE_LABEL);
+  const live = new LivePublisher({ gh: opts.gh, id: runId, kind: "work", pipeline: item.pipeline, workItem: marker.original?.itemId ?? item.id, budgetUsd: allowanceUsd, checkRunId: null, actionsRunId: opts.actionsRunId ?? null, billingMode: harness.billingMode });
+  live.setStage("Reading why the sandbox failed", void 0, void 0, "sandbox");
   await live.flush();
   const scratchRoot = join17(tmpdir8(), `bsf-repair-${runId}`);
   mkdirSync9(scratchRoot, { recursive: true });
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
+  const secrets = [harness.authSecret, ...Object.values(sandboxSecrets)].filter(Boolean);
   try {
     const outcome = await runSandboxRepair({
       gh: opts.gh,
@@ -23200,19 +23295,21 @@ async function runSandboxRepairItem(opts) {
       config,
       policy,
       sandboxSecrets,
-      forbiddenSecrets: [harness.authSecret, ...Object.values(sandboxSecrets)].filter(Boolean),
+      forbiddenSecrets: secrets,
       allowanceUsd,
       metered,
       scratchRoot,
       runAgent: (o) => runHarnessSession(harness, { ...o, onLiveEvent: (ev, s) => live.pushLine(ev, s) }),
-      onStage: (label) => {
-        live.setStage(label);
+      onStage: (sentence) => {
+        live.setStage(redactValues(sentence, secrets));
         void live.flush();
       }
     });
     return await finish(itemPatch(outcome), outcome.kind === "gave_up" ? "failed" : "passed", outcome.spentUsd);
   } catch (err) {
-    await finish({ status: "escalated", blocked_reason: `The fix for the test machine stopped on an error: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}` }, "failed", 0).catch(() => void 0);
+    const reason = `The fix for the sandbox stopped on an error: ${redactValues(err instanceof Error ? err.message : String(err), secrets).slice(0, 300)}. One thing to do: reply here to try again.`;
+    await stopOriginal(waitingOn, "escalated", reason).catch(() => void 0);
+    await finish({ status: "escalated", blocked_reason: reason }, "failed", 0).catch(() => void 0);
     throw err;
   } finally {
     await live.close();
@@ -23870,7 +23967,8 @@ async function superviseWorkItem(opts) {
   const recipe = loadSandboxRecipe(opts.repoDir);
   const guardrails = loadGuardrails(opts.repoDir);
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
-  const item = await store.readWorkItem(opts.workItemId);
+  const stored = await store.readWorkItem(opts.workItemId);
+  const item = stored?.repair ? (({ repair: _done, ...rest }) => ({ ...rest, waiting: null }))(stored) : stored;
   if (!item) throw new Error(`Work item ${opts.workItemId} not found on refs/factory/data.`);
   if (item.status === "dropped") throw new Error(`Work item ${opts.workItemId} was dropped, so it does not run.`);
   const mode = opts.mode ?? (item.candidates === 2 ? "tournament" : "standard");
@@ -23908,6 +24006,7 @@ async function superviseWorkItem(opts) {
     id: runId,
     kind: "work",
     workItem: item.id,
+    pipeline: item.pipeline,
     budgetUsd: allowanceUsd,
     checkRunId,
     actionsRunId: opts.actionsRunId ?? null,
@@ -23984,7 +24083,7 @@ async function superviseWorkItem(opts) {
       blockedReason = `No credentials found for the ${harness.driver} harness. Run \`./.factory/bin/bsf connect\` or set \`FACTORY_HARNESS_AUTH\` in repository secrets.`;
       finalOutcome = "blocked";
     } else {
-      live.setStage("Booting sandbox\u2026");
+      live.setStage("Starting the sandbox", void 0, void 0, "sandbox");
       await live.flush();
       try {
         gitOut2(opts.repoDir, ["checkout", "-B", workBranch]);
@@ -24004,7 +24103,8 @@ async function superviseWorkItem(opts) {
           store,
           defaultBranch: baseBranch,
           failure: { stage: err.stage, subject: err.subject, detail: err.detail },
-          original: { itemId: item.id, mode }
+          original: { itemId: item.id, mode },
+          tries: config.limits.max_attempts
         });
         const endedAt2 = /* @__PURE__ */ new Date();
         if (checkRunId) {
@@ -24012,7 +24112,7 @@ async function superviseWorkItem(opts) {
             status: "completed",
             conclusion: "neutral",
             completed_at: endedAt2.toISOString(),
-            output: { title: "The test machine is being fixed first", summary: "This work continues once the test machine starts again." }
+            output: { title: "The sandbox is being fixed first", summary: "This work continues once the sandbox starts again." }
           }).catch(() => void 0);
         }
         return {
@@ -24064,7 +24164,7 @@ async function superviseWorkItem(opts) {
     for (let attempt = 1; attempt <= maxAttempts && finalOutcome !== "blocked" && !cancelled; attempt++) {
       const attemptStart = Date.now();
       if (mode === "tournament" && attempt === 1) {
-        live.setStage("Tournament Builders A & B (Attempt 1)", attempt, maxAttempts);
+        live.setStage("Two builders are each building it", attempt, maxAttempts, "build");
         await live.flush();
         const createdWorktrees = [];
         const runOneCandidate = async (candidate) => {
@@ -24216,7 +24316,7 @@ ${sel.selected.failureSummary}`,
             });
             continue;
           }
-          live.setStage("Blind Verifier \u2014 Tournament Judge (Attempt 1)", attempt, maxAttempts);
+          live.setStage("Comparing the two results", attempt, maxAttempts, "check");
           await live.flush();
           const judgeOutDir = join19(scratchRoot, "attempt-1-verifier-out");
           const judgeTarget = sel.selected;
@@ -24296,7 +24396,7 @@ ${sel.selected.failureSummary}`,
       }
       const attemptOut = join19(scratchRoot, `attempt-${attempt}-builder-out`);
       const envSheet = supervisor.renderEnvCheatSheet(opts.repoDir, attemptOut);
-      live.setStage(`Builder (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage(`Building, try ${attempt} of ${maxAttempts}`, attempt, maxAttempts, "build");
       await live.flush();
       const prompt = [
         builderSessionId ? "" : item.spec_markdown,
@@ -24399,7 +24499,7 @@ ${builderResult.report}`);
       const candidateSha = gitOut2(opts.repoDir, ["rev-parse", "HEAD"]);
       const changedFiles = gitOut2(opts.repoDir, ["diff", "--name-only", `${baseSha}..${candidateSha}`]).split(/\r?\n/).filter(Boolean);
       const fullDiff = gitOut2(opts.repoDir, ["diff", `${baseSha}..${candidateSha}`]);
-      live.setStage(`Deterministic Gates (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage("Running the checks", attempt, maxAttempts, "check");
       await live.flush();
       const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
       const secretHits = scanDiffForSecrets(fullDiff, forbiddenSecrets);
@@ -24464,7 +24564,7 @@ ${f.detail}`);
         });
         continue;
       }
-      live.setStage(`Blind Verifier (Attempt ${attempt}/${maxAttempts})`, attempt, maxAttempts);
+      live.setStage("A second agent is checking the work", attempt, maxAttempts, "check");
       await live.flush();
       const verifierWorktree = join19(scratchRoot, `verifier-worktree-${attempt}`);
       const verifierOut = join19(scratchRoot, `attempt-${attempt}-verifier-out`);

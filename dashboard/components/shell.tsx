@@ -11,12 +11,13 @@ import { repoBarLabel } from "@/lib/repo-label";
 import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
-import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIssues, useLive, useLiveStreams, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
+import { useClient, useFactorySettings, useFactoryState, useGuardrails, useIssues, useLiveStreams, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { Blocked, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import { indexFromState, ledgerFromState } from "@/lib/from-state";
 import { readSettings } from "@/lib/settings";
+import { liveFile } from "@/lib/live";
 import { blockedIndicator } from "@/lib/blocked";
 import { oppositeKey, runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
@@ -280,7 +281,6 @@ function SignedIn({
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
   const factoryState = useFactoryState(client, version);
-  const liveRaw = useLive(client, version);
   const liveStreams = useLiveStreams(client, version);
   const pulls = usePulls(client, version);
   const issues = useIssues(client, version);
@@ -466,7 +466,7 @@ function SignedIn({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // What is really going. Merge v2 `liveStreams` (`refs/factory/live/*`) with settled v1 live files so every page agrees.
+  // What is really going: the runs' own live documents, less any that have since finished.
   const ledgerData = ledger.state === "ready" ? ledger.data : null;
   const stateData = factoryState.state === "ready" ? factoryState.data : null;
   const finishedRunIds = [
@@ -474,45 +474,16 @@ function SignedIn({
     ...(stateData?.recent_runs.filter((r) => r.outcome !== "running").map((r) => r.id) ?? []),
   ];
   const settled = useMemo(
-    () => (liveRaw.state === "ready" && ledger.state !== "loading" && index.state !== "loading" ? settleLive({ live: liveRaw.data, finishedRunIds, ledger: ledgerData }) : null),
+    () => (liveStreams.state === "ready" && ledger.state !== "loading" && index.state !== "loading"
+      ? settleLive({ live: liveStreams.data.filter((d) => d.kind === "work").map(liveFile), finishedRunIds, ledger: ledgerData })
+      : null),
     // `finishedRunIds` and `ledgerData` are derived from `index`, `ledger`, and `factoryState`, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveRaw, ledger, index, factoryState],
+    [liveStreams, ledger, index, factoryState],
   );
-  const v2LiveFiles = useMemo<readonly LiveFile[]>(() => {
-    if (liveStreams.state !== "ready") return [];
-    const out: LiveFile[] = [];
-    for (const d of liveStreams.data) {
-      if (d.kind !== "work") continue;
-      const wi = d.work_item ?? d.id;
-      out.push({
-        schema: "live/1",
-        work_item: wi,
-        run: d.id,
-        pipeline: "product_work",
-        step: d.stage,
-        attempt: d.attempt,
-        max_attempts: d.max_attempts,
-        started_at: d.updated_at,
-        updated_at: d.updated_at,
-        cost_usd: d.spent_usd,
-        spent_usd: d.spent_usd,
-      } as unknown as LiveFile);
-    }
-    return out;
-  }, [liveStreams]);
-  const mergedActiveLive = useMemo<readonly LiveFile[]>(() => {
-    const byWi = new Map<string, LiveFile>();
-    for (const f of settled?.active ?? []) byWi.set(f.work_item, f);
-    for (const f of v2LiveFiles) byWi.set(f.work_item, f);
-    return [...byWi.values()];
-  }, [settled, v2LiveFiles]);
+  const activeLive = useMemo<readonly LiveFile[]>(() => settled?.active ?? [], [settled]);
   const live: Loaded<readonly LiveFile[]> =
-    liveRaw.state === "error" && liveStreams.state !== "ready"
-      ? liveRaw
-      : (liveRaw.state === "ready" && settled !== null) || liveStreams.state === "ready"
-        ? { state: "ready", data: mergedActiveLive, at: liveStreams.state === "ready" ? liveStreams.at : liveRaw.state === "ready" ? liveRaw.at : new Date() }
-        : { state: "loading" };
+    liveStreams.state !== "ready" ? liveStreams : settled === null ? { state: "loading" } : { state: "ready", data: settled.active, at: liveStreams.at };
 
   // Drafts the factory may have given up on: their verifier report says whether the checks failed.
   const draftNumbers = new Set(pulls.state === "ready" ? pulls.data.filter((p) => p.draft).map((p) => p.number) : []);
@@ -553,10 +524,10 @@ function SignedIn({
   const blockedCount =
     needsShown.filter((n) => n.kind === "blocked").length +
     v2BlockedOrReview.filter((item) => item.status === "blocked").length;
-  const signals = signalsFrom(needsShown, mergedActiveLive);
-  useAttentionSignals(needsShown.map(needSignal), mergedActiveLive.map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
+  const signals = signalsFrom(needsShown, activeLive);
+  useAttentionSignals(needsShown.map(needSignal), activeLive.map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
   const ready =
-    [index, ledger, factoryState, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
+    [index, ledger, factoryState, liveStreams, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
 
   if (client === null) {
     return (

@@ -9,9 +9,10 @@ import { ulid } from "../lib/ids.js";
 import { LivePublisher } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import type { WorkRunResult } from "../work/run-result.js";
+import { redactValues } from "../lib/redact.js";
 import { BOOT_STAGES, describeStage, type BootStage } from "./boot.js";
-import { CHAT_BUSY, CHAT_FIXING, type FailureFacts } from "./repair-text.js";
-import { REPAIR_STAGE_LABEL, REPAIR_TITLE, runSandboxRepair, sayInChat, updateItem, type RepairOutcome } from "./repair.js";
+import { CHAT_BUSY, repairingSentence, type FailureFacts } from "./repair-text.js";
+import { MAX_REPAIR_ATTEMPTS, REPAIR_TITLE, runSandboxRepair, sayInChat, stopOriginal, updateItem, type RepairOutcome } from "./repair.js";
 import { parseSandboxSecretsEnv } from "./supervisor.js";
 
 const MARKER = "bsf:sandbox-failure";
@@ -56,6 +57,8 @@ export async function startSandboxRepair(opts: {
   readonly defaultBranch: string;
   readonly failure: FailureFacts;
   readonly original: { readonly itemId: string; readonly mode: string } | null;
+  /** How many tries the repair gets, for what the person is told. */
+  readonly tries?: number;
 }): Promise<{ readonly started: boolean; readonly repairItemId?: string }> {
   const state = await opts.store.readState();
   const active = state.open_items.some((i) => i.title === REPAIR_TITLE && (i.status === "queued" || i.status === "running"));
@@ -72,7 +75,7 @@ export async function startSandboxRepair(opts: {
     schema: "work-item/2", id, pipeline: "gardening", status: "queued", title: REPAIR_TITLE,
     issue: null, pr: null, branch: null,
     spec_markdown: [
-      `The test machine does not start. It stopped ${describeStage(opts.failure.stage)}.`,
+      `The sandbox does not start. It stopped ${describeStage(opts.failure.stage)}.`,
       "Fix the recipe in `.factory/sandbox/` so it starts again.",
       "",
       encodeFailureMarker({ ...opts.failure, original: opts.original }),
@@ -81,8 +84,12 @@ export async function startSandboxRepair(opts: {
   };
   await opts.store.saveWorkAndRun(item);
   if (opts.original) {
-    const orig = await updateItem(opts.store, opts.original.itemId, () => ({ status: "queued", waiting: "The test machine is being fixed first.", blocked_reason: null }));
-    if (orig) await sayInChat(opts.store, orig.chat_id, CHAT_FIXING);
+    const of = Math.max(1, Math.min(MAX_REPAIR_ATTEMPTS, opts.tries ?? MAX_REPAIR_ATTEMPTS));
+    const sentence = repairingSentence(opts.failure, 1, of);
+    const orig = await updateItem(opts.store, opts.original.itemId, () => ({
+      status: "queued", waiting: sentence, blocked_reason: null, repair: { state: "fixing", attempt: 1, of },
+    }));
+    if (orig) await sayInChat(opts.store, orig.chat_id, sentence);
   }
   await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/workflows/factory-work.yml/dispatches`, {
     ref: opts.defaultBranch, inputs: { work_item: id, pipeline: "gardening", mode: "sandbox-repair" },
@@ -149,17 +156,23 @@ export async function runSandboxRepairItem(opts: RepairItemOptions): Promise<Wor
     return run;
   };
 
+  // However this run ends, the request waiting on it must not be left saying "fixing".
+  const waitingOn = { store, original: marker.original };
   if (!hasHarnessAuth(harness)) {
-    return await finish({ status: "blocked", blocked_reason: `No credentials found for the ${harness.driver} harness, so the test machine cannot be fixed. Run \`./.factory/bin/bsf connect\`.` }, "blocked", 0);
+    const reason = `No credentials found for the ${harness.driver} harness, so the sandbox cannot be fixed. One thing to do: run \`./.factory/bin/bsf connect\`, then reply here to try again.`;
+    await stopOriginal(waitingOn, "blocked", reason);
+    return await finish({ status: "blocked", blocked_reason: reason }, "blocked", 0);
   }
   await store.saveWorkAndRun({ ...item, status: "running", updated_at: startedAt.toISOString() });
 
-  const live = new LivePublisher({ gh: opts.gh, id: runId, kind: "work", workItem: item.id, budgetUsd: allowanceUsd, checkRunId: null, actionsRunId: opts.actionsRunId ?? null, billingMode: harness.billingMode });
-  live.setStage(REPAIR_STAGE_LABEL);
+  // The live steps belong to the request that is waiting, so they show where the person is looking.
+  const live = new LivePublisher({ gh: opts.gh, id: runId, kind: "work", pipeline: item.pipeline, workItem: marker.original?.itemId ?? item.id, budgetUsd: allowanceUsd, checkRunId: null, actionsRunId: opts.actionsRunId ?? null, billingMode: harness.billingMode });
+  live.setStage("Reading why the sandbox failed", undefined, undefined, "sandbox");
   await live.flush();
   const scratchRoot = join(tmpdir(), `bsf-repair-${runId}`);
   mkdirSync(scratchRoot, { recursive: true });
   const sandboxSecrets = parseSandboxSecretsEnv(opts.sandboxEnvRaw ?? process.env["FACTORY_SANDBOX_ENV"]);
+  const secrets = [harness.authSecret, ...Object.values(sandboxSecrets)].filter(Boolean);
   try {
     const outcome = await runSandboxRepair({
       gh: opts.gh,
@@ -172,16 +185,18 @@ export async function runSandboxRepairItem(opts: RepairItemOptions): Promise<Wor
       config,
       policy,
       sandboxSecrets,
-      forbiddenSecrets: [harness.authSecret, ...Object.values(sandboxSecrets)].filter(Boolean),
+      forbiddenSecrets: secrets,
       allowanceUsd,
       metered,
       scratchRoot,
       runAgent: (o) => runHarnessSession(harness, { ...o, onLiveEvent: (ev, s) => live.pushLine(ev, s) }),
-      onStage: (label) => { live.setStage(label); void live.flush(); },
+      onStage: (sentence) => { live.setStage(redactValues(sentence, secrets)); void live.flush(); },
     });
     return await finish(itemPatch(outcome), outcome.kind === "gave_up" ? "failed" : "passed", outcome.spentUsd);
   } catch (err) {
-    await finish({ status: "escalated", blocked_reason: `The fix for the test machine stopped on an error: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}` }, "failed", 0).catch(() => undefined);
+    const reason = `The fix for the sandbox stopped on an error: ${redactValues(err instanceof Error ? err.message : String(err), secrets).slice(0, 300)}. One thing to do: reply here to try again.`;
+    await stopOriginal(waitingOn, "escalated", reason).catch(() => undefined);
+    await finish({ status: "escalated", blocked_reason: reason }, "failed", 0).catch(() => undefined);
     throw err;
   } finally {
     await live.close();

@@ -54,6 +54,9 @@ import type {
 import { isStoppedStatus } from "@bsf/shared";
 import { useApp } from "@/components/app";
 import { useChatThread, useFactoryState, useLiveStream } from "@/lib/data";
+import { RepairProgress } from "@/components/sandbox-repair";
+import { repairView } from "@/lib/sandbox-repair";
+import { lineText } from "@/components/live-feed";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
 import { Diagram } from "@/components/diagram";
 import { JsxSandbox } from "@/components/jsx-sandbox";
@@ -427,13 +430,15 @@ function LivePipelineCard({
   onOpenXray,
 }: {
   readonly client: GitHubClient | null;
-  readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null };
+  readonly item: { readonly id: string; readonly title: string; readonly pipeline: string; readonly status: string; readonly spent_usd: number; readonly pr: number | null } & Partial<Pick<WorkItemDoc, "repair" | "waiting" | "blocked_reason">>;
   readonly liveId: string | null;
   readonly billingMode?: string | null | undefined;
   readonly onSteer: (runId: string, note: string) => Promise<void>;
   readonly onOpenXray?: () => void;
 }) {
   const isRunning = item.status === "queued" || item.status === "running";
+  const asItem = item as WorkItemDoc;
+  const repair = repairView(asItem);
   const liveRes = useLiveStream(client, liveId, isRunning && liveId !== null);
   const live: LiveDoc | null = liveRes.state === "ready" ? liveRes.data : null;
 
@@ -479,7 +484,13 @@ function LivePipelineCard({
         </div>
       </div>
 
-      {live && (
+      {repair !== null && (
+        <div className="chat-run-live">
+          <RepairProgress item={asItem} lines={live?.lines ?? []} inChat />
+        </div>
+      )}
+
+      {repair === null && live && (
         <div className="chat-run-live">
           <div className="chat-run-stage">
             <span className="chat-pulse-dot" />
@@ -491,7 +502,9 @@ function LivePipelineCard({
             </span>
           </div>
           {live.lines.length > 0 && (
-            <div className="chat-run-last">{live.lines[live.lines.length - 1]?.text}</div>
+            <ol className="chat-run-lines" aria-label="What the agent is doing, newest first">
+              {[...live.lines].reverse().slice(0, 4).map((l, i) => <li key={`${l.at}|${i}`}>{lineText(l)}</li>)}
+            </ol>
           )}
           <div className="chat-steer-row">
             <input
@@ -778,9 +791,13 @@ export function ChatWorkspace() {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
 
+  // Follow new messages to the bottom. An empty chat has nothing to follow, so it opens at the top
+  // where its heading is.
+  const emptyChat = mergedTurns.length === 0 && !liveChat && !awaitingReply;
   useEffect(() => {
-    if (!showJumpDown) scrollToBottom();
-  }, [mergedTurns.length, liveChat?.streaming_markdown, showJumpDown, scrollToBottom]);
+    if (emptyChat) scrollRef.current?.scrollTo({ top: 0 });
+    else if (!showJumpDown) scrollToBottom();
+  }, [emptyChat, mergedTurns.length, liveChat?.streaming_markdown, showJumpDown, scrollToBottom]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -1137,7 +1154,7 @@ export function ChatWorkspace() {
 
         <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
           <div className="chat-column">
-            {mergedTurns.length === 0 && !liveChat && !awaitingReply ? (
+            {emptyChat ? (
               activeChatId && chatRes.state === "loading" ? (
                 <div className="chat-welcome">
                   <div className="chat-tools-pill">

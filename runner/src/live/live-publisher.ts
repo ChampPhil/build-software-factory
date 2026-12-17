@@ -1,9 +1,11 @@
-import type { BillingMode, InboxEnvelope, LiveDoc, LiveLine, ToolSummaryPill } from "@bsf/shared";
+import type { BillingMode, InboxEnvelope, LiveDoc, LiveLine, LiveStep, Pipeline, ToolSummaryPill } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
 import { DataRefStore } from "../lib/dataref.js";
 
 export const MAX_CHECK_SUMMARY_BYTES = 48 * 1024;
 const MAX_LIVE_LINES = 80;
+/** A quiet step (a long test run) still says it is alive this often. */
+const HEARTBEAT_MS = 30_000;
 
 export function capCheckSummary(markdown: string, maxBytes = MAX_CHECK_SUMMARY_BYTES): string {
   const buf = Buffer.from(markdown, "utf8");
@@ -24,6 +26,7 @@ export interface LivePublisherOptions {
   readonly checkRunId?: number | null;
   readonly actionsRunId?: number | null;
   readonly billingMode?: BillingMode;
+  readonly pipeline?: Pipeline;
 }
 
 export class LivePublisher {
@@ -39,16 +42,24 @@ export class LivePublisher {
   private timer: NodeJS.Timeout | undefined;
   private flushing: Promise<void> = Promise.resolve();
   private closed = false;
+  private step: LiveStep | undefined;
+  private readonly startedAt = new Date().toISOString();
+  private heartbeat: NodeJS.Timeout | undefined;
 
   constructor(private readonly opts: LivePublisherOptions) {
     this.liveRef = `refs/factory/live/${opts.id}`;
     this.debounceMs = opts.debounceMs ?? (opts.kind === "chat" ? 1_500 : 3_500);
+    if (opts.kind === "work") {
+      this.heartbeat = setInterval(() => { void this.flush(); }, HEARTBEAT_MS);
+      this.heartbeat.unref();
+    }
   }
 
   get refName(): string { return this.liveRef; }
 
-  setStage(stage: string, attempt?: number, maxAttempts?: number): void {
+  setStage(stage: string, attempt?: number, maxAttempts?: number, step?: LiveStep): void {
     this.stage = stage;
+    if (step !== undefined) this.step = step;
     if (attempt !== undefined) this.attempt = attempt;
     if (maxAttempts !== undefined) this.maxAttempts = maxAttempts;
     this.pushLine({ at: new Date().toISOString(), kind: "stage", text: stage }, this.spentUsd);
@@ -56,9 +67,9 @@ export class LivePublisher {
 
   pushLine(line: LiveLine, spentUsd: number): void {
     this.spentUsd = spentUsd;
-    if (line.kind === "text") {
-      this.streamingMarkdown = line.text;
-    } else {
+    if (line.kind === "text") this.streamingMarkdown = line.text;
+    // A chat shows what is being said as one growing reply; a run keeps every step, words included.
+    if (line.kind !== "text" || this.opts.kind === "work") {
       this.lines = [...this.lines.slice(-(MAX_LIVE_LINES - 1)), line];
       if (line.kind === "tool" && line.tool) {
         this.toolPills = [...this.toolPills.slice(-24), { tool: line.tool, label: line.text.slice(0, 120) }];
@@ -75,6 +86,9 @@ export class LivePublisher {
       ...(this.opts.workItem !== undefined ? { work_item: this.opts.workItem } : {}),
       ...(this.opts.chatId !== undefined ? { chat_id: this.opts.chatId } : {}),
       stage: this.stage,
+      ...(this.step !== undefined ? { step: this.step } : {}),
+      ...(this.opts.pipeline !== undefined ? { pipeline: this.opts.pipeline } : {}),
+      started_at: this.startedAt,
       ...(this.attempt !== undefined ? { attempt: this.attempt } : {}),
       ...(this.maxAttempts !== undefined ? { max_attempts: this.maxAttempts } : {}),
       spent_usd: Math.round(this.spentUsd * 100) / 100,
@@ -130,6 +144,7 @@ export class LivePublisher {
 
   async close(): Promise<void> {
     this.closed = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
     await this.flushing;
     try {

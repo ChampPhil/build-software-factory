@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { GitHubClient } from "@/lib/github";
 import type { ActivityDoc, RunFile } from "@/lib/types";
 import { useActivity } from "@/lib/data";
-import { bad } from "@/lib/live-progress";
+import { bad } from "@/lib/live";
 import { clockSince, glyph, lineText } from "@/components/live-feed";
 import { dur, stepName, usd } from "@/lib/view";
 import { Loading, Out, Problem } from "@/components/ui";

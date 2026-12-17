@@ -4,6 +4,7 @@ import { indexFromState, ledgerFromState, reportsFromRun, workItemFromItem } fro
 import { countEnvKeys } from "../lib/env-view";
 import { sampleFactory } from "../lib/demo";
 import { reportOfRun } from "../lib/evidence";
+import { verdictOf } from "../lib/truth";
 import type { RunFile } from "../lib/types";
 
 const NOW = Date.parse("2026-06-10T12:00:00Z");
@@ -64,6 +65,8 @@ describe("panels worked out from the records the factory really writes", () => {
     const run = s["runs/run-0031.json"] as RunDoc;
     const reports = reportsFromRun(run);
     expect(reports.map((r) => r.role)).toContain("verifier");
+    // A passing run keeps its PASS lines, which the pull request tab lists.
+    expect(verdictOf(reports.find((r) => r.role === "verifier")!.report).passes).toContain("March exports to a file that opens in a spreadsheet");
     expect(reportsFromRun(null)).toEqual([]);
   });
 

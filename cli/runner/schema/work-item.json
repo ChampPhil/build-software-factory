@@ -48,6 +48,16 @@
     "spent_usd": { "$ref": "_common.json#/$defs/usd" },
     "blocked_reason": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
     "waiting": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+    "repair": {
+      "type": "object",
+      "required": ["state", "attempt", "of"],
+      "additionalProperties": false,
+      "properties": {
+        "state": { "type": "string", "enum": ["fixing", "fixed", "gave_up"] },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "of": { "type": "integer", "minimum": 1 }
+      }
+    },
     "created_at": { "$ref": "_common.json#/$defs/timestamp" },
     "updated_at": { "$ref": "_common.json#/$defs/timestamp" }
   }

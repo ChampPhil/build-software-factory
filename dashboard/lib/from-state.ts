@@ -95,7 +95,8 @@ export function indexFromState(state: StateDoc | null, monthlyBudgetUsd: number 
 /** The part of a request's record the request page reads, from `items/<id>.json`. */
 export function workItemFromItem(item: ItemDoc): WorkItemDoc {
   const blocked: Blocked | undefined =
-    item.blocked_reason === null || item.blocked_reason === ""
+    // A sandbox that could not be fixed says so in its own words, under the request's own status.
+    item.blocked_reason === null || item.blocked_reason === "" || item.repair !== undefined
       ? undefined
       : { kind: "person", who: "you", reason: item.blocked_reason, action: "Review in chat or on the pull request.", since: item.updated_at, ref: null };
   return {

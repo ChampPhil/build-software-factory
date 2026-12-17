@@ -332,6 +332,8 @@ export interface WorkItemDoc {
   readonly spent_usd: number;
   readonly blocked_reason: string | null;
   readonly waiting: string | null;
+  /** Set when the sandbox failed under this request: where the fix stands. `waiting` or `blocked_reason` says it in words. */
+  readonly repair?: { readonly state: "fixing" | "fixed" | "gave_up"; readonly attempt: number; readonly of: number };
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -488,6 +490,9 @@ export interface LiveLine {
   readonly tool?: string;
 }
 
+/** The steps of a run, in order, as the runner does them. */
+export type LiveStep = "sandbox" | "build" | "check";
+
 export interface LiveDoc {
   readonly schema: "live/2";
   readonly id: string;
@@ -495,6 +500,10 @@ export interface LiveDoc {
   readonly work_item?: string | null;
   readonly chat_id?: string | null;
   readonly stage: string;
+  /** Which step of the run is going. Work runs only. */
+  readonly step?: LiveStep;
+  readonly pipeline?: Pipeline;
+  readonly started_at?: string;
   readonly attempt?: number;
   readonly max_attempts?: number;
   readonly spent_usd: number;

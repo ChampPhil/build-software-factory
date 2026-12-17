@@ -12,7 +12,8 @@ import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
 import { RunProofGallery } from "@/components/run-proof-gallery";
 import { reportOfRun } from "@/lib/evidence";
-import { LiveRun, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
+import { RunHistory } from "@/components/run-history";
+import { LiveRun, PhaseLine, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -174,6 +175,7 @@ function AllRuns() {
                       {r.pr !== null ? `, PR #${r.pr}` : ""}
                       {r.reason != null ? ` · ${r.reason}` : r.step !== undefined ? ` · ${stepName(r.step)}` : ""}
                     </small>
+                    {live.state === "ready" && live.data.filter((l) => l.run === r.id).map((l) => <small key={l.run}><PhaseLine live={l} /></small>)}
                   </span>
                   <span role="cell">
                     <OutcomeBadge outcome={r.outcome} pr={r.pr} blocked={docs.state === "ready" ? docs.data[r.work_item]?.blocked : undefined} />
@@ -333,6 +335,7 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                   </div>
                 </>
               )}
+              <RunHistory run={r} title={title} />
               <RunProofGallery client={client} attempts={r.attempts} highlightArtifact={highlightArtifact} />
               {proof.state === "ready" &&
                 proof.data.filter((p) => reportOfRun(r, p.role, p.report) && hasEvidence(p.report)).map((p) => (

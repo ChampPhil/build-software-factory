@@ -47,7 +47,7 @@ registers the GitHub App with everything filled in.
 | --- | --- | --- |
 | Metrics, guardrail summary, recent runs | `index.json` on `refs/factory/data` | 60s |
 | Open work and the merge queue | `ledger.json` | 15s on Live and Waiting on you |
-| Runs in flight | the `refs/factory/live/*` refs | 5s on Live |
+| Runs in flight | the `refs/factory/live/*` refs (the only live source) | 3s |
 | One run's full record | `runs/<id>.json` | on open |
 | Pull requests, issues, reviews | the pulls and issues APIs | 30s on Waiting on you |
 

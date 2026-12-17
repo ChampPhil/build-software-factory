@@ -11,6 +11,8 @@
  * to GitHub, because the client given this fetch cannot reach GitHub.
  */
 
+import { demoLive, demoTrajectory, withDemoRepairs } from "./demo-runs";
+
 export const DEMO_TOKEN = "demo-mode-no-token";
 export const DEMO_REPO = "demo/storefront";
 
@@ -207,7 +209,10 @@ export function sampleFactory(
   ];
   const runs = [
     runDoc(run(31), "wi-0146", "product_work", "passed", 3, 31, 3.1, 59, [attempt(1, 3.1, 1860, "pass", "PASS March exports to a file that opens in a spreadsheet\nPASS Each amount keeps its own currency", exportProof)]),
-    runDoc(run(30), "wi-0140", "product_work", "passed", 9, 26, 2.6, 57, [attempt(1, 2.6, 1560, "pass", "PASS The receipt shows the order total")]),
+    runDoc(run(30), "wi-0140", "product_work", "passed", 9, 26, 2.6, 57, [{
+      ...attempt(1, 2.6, 1560, "pass", "PASS The receipt shows the order total"),
+      trajectories: { builder: `runs/${run(30)}/trajectories/builder-attempt-1.jsonl.gz`, verifier: `runs/${run(30)}/trajectories/verifier-attempt-1.jsonl.gz` },
+    }]),
     runDoc(run(29), "wi-0139", "gardening", "passed", 20, 12, 0.5, 56, [attempt(1, 0.5, 720, "pass", "PASS Behaviour is unchanged")]),
     runDoc(run(28), "wi-0147", "product_work", "failed", 26, 58, 3.4, null, [
       attempt(1, 1.7, 1700, "fail", "FAIL The session survives a tab that slept for 40 minutes: WebKit signed out"),
@@ -299,16 +304,8 @@ export function sampleFactory(
     ],
   };
 
-  const liveRunDoc = {
-    schema: "live/1", run: run(32), work_item: "wi-0145", pipeline: "product_work", step: "builder",
-    attempt: 2, of: 3, started_at: at(18 * MIN), cost_usd_so_far: 1.12,
-    phase: null, updated_at: at(20_000), progress: { check_id: DEMO_LIVE_CHECK, sha: SHA, role: "builder" },
-  };
-  data[`live/${run(32)}.json`] = liveRunDoc;
-
   const dirs: Record<string, readonly string[]> = {
     runs: runs.map((r) => `${r.id}.json`),
-    live: [`${run(32)}.json`],
   };
 
   const repoFiles: Record<string, unknown> = {
@@ -376,13 +373,7 @@ export function sampleFactory(
     ].join("\n"),
   };
 
-  const live: Record<string, unknown> = {
-    [`refs/factory/live/${run(32)}`]: {
-      schema: "live/1", run: run(32), work_item: "wi-0145", pipeline: "product_work", step: "builder",
-      attempt: 2, of: 3, started_at: at(18 * MIN), cost_usd_so_far: 1.12,
-      phase: null, updated_at: at(20_000), progress: { check_id: DEMO_LIVE_CHECK, sha: SHA, role: "builder" },
-    },
-  };
+  const live: Record<string, unknown> = demoLive(now);
 
   const labels = (...names: string[]) => names.map((name) => ({ name }));
   const pull = (number: number, title: string, ageMs: number, ref: string, draft: boolean, names: string[], sha = SHA) => ({
@@ -409,7 +400,7 @@ export function sampleFactory(
     issue(42, "[Feature] Filter order history by date", 26 * HOUR, "maya", "OWNER", ["factory:needs-info"]),
   ];
 
-  return { data, dirs, repoFiles, live, comments, pulls, issues };
+  return { data: withDemoRepairs(data, now), dirs, repoFiles, live, comments, pulls, issues };
 }
 
 /** The pull request the demo shows in full: what the factory writes, and the change it made. */
@@ -465,49 +456,6 @@ function pullFiles(number: number): unknown[] {
   return [{ filename: "src/cart/total.ts", status: "modified", additions: 3, deletions: 3, changes: 6, patch: "@@ -4,6 +4,6 @@\n-export function cartTotal(items: Item[]) {\n+export function subtotal(items: Item[]) {\n   return items.reduce((n, i) => n + i.price * i.qty, 0);\n }" }];
 }
 
-/** The demo builder's live check: a feed that moves with the clock. */
-export const DEMO_LIVE_CHECK = 9001;
-const DEMO_FEED: readonly { readonly kind: string; readonly text: string; readonly tool?: string }[] = [
-  { kind: "phase", text: "Sandbox: installing dependencies" },
-  { kind: "phase", text: "Sandbox: ready (full)" },
-  { kind: "tool", tool: "Read", text: "Reading factory: spec.md" },
-  { kind: "say", text: "The export needs the month the invoices were issued, not paid." },
-  { kind: "tool", tool: "Grep", text: 'Searching for "invoiceRows"' },
-  { kind: "tool", tool: "Read", text: "Reading src/invoices/export.ts" },
-  { kind: "tool", tool: "Edit", text: "Editing src/invoices/export.ts" },
-  { kind: "tool", tool: "Write", text: "Writing src/invoices/ExportButton.tsx" },
-  { kind: "tool", tool: "Bash", text: "Run the invoice tests" },
-  { kind: "result", text: "tests: 1 failed, 41 passed" },
-  { kind: "tool", tool: "Edit", text: "Editing src/invoices/export.ts" },
-  { kind: "tool", tool: "Bash", text: "Run the invoice tests" },
-  { kind: "result", text: "tests: 42 passed" },
-  { kind: "tool", tool: "mcp__playwright__browser_navigate", text: "Browser: navigate" },
-  { kind: "tool", tool: "Bash", text: "Record the export walkthrough" },
-  { kind: "tool", tool: "Bash", text: "Commit the change" },
-];
-
-/** The live check at this moment: one more line every six seconds, round and round. */
-export function demoLiveCheck(now: number): unknown {
-  const step = 6_000;
-  const cycle = DEMO_FEED.length * step;
-  const into = now % cycle;
-  const shown = Math.floor(into / step) + 1;
-  const start = now - into;
-  const lines = DEMO_FEED.slice(0, shown).map((l, i) => ({ ...l, at: new Date(start + i * step).toISOString() }));
-  const spent = Math.round((0.18 + shown * 0.047) * 100) / 100;
-  const last = lines[lines.length - 1]!;
-  const payload = {
-    schema: "live-progress/1", role: "builder", work_item: "wi-0145", started_at: new Date(now - 18 * 60_000).toISOString(),
-    heartbeat_at: last.at, spent_usd: spent, cap_usd: 4, attempt: 2, finished: null, lines,
-  };
-  const doing = `${last.text.charAt(0).toLowerCase()}${last.text.slice(1)}`;
-  return {
-    id: DEMO_LIVE_CHECK, name: "factory/live: builder", status: "in_progress", conclusion: null,
-    details_url: "https://github.com/demo/storefront/actions/runs/1",
-    output: { title: `Builder: ${doing}, ${"$"}${spent.toFixed(2)} of ${"$"}4.00`, summary: `<!-- bsf:live ${JSON.stringify(payload)} -->` },
-  };
-}
-
 function checkRuns(_sha = SHA): unknown {
   return {
     total_count: 3,
@@ -544,6 +492,12 @@ function workflowRuns(now: number): unknown {
   };
 }
 
+/** A stand-in for a git sha: the same text gives the same one. */
+const shaOf = (text: string): string => {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16).padStart(40, "0");
+};
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const notFound = (): Response => json({ message: "Not Found" }, 404);
@@ -579,7 +533,6 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
     }
     const checkRunsOf = /^commits\/([^/]+)\/check-runs$/.exec(rest);
     if (checkRunsOf !== null) return json(checkRuns(checkRunsOf[1]));
-    if (rest === `check-runs/${DEMO_LIVE_CHECK}`) return json(demoLiveCheck(t));
     if (rest === "actions/workflows") return json(workflows());
     if (rest === "actions/runs") return json(workflowRuns(t));
     if (rest === "issues") return json(url.searchParams.get("state") === "closed" ? [] : sample.issues);
@@ -597,7 +550,8 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       ]);
     }
     if (rest === "git/matching-refs/factory/live") {
-      return json(Object.keys(sample.live).map((ref) => ({ ref, object: { sha: SHA } })));
+      // A ref's sha changes when what it holds does, as on GitHub.
+      return json(Object.entries(sample.live).map(([ref, doc]) => ({ ref, object: { sha: shaOf(JSON.stringify(doc)) } })));
     }
 
     if (rest.startsWith("contents")) {
@@ -608,6 +562,10 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
         return doc === undefined || path !== "status.json" ? notFound() : json({ content: b64(JSON.stringify(doc)), encoding: "base64", sha: SHA });
       }
       if (ref === "refs/factory/media") {
+        if (path.includes("/trajectories/")) {
+          const zipped = new Blob([demoTrajectory(t)]).stream().pipeThrough(new CompressionStream("gzip"));
+          return new Response(zipped);
+        }
         // Pictures are drawn, not stored: a phone-shaped page, so a card has something tall to hold.
         if (/\.md$/.test(path)) return new Response("# What was tried\n\n1. Opened the invoices page.\n2. Pressed Export.\n3. Opened the file.\n", { headers: { "content-type": "text/markdown" } });
         const phone = path.includes("phone") || path.endsWith(".gif");

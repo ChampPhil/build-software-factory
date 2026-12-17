@@ -6,13 +6,13 @@ import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
-import { clock, dur, formatCost, pathFor, pipeName, since, stepName, usd, outcomeName, stationName } from "@/lib/view";
+import { clock, dur, formatCost, pathFor, since, stepName, usd, outcomeName, stationName, trailAt } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
-import { LiveFeed, useNow } from "@/components/live-feed";
+import { LiveFeed, lineText, useNow } from "@/components/live-feed";
 import { heartbeatState, nowWording, phaseTimes } from "@/lib/phase";
 import { elapsedText } from "@/lib/phase";
-import { spentSoFar, useLiveProgress } from "@/lib/live-progress";
 import { useApp } from "@/components/app";
+import { RunHistory } from "@/components/run-history";
 
 /**
  * A model's name without the vendor prefix, or an empty string when the run
@@ -152,6 +152,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
       <StepsAndGates run={run} />
       <ConversationSpend run={run} />
       {run.summary !== undefined && <p className="small">{run.summary}</p>}
+      <RunHistory run={run} title="Run" />
       {shown && (run.activity?.length ?? 0) > 0 && <RunActivity client={client} run={run} />}
       {gap !== null && <p className="muted small">The steps add up to {usd(run.cost_usd - gap)}; the run recorded {usd(run.cost_usd)}, which is the figure used everywhere.</p>}
       <div className="acts">
@@ -203,20 +204,16 @@ export function PhaseTimes({ run }: { run: RunFile }) {
 
 /** A run that is going now: where it is, how long, what it has spent. */
 export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: string | undefined; requestKind?: string | null | undefined }) {
-  const { client } = useApp();
-  const progress = useLiveProgress(client, live);
-  const spent = spentSoFar(live.cost_usd_so_far, progress.state === "ready" ? progress.data : null);
-  const finishing = progress.state === "ready" && progress.data !== null && progress.data.finished !== null && progress.data.role === live.step;
+  const spent = live.cost_usd_so_far;
   const path = pathFor(live.pipeline, requestKind);
-  const at = live.step === "gate" ? path.indexOf("gate") : path.indexOf(live.step);
+  const at = trailAt(live.step);
   return (
     <section className="live-run" aria-label="Running now">
       {title !== undefined && <p className="muted small" title={title}>{title}</p>}
       <p className="live-line">
         <Spin />
         {stepName(live.step)}
-        {/* The agent is done and the step is settling up: say so, not "Building." beside "Finished". */}
-        {finishing ? <span className="muted">: done, wrapping up</span> : (typeof live.detail === "string" && live.detail !== "") || (typeof live.phase === "string" && live.phase !== "") ? <span className="muted">: {typeof live.detail === "string" && live.detail !== "" ? live.detail : (live.phase as string)}</span> : null}
+        {(typeof live.detail === "string" && live.detail !== "") || (typeof live.phase === "string" && live.phase !== "") ? <span className="muted">: {typeof live.detail === "string" && live.detail !== "" ? live.detail : (live.phase as string)}</span> : null}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""}.
         <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
       </p>
@@ -253,136 +250,19 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           </div>
         )}
       </div>
-      <LiveFeed client={client} live={live} progress={progress} />
+      <LiveFeed live={live} />
     </section>
   );
 }
 
-/** The phase as one muted line, for rows that cannot afford a paragraph. Nothing when there is no phase and the run is reporting. */
+/** The latest thing a run did, as one muted line, for rows that cannot afford a list. Says so when the run has gone quiet. */
 export function PhaseLine({ live, requestKind }: { live: LiveFile; requestKind?: string | null | undefined }) {
   const now = useNow(5000);
-  const text = nowWording(live, now, requestKind);
+  const last = live.feed?.lines.at(-1);
+  const text = last !== undefined ? lineText(last) : nowWording(live, now, requestKind);
   const beat = heartbeatState(live.heartbeat_at ?? live.updated_at, now);
   if (text === null && beat.live) return null;
   return <span className={beat.live ? "phase-line" : "phase-line quiet"}>{beat.live ? text : (text === null ? beat.text : `${text}. ${beat.text}`)}</span>;
-}
-
-/** A line in the rail for a run going now. */
-export function RunLine({ live, title, href, requestKind }: { live: LiveFile; title: string; href: string; requestKind?: string | null | undefined }) {
-  const path = pathFor(live.pipeline, requestKind);
-  const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
-  return (
-    <Link className="run-line" href={href}>
-      <span className="t" title={title}>{title}</span>
-      <span className="s">
-        {stepName(live.step)}
-        {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""} <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
-      </span>
-      <span className="trail" aria-hidden="true">
-        {path.map((p, j) => (
-          <i key={p} className={j < at ? "ok" : j === at ? "at" : ""}>
-            {stationName(p, requestKind)}
-          </i>
-        ))}
-      </span>
-      <PhaseLine live={live} requestKind={requestKind} />
-      <span className="m">
-        {since(live.started_at) || "just now"}, {usd(live.cost_usd_so_far)}
-      </span>
-    </Link>
-  );
-}
-
-/**
- * A request in flight, as a card for the Briefing's main column: what it is,
- * where it is on its path (done, now, still to come, and whether an earlier
- * try failed), how long and how much so far, and where to read more.
- */
-export function WorkItemCard({
-  live,
-  title,
-  href,
-  requestKind,
-  issueUrl,
-  prUrl,
-}: {
-  live: LiveFile;
-  title: string;
-  href: string;
-  requestKind?: string | null | undefined;
-  issueUrl?: string | null | undefined;
-  prUrl?: string | null | undefined;
-}) {
-  const { client } = useApp();
-  const progress = useLiveProgress(client, live);
-  const spent = spentSoFar(live.cost_usd_so_far, progress.state === "ready" ? progress.data : null);
-  const path = pathFor(live.pipeline, requestKind);
-  const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
-  const attempt = live.attempt ?? 1;
-  const of = live.of ?? 3;
-  const retried = attempt > 1;
-  return (
-    <article className={retried ? "item wi-card retried" : "item wi-card"}>
-      <div className="where">
-        <span className="tag busy">
-          <Spin /> {live.step === "starting" ? "Starting" : stepName(live.step)}
-        </span>
-        <span>{pipeName(live.pipeline)}</span>
-        {retried && <span className="wi-retry">Try {attempt} of {of}: an earlier try failed</span>}
-      </div>
-      <h3 title={title}>
-        <Link href={href}>{title}</Link>
-      </h3>
-      <ol className="wi-track" aria-label="Where it is">
-        {path.map((p, j) => {
-          const state = at === -1 ? "next" : j < at ? "done" : j === at ? (retried ? "again" : "now") : "next";
-          return (
-            <li key={p} className={state} aria-current={state === "now" || state === "again" ? "step" : undefined}>
-              <span className="dot" aria-hidden="true" />
-              <span className="lbl">{stationName(p, requestKind)}</span>
-            </li>
-          );
-        })}
-      </ol>
-      <PhaseNow live={live} requestKind={requestKind} />
-      <LiveFeed client={client} live={live} compact progress={progress} />
-      <div className="wi-foot">
-        <dl className="wi-figs">
-          <div>
-            <dt>Running</dt>
-            <dd>{since(live.started_at) || "just now"}</dd>
-          </div>
-          <div>
-            <dt>Spent</dt>
-            <dd>{usd(spent)}</dd>
-          </div>
-          {live.attempt !== undefined && (
-            <div>
-              <dt>Attempt</dt>
-              <dd>
-                {attempt} of {of} <Tries attempt={attempt} of={of} />
-              </dd>
-            </div>
-          )}
-        </dl>
-        <div className="wi-links">
-          {issueUrl != null && (
-            <a className="out" href={issueUrl} target="_blank" rel="noopener noreferrer">
-              Issue
-            </a>
-          )}
-          {prUrl != null && (
-            <a className="out" href={prUrl} target="_blank" rel="noopener noreferrer">
-              Pull request
-            </a>
-          )}
-          <Link className="btn quiet" href={href}>
-            Open
-          </Link>
-        </div>
-      </div>
-    </article>
-  );
 }
 
 export function WorkflowState({ run }: { run: WorkflowRunSummary }) {
