@@ -43,7 +43,7 @@ export function useClient(auth: Auth | null): GitHubClient | null {
     setClient(
       token === null || repo === null
         ? null
-        : new GitHubClient({ token, repo }, isDemo(token, repo) ? demoFetch() : undefined),
+        : new GitHubClient({ token, repo }, isDemo(token, repo) ? demoFetch(Date.now, repo) : undefined),
     );
   }, [token, repo]);
   return client;

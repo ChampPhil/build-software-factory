@@ -90,7 +90,7 @@ kbd { font: 600 .75rem var(--mono); border: 1px solid var(--rule); border-bottom
 .acts.end { justify-content: flex-end; }
 .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .9s linear infinite; vertical-align: -1px; margin-right: .2rem; }
 @keyframes spin { to { rotate: 360deg; } }
-.badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; font-weight: 600; padding: .18rem .62rem; border-radius: 999px; background: var(--busy-wash); color: var(--ink-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; font-weight: 600; padding: .18rem .62rem; border-radius: .9rem; background: var(--busy-wash); color: var(--ink-2); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .badge.you { background: var(--you-wash); color: var(--you); }
 .badge.stop { background: var(--stop-wash); color: var(--stop); }
 .badge.done { background: var(--done-wash); color: var(--done); }
@@ -352,31 +352,7 @@ a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%,
 .callout .voice { margin-top: .3rem; }
 
 /* Pull request */
-.pr-summary { list-style: none; margin: 0 0 2rem; padding: 0; display: grid; gap: .55rem; max-width: var(--measure); }
-.pr-summary li { font-size: 1.22rem; line-height: 1.42; letter-spacing: -0.01em; color: var(--ink-2); }
-.pr-summary li:first-child { color: var(--ink); font-weight: 600; }
-.pr-promised { max-width: var(--measure); margin: 0 0 1.75rem; display: grid; gap: .9rem; }
-.pr-promised h3 { margin: 0; font-size: 1rem; }
-.pr-count { margin: 0; font-weight: 600; font-size: 1.05rem; }
-.pr-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
-.pr-rows > li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: .7rem; padding: .65rem 0; border-top: 1px solid var(--rule); align-items: start; }
-.pr-rows .mark { padding-top: .12rem; }
-.pr-rows .row-title { line-height: 1.45; }
-.pr-rows li.open .row-title { font-weight: 600; }
 /* Not checked is its own state: amber, not the red of a failure. */
-.pr-promised h3.failed { color: var(--stop); }
-.pr-promised h3.unchecked-h { color: var(--care); }
-.pr-rows li[data-kind="unchecked"] .row-title { color: var(--ink); }
-.pr-rows .row-reason { display: inline-block; margin-left: .6rem; font-size: .8rem; color: var(--care); }
-.pr-rows .row-reason[data-reason="not_tried"], .pr-rows .row-reason[data-reason="unknown"] { font-weight: 700; padding: 0 .4rem; border-radius: .25rem; background: color-mix(in srgb, var(--care) 22%, transparent); }
-.row-more { margin-top: .25rem; }
-.row-more > summary { color: var(--ink-3); font-size: .9rem; cursor: pointer; }
-.row-more > p { margin: .35rem 0 .2rem; color: var(--ink-2); line-height: 1.5; font-size: .95rem; overflow-wrap: anywhere; }
-.pr-fold > summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
-.pr-focus { max-width: var(--measure); margin: 0 0 2rem; }
-.pr-focus ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
-.pr-focus li { line-height: 1.5; padding-left: .9rem; border-left: 3px solid var(--you); }
-.pr-focus li small { display: block; color: var(--ink-3); margin-top: .15rem; overflow-wrap: anywhere; }
 .merged-note { display: flex; gap: .6rem; align-items: center; background: var(--done-wash); color: var(--ink); padding: .9rem 1.1rem; border-radius: var(--r-ctl); margin-bottom: 1.5rem; }
 .wide-film { border-radius: var(--r-media); overflow: hidden; margin-bottom: .75rem; }
 .caption { color: var(--ink-2); font-size: 1rem; max-width: var(--measure); margin: 0 0 2.5rem; }
@@ -686,11 +662,19 @@ details.token summary { cursor: pointer; width: fit-content; }
   .signin .r { position: static; height: auto; padding: 1.5rem 1rem 2.5rem; }
   .signin .r p { font-size: 1.1rem; }
   .tr.th { display: none; }
-  .table .tr { grid-template-columns: minmax(0, 1fr) auto !important; gap: .25rem .75rem; }
-  .table .tr > :nth-child(n+3):not(.r) { grid-column: 1; font-size: .9rem; color: var(--ink-3); }
-  .table .tr > :nth-child(2):not(.r) { grid-column: 2; grid-row: 1; justify-self: end; }
-  .table .tr > .r:last-child { grid-column: 2; grid-row: 2; justify-self: end; text-align: right; }
-  .cost-t.plain .tr > .r:last-child { grid-row: 1; }
+  /* One rule for every table-like row on a phone. The row is a single column, so no cell can
+     take width from the title: the title comes first, then the cells one under another, then the
+     buttons. Nothing here may stay on one line, because the words in a cell are made up by whoever
+     wrote them (a reason can be a whole shell command). */
+  .table .tr { grid-template-columns: minmax(0, 1fr) !important; gap: .3rem; align-items: start; }
+  .table .tr > * { grid-column: 1 !important; grid-row: auto !important; justify-self: start !important; min-width: 0; max-width: 100%; overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+  .table .tr > :not(.t):not(:first-child) { font-size: .9rem; color: var(--ink-3); }
+  .table .tr .t b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .table .tr .nw, .table .tr .r { white-space: normal; text-align: left; justify-content: flex-start; }
+  .table .tr .badge { white-space: normal; overflow-wrap: anywhere; }
+  .guard-row { grid-template-columns: minmax(0, 1fr); }
+  .guard-row > * { grid-column: 1 !important; grid-row: auto !important; justify-self: start !important; }
+  .req-block-note { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .rules-t .tr > :nth-child(2) { grid-column: 1 / -1; grid-row: auto; justify-self: start; color: var(--ink-2); }
   .steps-tl li { display: flex; flex-wrap: wrap; position: relative; gap: .1rem .65rem; padding-left: 2.15rem; }
   .steps-tl .rung { position: absolute; left: .2rem; top: .95rem; }
@@ -817,7 +801,6 @@ details.token[open] summary { margin-bottom: 1rem; }
 /* The frame turn: the factory teaching the words for the request. A longer,
    structured turn in the thread, quieter than the playback, ending on an
    ordinary question set exactly like every other. */
-.unchecked { font-size: .78rem; font-weight: 600; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 999px; padding: 0 .45rem; white-space: nowrap; }
 .named { margin: .6rem 0 0; color: var(--ink-2); font-size: 1rem; max-width: var(--measure); }
 .named span { display: block; font-size: .82rem; font-weight: 600; color: var(--ink-3); }
 .req-head .named { font-size: 1.1rem; }
@@ -1099,11 +1082,24 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .item .more > summary { cursor: pointer; color: var(--ink-3); font-size: .95rem; }
 .item .steps { margin: .6rem 0 0; padding-left: 1.2rem; max-width: var(--measure); }
 .prose blockquote { padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--ink-2); }
+/* GitHub's alert quotes: a coloured edge and a title, the words wrapping like any other text. */
+.prose blockquote.alert { padding: .65rem 1rem; border-radius: 0 10px 10px 0; background: var(--busy-wash); color: var(--ink); border-left-color: var(--you); overflow-wrap: anywhere; }
+.prose blockquote.alert > :last-child { margin-bottom: 0; }
+.prose .alert-title { font-weight: 700; margin-bottom: .25em; }
+.prose .alert-note { border-left-color: var(--you); } .prose .alert-note .alert-title { color: var(--you); }
+.prose .alert-tip { border-left-color: var(--done); } .prose .alert-tip .alert-title { color: var(--done); }
+.prose .alert-important { border-left-color: var(--you); } .prose .alert-important .alert-title { color: var(--you); }
+.prose .alert-warning { border-left-color: var(--care); } .prose .alert-warning .alert-title { color: var(--care); }
+.prose .alert-caution { border-left-color: var(--stop); } .prose .alert-caution .alert-title { color: var(--stop); }
+.pr-text { max-width: var(--measure); margin: 0 0 2rem; overflow-wrap: anywhere; }
+.pr-text .prose { font-size: 1.05rem; }
+.pr-text details { margin: 0 0 .7em; }
+.pr-text details > summary { cursor: pointer; font-weight: 600; }
 .prose hr { border: 0; border-top: 1px solid var(--rule); margin: 1em 0; }
 .prose a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .prose-table { overflow-x: auto; }
 .prose table { border-collapse: collapse; font-size: .92em; }
-.prose th, .prose td { padding: .35rem .7rem; border: 1px solid var(--rule); text-align: left; }
+.prose th, .prose td { min-width: 5.5rem; padding: .35rem .7rem; border: 1px solid var(--rule); text-align: left; }
 .prose th { background: var(--sheet); }
 .turn.f .prose.text, .turn.p .prose.text { white-space: normal; }
 
@@ -1117,7 +1113,7 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 
 /* ---------- Titles wrap to two lines instead of one clipped line ---------- */
 .item h3, .req-head h1, .run-line .t, .done-title, .tr .t b { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
-.req-head h1 { -webkit-line-clamp: 3; line-clamp: 3; }
+.req-head h1 { -webkit-line-clamp: none; line-clamp: none; display: block; overflow: visible; }
 .tr .t b { display: -webkit-box; }
 .wf-t .tr .t b { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
 
@@ -1307,8 +1303,6 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .verdict-lines .caption { margin: 0; }
 .proof-group { margin-bottom: 1rem; }
 .proof-group > summary { cursor: pointer; font-weight: 600; margin-bottom: .75rem; }
-.proof-art { display: grid; gap: .5rem; }
-.proof-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 
 /* ---------- Proof: a small preview in the page, the whole thing in one viewer ---------- */
 .proof-thumb { display: block; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: zoom-in; border-radius: var(--r-media); overflow: hidden; box-shadow: 0 0 0 1px var(--rule); max-width: 100%; }

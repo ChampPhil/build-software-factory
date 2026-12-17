@@ -60,6 +60,7 @@ import { lineText } from "@/components/live-feed";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
 import { Diagram } from "@/components/diagram";
 import { JsxSandbox } from "@/components/jsx-sandbox";
+import { checkWords, guardrailsRan } from "@/lib/run-words";
 import type { GitHubClient } from "@/lib/github";
 
 const STARTERS = [
@@ -564,14 +565,14 @@ function PipelineResultView({
       </div>
 
       <div className="chat-gate-row">
-        {gates.static === "skip" && gates.formal === "skip" && gates.prose === "skip" && gates.verifier === "skip" ? (
+        {guardrailsRan(gates).length === 0 && gates.verifier === "skip" ? (
           <span className="chat-gate g-skip">Checks did not run yet</span>
         ) : (
           <>
-            <span className={`chat-gate g-${gates.static}`}>Static: {gates.static === "pass" ? "Passed" : gates.static === "fail" ? "Failed" : gates.static === "blocked" ? "Blocked" : "Skipped"}</span>
-            <span className={`chat-gate g-${gates.formal}`}>Formal: {gates.formal === "pass" ? "Passed" : gates.formal === "fail" ? "Failed" : gates.formal === "blocked" ? "Blocked" : "Skipped"}</span>
-            <span className={`chat-gate g-${gates.prose}`}>Prose: {gates.prose === "pass" ? "Passed" : gates.prose === "fail" ? "Failed" : gates.prose === "blocked" ? "Blocked" : "Skipped"}</span>
-            <span className={`chat-gate g-${gates.verifier}`}>Verifier: {gates.verifier === "pass" ? "Passed" : gates.verifier === "fail" ? "Failed" : gates.verifier === "blocked" ? "Blocked" : "Skipped"}</span>
+            <span className={`chat-gate g-${gates.verifier === "pass" ? "pass" : gates.verifier === "skip" ? "skip" : "fail"}`}>Check: {checkWords(gates.verifier)}</span>
+            {guardrailsRan(gates).map((s) => (
+              <span key={s.label} className={`chat-gate g-${s.tone}`}>{s.label}: {s.result}</span>
+            ))}
           </>
         )}
       </div>
@@ -1092,7 +1093,7 @@ export function ChatWorkspace() {
                   }}
                 >
                   {c.active_work_item && <span className="chat-pulse-dot" />}
-                  <span className="chat-thread-title">{c.title}</span>
+                  <span className="chat-thread-title" title={c.title}>{c.title}</span>
                   {c.issue && <span className="chat-issue-tag">#{c.issue}</span>}
                 </button>
               ))}

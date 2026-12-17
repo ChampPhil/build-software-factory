@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Prose } from "../components/prose";
 import { plainText, repoMediaPath } from "../lib/markdown";
+import { HOSTILE_PR_BODY, LONG_WORD } from "../lib/demo-hostile";
 
 /** What a person's browser would be given for this text. */
 const html = (text: string, breaks = true): string => renderToStaticMarkup(createElement(Prose, { text, breaks }));
@@ -75,5 +76,31 @@ describe("this repository's stored media", () => {
     expect(repoMediaPath("https://raw.githubusercontent.com/o/r/abc/a.png", "o/r")).toEqual({ ref: "abc", path: "a.png" });
     expect(repoMediaPath("https://github.com/other/r/blob/abc/a.png", "o/r")).toBeNull();
     expect(repoMediaPath("https://evil.test/o/r/blob/abc/a.png", "o/r")).toBeNull();
+  });
+
+  it("draws GitHub's alert quotes as coloured boxes with a title, not as quotes showing a marker", () => {
+    for (const [mark, kind, title] of [["WARNING", "warning", "Warning"], ["NOTE", "note", "Note"], ["TIP", "tip", "Tip"], ["IMPORTANT", "important", "Important"], ["CAUTION", "caution", "Caution"]] as const) {
+      for (const breaks of [true, false]) {
+        const out = html(`> [!${mark}]\n> **Held.** The words after it.`, breaks);
+        expect(out).toContain(`<blockquote class="alert alert-${kind}">`);
+        expect(out).toContain(`<p class="alert-title">${title}</p>`);
+        expect(out).not.toContain("[!");
+        expect(out).toContain("The words after it.");
+      }
+    }
+    expect(html("> just a quote")).toContain("<blockquote>");
+  });
+
+  it("shows a pull request's own text whole: callout, tables, task lists, folds, a picture and a very long word", () => {
+    const out = html(HOSTILE_PR_BODY, false);
+    expect(out).toContain('class="alert alert-warning"');
+    expect(out).toContain('class="alert alert-note"');
+    expect(out).toContain('<div class="prose-table"><table>');
+    expect(out).toContain('aria-label="Done"');
+    expect(out).toContain('aria-label="Not done"');
+    expect(out).toContain("<details>");
+    expect(out).toContain("<summary>How it was checked</summary>");
+    expect(out).toContain('class="media-missing"');
+    expect(out).toContain(LONG_WORD);
   });
 });

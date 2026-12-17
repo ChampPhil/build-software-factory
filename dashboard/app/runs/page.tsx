@@ -10,7 +10,7 @@ import { ago, clock, dur, formatCost, outcomeName, pipeName, since, stepName, ti
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
-import { RunProofGallery } from "@/components/run-proof-gallery";
+import { RunProofGallery, WhatRan } from "@/components/run-proof-gallery";
 import { reportOfRun } from "@/lib/evidence";
 import { RunHistory } from "@/components/run-history";
 import { LiveRun, PhaseLine, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
@@ -322,17 +322,9 @@ function OneRun({ id, highlightArtifact }: { readonly id: string; readonly highl
                   <RunActivity client={client} run={r} />
                 </>
               )}
-              {isRunV2 && v2Gates && (
+              {isRunV2 && (
                 <>
-                  <h2 className="sect">Checks &amp; verification</h2>
-                  <div className="chat-gate-row">
-                    {(["static", "formal", "prose", "verifier"] as const).map((k) => {
-                      const v = v2Gates[k] ?? "skip";
-                      const lbl = k === "static" ? "Static" : k === "formal" ? "Formal" : k === "prose" ? "Prose" : "Independent verifier";
-                      const val = v === "pass" ? "Passed" : v === "fail" ? "Failed" : v === "blocked" ? "Blocked" : "Skipped";
-                      return <span key={k} className={`chat-gate g-${v}`}>{lbl}: {val}</span>;
-                    })}
-                  </div>
+                  <WhatRan tries={r.attempts} gates={v2Gates} />
                 </>
               )}
               <RunHistory run={r} title={title} />
