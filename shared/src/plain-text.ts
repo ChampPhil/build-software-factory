@@ -39,6 +39,6 @@ const STORED_MAX = 420;
  */
 export function plainStoredReason(stored: string): string {
   const flat = stripMarkdown(stored);
-  if (flat !== "" && flat.length <= STORED_MAX && !looksTechnical(flat)) return /[.!?]$/.test(flat) ? flat : `${flat}.`;
+  if (flat !== "" && flat.length <= STORED_MAX && !looksTechnical(flat)) return flat;
   return "A step in the sandbox failed. Open the request to see what happened, then reply here to try again.";
 }
