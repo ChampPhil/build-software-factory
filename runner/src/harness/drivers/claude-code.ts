@@ -36,6 +36,7 @@ export const claudeCodeDriver: HarnessDriver = {
         prompt: opts.prompt,
         ...(opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {}),
         workspaceDir: opts.workspaceDir,
+        showThinking: opts.omitThinking !== true,
         homeDir: opts.homeDir,
         outDir: opts.outDir,
         proxyUrl: proxy.url,

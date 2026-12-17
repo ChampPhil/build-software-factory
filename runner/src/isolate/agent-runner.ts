@@ -88,6 +88,8 @@ export interface AgentRunOptions {
   readonly readOnly?: boolean;
   readonly timeoutMs?: number;
   readonly claudeBin?: string;
+  /** Ask the tool to print summaries of its thinking. Left off for a run that keeps thinking private. */
+  readonly showThinking?: boolean;
   readonly extraEnv?: Readonly<Record<string, string>>;
   readonly forbiddenSecrets?: readonly string[];
   readonly useDockerImage?: string;
@@ -146,6 +148,9 @@ export async function runAgentSession(opts: AgentRunOptions): Promise<AgentRunOu
     "--settings", "{}",
     "--dangerously-skip-permissions",
   ];
+  // A headless tool leaves the text of its thinking out unless it is told to print summaries (its own option;
+  // the proxy cannot change what the tool asks for on its own).
+  if (opts.showThinking) claudeArgs.push("--thinking-display", "summarized");
   if (opts.systemPrompt) {
     if (Buffer.byteLength(opts.systemPrompt, "utf8") > 32_768) {
       const sysPath = join(opts.outDir, "system-prompt.md");

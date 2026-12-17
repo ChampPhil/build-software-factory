@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import {
+  runAgentSession,
   assertCleanAgentEnv,
   buildAgentEnv,
   readBuilderResult,
@@ -68,5 +70,31 @@ describe("agent-runner isolation and parsing", () => {
     // Unencrypted gzip mode (private repos)
     const plainGz = sealSessionBlob(raw);
     expect(unsealSessionBlob(plainGz).toString("utf8")).toBe(raw.toString("utf8"));
+  });
+
+  describe("thinking summaries", () => {
+    async function argvFor(showThinking: boolean | undefined): Promise<string[]> {
+      const dir = mkdtempSync(join(tmpdir(), "bsf-argv-"));
+      try {
+        const bin = join(dir, "fake-claude.mjs");
+        writeFileSync(bin, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(dir, "argv.json"))}, JSON.stringify(process.argv.slice(2)));\n`);
+        await runAgentSession({
+          role: "builder", model: "m", prompt: "p", workspaceDir: dir, homeDir: dir, outDir: dir,
+          proxyUrl: "http://127.0.0.1:1", proxyToken: "bsf-tok-0123456789abcdef0123456789abcdef", claudeBin: bin, timeoutMs: 20_000,
+          ...(showThinking !== undefined ? { showThinking } : {}),
+        });
+        return JSON.parse(readFileSync(join(dir, "argv.json"), "utf8")) as string[];
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+
+    it("asks the tool to print thinking summaries when the run shows thinking", async () => {
+      const a = await argvFor(true);
+      expect(a.join(" ")).toContain("--thinking-display summarized");
+    });
+
+    it("does not ask when the run keeps thinking private", async () => {
+      expect((await argvFor(false)).join(" ")).not.toContain("--thinking-display");
+      expect((await argvFor(undefined)).join(" ")).not.toContain("--thinking-display");
+    });
   });
 });
