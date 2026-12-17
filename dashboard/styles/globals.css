@@ -433,6 +433,7 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .feed li .g { font-family: var(--mono); font-size: .85rem; color: var(--ink-3); text-align: center; }
 .feed li time { font-size: .8rem; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .feed li.say .txt { font-family: var(--voice); font-size: 1.05rem; font-style: italic; }
+.feed li.thinking .txt { font-style: italic; color: var(--ink-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .feed li.result .g, .feed li.done .g { color: var(--done); }
 .feed li.error .g { color: var(--care); }
 .feed li.phase .txt { color: var(--ink); }

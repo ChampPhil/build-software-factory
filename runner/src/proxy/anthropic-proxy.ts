@@ -77,6 +77,7 @@ interface MessageContentBlock {
 interface MessagesPayload {
   model?: string;
   stream?: boolean;
+  thinking?: { type?: string; display?: string; [k: string]: unknown };
   messages?: Array<{
     role?: string;
     content?: string | MessageContentBlock[];
@@ -210,6 +211,15 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
         const parsed = JSON.parse(rawBody.toString("utf8")) as MessagesPayload;
         modelName = typeof parsed.model === "string" ? parsed.model : "";
         isStreaming = parsed.stream === true;
+        // Newer Claude models return their thinking blocks with the text left out unless the request asks for a
+        // summary (platform.claude.com/docs/en/build-with-claude/thinking: "display" defaults to "omitted"). The
+        // agent's tool never asks, so the factory asks for it here, once, for every harness that goes through this
+        // proxy. A run kept private from a public repo keeps thinking off the record, so it does not ask there.
+        if (!opts.omitThinking && parsed.thinking !== undefined && parsed.thinking !== null && typeof parsed.thinking === "object"
+          && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && parsed.thinking.display === undefined) {
+          parsed.thinking.display = "summarized";
+          forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
+        }
         const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
         const last = msgs[msgs.length - 1];
         if (last && last.role === "user" && Array.isArray(last.content)) {
@@ -315,8 +325,11 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
         }
         for (const block of json.content ?? []) {
           if (block.type === "thinking" && typeof block.thinking === "string") {
-            if (!opts.omitThinking) events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(block.thinking, secrets) });
-            emitLive("thinking", block.thinking.slice(0, 200));
+            // A thinking block whose text was left out says nothing, so it is neither recorded nor shown.
+            if (block.thinking.trim() !== "") {
+              if (!opts.omitThinking) events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(block.thinking, secrets) });
+              if (!opts.omitThinking) emitLive("thinking", block.thinking);
+            }
           } else if (block.type === "text" && typeof block.text === "string") {
             events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(block.text, secrets) });
             emitLive("text", block.text);
@@ -375,6 +388,8 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
           emitLive("text", b.text);
         } else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
           b.text += delta.thinking;
+          // Shown as it is written, one line that grows, like the words the agent says.
+          if (b.text.trim() !== "" && !opts.omitThinking) emitLive("thinking", b.text);
         } else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
           b.inputJson += delta.partial_json;
         }
@@ -383,8 +398,10 @@ export async function startAnthropicProxy(opts: ProxyOptions): Promise<RunningPr
         const b = blocks.get(idx);
         if (!b) return;
         if (b.type === "thinking") {
-          if (!opts.omitThinking) events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(b.text, secrets) });
-          emitLive("thinking", b.text.slice(0, 200));
+          if (b.text.trim() !== "") {
+            if (!opts.omitThinking) events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(b.text, secrets) });
+            if (!opts.omitThinking) emitLive("thinking", b.text);
+          }
         } else if (b.type === "text") {
           events.push({ at: new Date().toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(b.text, secrets) });
         } else if (b.type === "tool_use" && b.name) {

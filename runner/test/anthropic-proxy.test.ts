@@ -87,6 +87,65 @@ describe("anthropic-proxy", () => {
     }
   });
 
+  describe("thinking text", () => {
+    const sse = (thinking: string): string => [
+      `data: ${JSON.stringify({ type: "message_start", message: { model: "claude-opus-5-5", usage: { input_tokens: 10 } } })}\n\n`,
+      `data: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "thinking" } })}\n\n`,
+      ...(thinking === "" ? [] : [`data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } })}\n\n`]),
+      `data: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`,
+      `data: ${JSON.stringify({ type: "message_delta", usage: { output_tokens: 5 } })}\n\n`,
+    ].join("");
+
+    async function run(opts: { omitThinking?: boolean; thinking: unknown; reply: string }) {
+      const sent: Array<Record<string, unknown>> = [];
+      const live: Array<{ kind: string; text: string }> = [];
+      const proxy = await startAnthropicProxy({
+        realApiKey: "sk-ant-real-secret-key-123456", role: "builder", budgetUsd: 5,
+        ...(opts.omitThinking !== undefined ? { omitThinking: opts.omitThinking } : {}),
+        onLiveEvent: (e) => live.push({ kind: e.kind, text: e.text }),
+        fetchImpl: async (_u, init) => {
+          sent.push(JSON.parse(Buffer.from(init?.body as Uint8Array).toString("utf8")));
+          return new Response(sse(opts.reply), { status: 200, headers: { "content-type": "text/event-stream" } });
+        },
+      });
+      try {
+        const res = await fetch(`${proxy.url}/v1/messages`, {
+          method: "POST", headers: { "x-api-key": proxy.token, "content-type": "application/json" },
+          body: JSON.stringify({ model: "claude-opus-5-5", stream: true, ...(opts.thinking !== undefined ? { thinking: opts.thinking } : {}), messages: [{ role: "user", content: "hi" }] }),
+        });
+        await res.text();
+        return { sent, live, trajectory: gunzipSync(proxy.exportTrajectoryGz()).toString("utf8") };
+      } finally { await proxy.close(); }
+    }
+
+    it("asks the model for a summary of its thinking, so the text is not left out", async () => {
+      const r = await run({ thinking: { type: "adaptive" }, reply: "Plan: read the route first." });
+      expect((r.sent[0]?.["thinking"] as { display?: string }).display).toBe("summarized");
+      expect(r.trajectory).toContain("Plan: read the route first.");
+      expect(r.live.some((l) => l.kind === "thinking" && l.text.includes("read the route"))).toBe(true);
+    });
+
+    it("leaves a request that chose its own display, or has no thinking, alone", async () => {
+      const own = await run({ thinking: { type: "adaptive", display: "omitted" }, reply: "x" });
+      expect((own.sent[0]?.["thinking"] as { display?: string }).display).toBe("omitted");
+      const none = await run({ thinking: undefined, reply: "x" });
+      expect(none.sent[0]?.["thinking"]).toBeUndefined();
+    });
+
+    it("does not ask, record or show thinking when the run keeps it private", async () => {
+      const r = await run({ omitThinking: true, thinking: { type: "adaptive" }, reply: "private words" });
+      expect((r.sent[0]?.["thinking"] as { display?: string }).display).toBeUndefined();
+      expect(r.trajectory).not.toContain("private words");
+      expect(r.live.some((l) => l.kind === "thinking")).toBe(false);
+    });
+
+    it("neither records nor shows a thinking block whose text was left out", async () => {
+      const r = await run({ thinking: { type: "adaptive" }, reply: "" });
+      expect(r.trajectory).not.toContain('"kind":"thinking"');
+      expect(r.live.some((l) => l.kind === "thinking")).toBe(false);
+    });
+  });
+
   it("enforces hard HTTP 429 stop when budget cap is reached", async () => {
     const proxy = await startAnthropicProxy({
       realApiKey: "sk-ant-real-secret-key-123456",
