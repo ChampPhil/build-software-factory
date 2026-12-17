@@ -164,7 +164,7 @@ try {
   {
     const r = await fetch(`${base}/`);
     const csp = r.headers.get("content-security-policy") ?? "";
-    check(/connect-src 'self' https:\/\/api\.github\.com(;|$)/.test(csp), "the page may connect only to itself and api.github.com");
+    check(/connect-src 'self' https:\/\/api\.github\.com https:\/\/cloudflareinsights\.com(;|$)/.test(csp), "the page may connect only to itself, api.github.com and the visitor counter");
     check(/frame-ancestors 'none'/.test(csp), "it cannot be framed");
     check(r.headers.get("referrer-policy") === "no-referrer", "it sends no referrer");
   }
