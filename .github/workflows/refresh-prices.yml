@@ -3,7 +3,8 @@ name: refresh-prices
 # The factory prices every request an agent makes, so its price list must never go stale. Every factory refreshes
 # its own copy daily; this job keeps the copy that ships with a release current, and a person reviews the pull request.
 # A model whose price fell by half or more keeps its old price and is listed in the pull request, so a bad download
-# cannot make a limit looser. (The repository setting "Allow GitHub Actions to create pull requests" must be on.)
+# cannot make a limit looser. When Actions may not open pull requests (the default), it pushes the branch and opens an issue that links to it, so a person
+# is always told. The date in the file is only changed along with a real price change.
 
 on:
   schedule:
@@ -13,6 +14,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   refresh:
@@ -31,7 +33,7 @@ jobs:
         id: prices
         run: |
           node runner/scripts/build-model-prices.mjs | tee /tmp/prices.log
-          if git diff --quiet -- runner/src/lib/model-prices.generated.ts; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          if git diff --quiet -I'^export const PRICES_BUILT_AT' -- runner/src/lib/model-prices.generated.ts; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
       - name: the shipped copies match
         if: steps.prices.outputs.changed == 'true'
         run: |
@@ -57,4 +59,12 @@ jobs:
             grep '^kept the old price' /tmp/prices.log || echo "No price fell by half or more."
             node -e 'import("./runner/dist/lib/prices.js").then((m) => { const d = m.claudePriceDrift(); console.log(d.length ? "Claude prices that differ from the catalog (update runner/src/lib/prices.ts):\n- " + d.join("\n- ") : "The Claude prices agree with the catalog."); })'
           } > /tmp/body.md
-          gh pr create --base main --head "$branch" --title "Refresh the model price list" --body-file /tmp/body.md
+          if ! gh pr create --base main --head "$branch" --title "Refresh the model price list" --body-file /tmp/body.md; then
+            {
+              echo "Some model prices changed. The branch \`$branch\` has the new list, ready for a pull request:"
+              echo "https://github.com/${{ github.repository }}/compare/main...$branch?expand=1"
+              echo
+              cat /tmp/body.md
+            } > /tmp/issue.md
+            gh issue create --title "Model prices changed: review $branch" --body-file /tmp/issue.md
+          fi
