@@ -24,16 +24,22 @@ function normalizeFile(raw: string, repoDir?: string): string {
 }
 
 /**
- * Reads what a count command prints: one violation per line as `path:line: message`.
- * The `:line` (and a `:column`) are optional. Lines that do not look like that are ignored.
+ * Reads what a count command prints: one violation per line, as `path:line: message` or the shape `grep -n` prints,
+ * `path:line:text` (a match that starts at the first column has no space after the second colon). The `:line` and
+ * a `:column` are optional. A line that does not start with a file name is still one violation, counted under
+ * "(unreadable lines)", so a violation can never be dropped just because it was printed in an unexpected shape.
  */
+/** Where a counted line that names no file is recorded. */
+export const UNREADABLE_LINES = "(unreadable lines)";
+
 export function parseCountOutput(text: string, repoDir?: string): FileCounts {
   const counts: Record<string, number> = {};
   for (const line of text.split(/\r?\n/)) {
-    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){0,2}:\s/.exec(line.trim() + " ");
-    if (!m?.[1]) continue;
-    const file = normalizeFile(m[1], repoDir);
-    if (file === "") continue;
+    const text = line.trim();
+    if (text === "") continue;
+    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){1,2}:/.exec(text) ?? /^((?:[A-Za-z]:)?[^:\s][^:]*?):\s/.exec(text + " ");
+    const named = m?.[1] ? normalizeFile(m[1], repoDir) : "";
+    const file = named === "" ? UNREADABLE_LINES : named;
     counts[file] = (counts[file] ?? 0) + 1;
   }
   return counts;

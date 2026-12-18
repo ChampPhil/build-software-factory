@@ -24223,13 +24223,15 @@ function normalizeFile(raw, repoDir) {
   }
   return f.replace(/^\.\//, "");
 }
+var UNREADABLE_LINES = "(unreadable lines)";
 function parseCountOutput(text, repoDir) {
   const counts = {};
   for (const line of text.split(/\r?\n/)) {
-    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){0,2}:\s/.exec(line.trim() + " ");
-    if (!m?.[1]) continue;
-    const file = normalizeFile(m[1], repoDir);
-    if (file === "") continue;
+    const text2 = line.trim();
+    if (text2 === "") continue;
+    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){1,2}:/.exec(text2) ?? /^((?:[A-Za-z]:)?[^:\s][^:]*?):\s/.exec(text2 + " ");
+    const named = m?.[1] ? normalizeFile(m[1], repoDir) : "";
+    const file = named === "" ? UNREADABLE_LINES : named;
     counts[file] = (counts[file] ?? 0) + 1;
   }
   return counts;

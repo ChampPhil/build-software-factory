@@ -30,8 +30,14 @@ const read = (): { rules: Record<string, { count: number; by_file?: Record<strin
 
 describe("counting", () => {
   it("counts one violation per line, with or without a line number", () => {
-    const c = parseCountOutput("src/a.ts:3: bad\n./src/a.ts:9:4: bad\nsrc/b.ts: bad\nsummary line\n\nC:\\r\\c.ts:1: x", undefined);
+    const c = parseCountOutput("src/a.ts:3: bad\n./src/a.ts:9:4: bad\nsrc/b.ts: bad\nC:\\r\\c.ts:1: x\n\n", undefined);
     expect(c).toEqual({ "src/a.ts": 2, "src/b.ts": 1, "C:/r/c.ts": 1 });
+  });
+  it("counts the shape grep -n prints, where nothing follows the second colon but the code", () => {
+    expect(parseCountOutput('src/a.py:321:print("x")\nsrc/a.py:5:    print(y)', undefined)).toEqual({ "src/a.py": 2 });
+  });
+  it("never drops a line it cannot read: it is counted, so it can fail the gate", () => {
+    expect(parseCountOutput("summary line\nsrc/a.ts:3: bad", undefined)).toEqual({ "(unreadable lines)": 1, "src/a.ts": 1 });
   });
   it("strips the repository folder from absolute paths", () => {
     expect(parseCountOutput("/work/repo/src/a.ts:3: bad", "/work/repo")).toEqual({ "src/a.ts": 1 });
