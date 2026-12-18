@@ -12,7 +12,7 @@ All guardrails live in one list: `.factory/guardrails/guardrails.yaml` (schema `
 | `kind` | `static`, `formal`, `runtime` or `prose`. |
 | `status` | `active` (checked), `proposed` (waiting for a person, not checked) or `disabled`. |
 | `title` and `why` | What the rule is, and why it exists, in plain words. |
-| `paths` | Globs. The rule only runs when a changed file matches one. |
+| `paths` | Globs. The rule only runs when a changed file matches one. (If no list of changed files is given, every active rule runs.) |
 | `origin` | Optional. Where the rule came from, for example a mined correction. |
 
 ## The four kinds
@@ -50,7 +50,7 @@ Two habits keep a static rule honest. Give it a `bad_example` it must fail on an
 ## When they run
 
 - **On every factory change.** After the builder finishes, the runner runs the sandbox's own checks, then the static, formal and prose guardrails whose paths match the changed files, then the verifier (which also covers runtime guardrails). The result is four verdicts on the run: static, formal, prose and verifier.
-- **On every pull request.** The `Factory-Clear` check runs the same gates on the pull request's head commit. If a factory run already passed on that exact commit, the check reuses that result.
+- **On every pull request.** The `Factory-Clear` check runs the sandbox's checks and the static, formal and prose guardrails on the pull request's head commit. It does not run the verifier, so runtime guardrails are not checked there. If a factory run already passed on that exact commit, the check reuses that result.
 - **On your machine.** `bsf check-local` runs the sandbox checks, static and formal guardrails for the files you changed. Add `--prose` to run prose rules too. `bsf guardrails run-static`, `run-formal` and `run-prose` run one kind.
 - **Before a push, if you want.** `bsf local-hook --install --with-checks` adds a git pre-push hook that runs `bsf check-local`.
 
@@ -62,8 +62,8 @@ Guardrail files are protected by the path policy in `.factory/definition/policy.
 
 - **Setup** writes the first set from what it finds in the repository. See [Setup](Setup.md).
 - **Hardening** turns corrections and failed runs into new rules. See [Self-Improvement](Self-Improvement.md).
-- **You** can ask the Chief of Staff for a rule. A `proposed` entry waits for a person to turn it `active`.
+- **You** can ask the Chief of Staff for a rule. It proposes the edit and you review it. An entry with status `proposed` waits for a person to turn it `active` (the dashboard has a button for this).
 
 ## Starting files
 
-Setup also installs `.factory/guardrails/baselines.json` and `.factory/guardrails/coverage.json`. They start empty. No runner command reads them today, so no rule counts or coverage floor is enforced from them. Do not rely on them.
+Setup also installs `.factory/guardrails/baselines.json` and `.factory/guardrails/coverage.json`. They start with no data (no rules, zero floors). No runner command reads them today, so no rule counts or coverage floor is enforced from them. Do not rely on them.

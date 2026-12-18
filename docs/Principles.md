@@ -36,7 +36,7 @@ Every part of the factory exists to enforce these principles. What a software fa
 
 - Guardrails come from three sources:
   - The codebase's own best existing patterns.
-  - Past corrections: the developers' past chats with AI coding agents (every time someone corrected an agent, read only with their permission), reverts and fix commits, and the written rules the repository already has (AGENTS.md, contributing guides). Review comments on factory pull requests are added as they arrive.
+  - Past corrections: the developers' past chats with AI coding agents (every time someone corrected an agent, read only with their permission), reverts and fix commits, and the written rules the repository already has (AGENTS.md, contributing guides). Reviews that request changes on factory pull requests, and corrections said in local sessions (if the developer turns that on), are added as they arrive.
   - Universal rules every codebase should have.
 - Fitting the code happens *under* the guardrails → the garden never gets worse while it's being cleaned.
 - Once the garden is pristine, the guardrails make sure every future change keeps it that way.

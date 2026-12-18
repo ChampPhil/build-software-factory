@@ -55,7 +55,7 @@ The Chief of Staff conversation. A person types, attaches files (up to 25 MB per
 
 ### The list
 
-Each row shows the title, the issue and pull request numbers, its state, its kind of work, who asked, and when. A request waiting on a usage limit shows "Paused, continues around 3 pm" in the person's own time, with a **Continue now** button. A request that is running shows its latest step under the state. When requests are blocked, one bar above the list offers to try them again or drop them.
+Each row shows the title, the issue and pull request numbers, its state, its kind of work, who asked, and when. A request waiting on a usage limit shows a **Paused** tag and a line such as "Continues around 3 pm" in the person's own time, with a **Continue now** button. A request that is running shows its latest step under the state. When requests are blocked, one bar above the list offers to try them again or drop them.
 
 ### One request
 
@@ -103,7 +103,7 @@ GitHub's own alert quotes (`> [!WARNING]` and the like) are drawn as coloured bo
 **One run** (`/runs/?id=`). A run's record is written once, at its end. Until then the page shows the live view. Top to bottom:
 
 1. **Header:** outcome, kind, and the run's id.
-2. **What ran:** chips for what really ran. Build and Check always appear, and a guardrail check appears only if it ran: Code rules, Proved rules, Wording rules. A guardrail that did not run is not shown as "Skipped". When there was more than one try, the heading says how many.
+2. **What ran:** chips for what really ran. Build and Check appear once the run has at least one try, and a guardrail check appears only if it ran: Code rules, Proved rules, Wording rules. A guardrail that did not run is not shown as "Skipped". When there was more than one try, the heading says how many.
 3. **What the agents did:** one section per try (a heading appears only when there were several), and one row per agent: Build, Second build, Check. Each row opens that agent's step-by-step log in a side drawer (`components/run-history.tsx`, `components/trajectory-drawer.tsx`).
 4. **Proof:** interactive pieces, pictures, recordings, and logs the run kept. The same page lists **Each try** with what the builder said and what the check found.
 5. **What it cost** (or **What it used** on a plan): one row per step, with model and token counts only when they were recorded.
@@ -147,13 +147,13 @@ How the factory runs here. A side list jumps to six sections.
 | **Installation** | Whether the factory is set up, and where its records are kept | Nothing. It names the uninstall command |
 | **Ask for a change** | A box for a change no control covers, in the person's own words | Files an issue labelled `factory:ask` |
 
-**The settings a person may change** are a fixed list (`dashboard/lib/settings.json`; the dashboard carries a copy of the runner's list, and a test keeps them equal). Each range comes from the factory's own schema, so a value the factory would refuse is refused here first.
+**The settings a person may change** are a fixed list (`dashboard/lib/settings.json`). Each range comes from the factory's own schema, so a value the factory would refuse is refused here first.
 
 | Group | Setting |
 | --- | --- |
 | Budget | Monthly budget; Budget per request; Product work's grace over budget (a percent) |
 | Merge by itself | Product work; Gardening; Hardening; A factory-definition change; A conflict fix |
-| Cleanup | The hour (UTC) the nightly cleanup starts |
+| Cleanup | Cleanup time: the hour (UTC) the nightly cleanup starts |
 | Models | Chief of Staff model; Builder model; Verifier model; Prose guardrail model |
 
 Saving is one step. The dashboard opens a pull request with the change and merges it with the signed-in person's own token, so every change is a commit with their name on it. See "Write actions" below.
@@ -166,8 +166,8 @@ The browser talks to GitHub directly with the user's own access. No data passes 
 
 **Sign-in**
 
-1. **Sign in with GitHub (the main way).** One button. The sign-in page asks for the repository (a link from setup already fills it in), sends the person to GitHub to approve the Software Factory app, and they land back signed in. It is a GitHub App, not an OAuth app. Its token has no scopes. It can use only what the app was given (the list in `lib/permissions.ts`), only on repositories the app is installed on, and only what the person themselves can do there. If the app is not installed on the repository yet, the page says so, links to the install page and checks again. The token lasts 8 hours and is renewed in the background with a refresh token. It is kept for the tab or, if "Remember on this device" is ticked, on the device.
-2. **A token made from a link (the other way).** Shown under "Use a token instead", and the only way on a copy of the site that has no sign-in function. It opens GitHub's own token form with the permissions already chosen. The person picks the repository, presses Generate token and pastes it back. Either way the session is checked before it is stored: each read permission is probed and any missing one is named, instead of surfacing later as a 404.
+1. **Sign in with GitHub (the main way).** One button. The sign-in page asks for the repository (a link from setup already fills it in), sends the person to GitHub to approve the Software Factory app, and they land back signed in. It is a GitHub App, not an OAuth app. Its token has no scopes. It can use only what the app was given (the list in `lib/permissions.ts`), only on repositories the app is installed on, and only what the person themselves can do there. If the app is not installed on the repository yet, the page says so, links to the install page and checks again. The token lasts 8 hours and is renewed in the background with a refresh token. It is kept in every tab until the browser quits or, if "Remember on this device" is ticked, on the device.
+2. **A token made from a link (the other way).** Shown under "Or use a token" (the heading reads "Sign in with a token" on a copy of the site that has no sign-in function), and the only way on a copy of the site that has no sign-in function. It opens GitHub's own token form with the permissions already chosen. The person picks the repository, presses Generate token and pastes it back. Either way the session is checked before it is stored: each read permission is probed and any missing one is named, instead of surfacing later as a 404.
 
 **The sign-in function.** GitHub's token exchange needs the app's client secret, and a static page cannot hold one. A Cloudflare Pages Function on the dashboard's own address does it (`functions/api/auth/[[route]].ts`, logic in `worker/src/index.ts`). It stores nothing. Because it is the same origin as the page, there is no cross-origin access to allow. `GET /api/auth/config` says whether the button should exist, `/start` builds GitHub's address, and `/exchange` and `/refresh` trade a code or a refresh token for a token. The last two refuse any request whose `Origin` is not the site itself. Every response is `no-store`.
 

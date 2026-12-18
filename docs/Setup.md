@@ -21,9 +21,7 @@ Or add the skill, so your coding agent drives setup for you:
 npx skills add ChampPhil/build-software-factory -g
 ```
 
-`npx skills update -g` updates the skill. `npx skills remove build-software-factory -g` removes it.
-
-`init` never writes to the default branch. It makes the branch `factory/install` (or `factory/update` if a factory is already there) and puts the factory's files on it: the runner in `.factory/bin/`, the five prompts in `.factory/prompts/`, starter definition files in `.factory/definition/` and `.factory/guardrails/`, and the four workflows in `.github/workflows/` (`factory-chat.yml`, `factory-check.yml`, `factory-schedule.yml`, `factory-work.yml`). Each workflow only starts `./.factory/bin/bsf`.
+By default, `init` never writes to the default branch (`--no-branch` turns that off). When you are on the default branch it makes the branch `factory/install` (or `factory/update` if a factory is already there) and puts the factory's files on it: the runner in `.factory/bin/`, the five prompts in `.factory/prompts/`, starter definition files in `.factory/definition/` and `.factory/guardrails/`, and the four workflows in `.github/workflows/` (`factory-chat.yml`, `factory-check.yml`, `factory-schedule.yml`, `factory-work.yml`). The workflows keep almost no logic of their own. Their steps start `./.factory/bin/bsf`. The one other command posts the notice on pull requests from forks.
 
 ## What you need
 
@@ -40,7 +38,7 @@ If `.factory/definition/factory.yaml` already exists, the skill sees a factory i
 | You | Setup |
 | --- | --- |
 | Say yes to the pitch and answer one round of questions | Does everything else |
-| Click **Create** and then **Install** on GitHub's App pages | Creates the factory's GitHub App and stores its ID and key as repository secrets |
+| Click **Create** and then **Install** on GitHub's App pages | Creates the factory's GitHub App and stores its ID (as a repository variable) and its key (as a repository secret) |
 | Sign in to your coding tool (once) | Stores that login as the secret `FACTORY_HARNESS_AUTH` |
 | Approve which test keys from `.env` files may be uploaded (optional) | Uploads only those, with no value ever printed, to `FACTORY_SANDBOX_ENV` |
 | Merge the setup pull request | Switches the factory on |
@@ -64,7 +62,7 @@ The skill keeps its own phase files in `skill/references/`: `phase-1-assess`, `p
 
 - `bsf connect` finds your coding tool, sets `harness` in `factory.yaml`, stores the login as `FACTORY_HARNESS_AUTH` and runs a small test against the tool. If the tool is installed on your computer and the test fails, it stops with exit code 1.
 - For a Claude Code subscription, you run `claude setup-token` yourself and save the result with `gh secret set FACTORY_HARNESS_AUTH`. The factory never copies your laptop's own login, because that login would be revoked the next time your laptop refreshes it.
-- `bsf setup-app --repo OWNER/NAME` prints one localhost link. You open it, click **Create GitHub App**, then **Install**. The app asks for no `workflows` permission on purpose, so it can never edit your gates. A second visit to the link does not create a second app.
+- `bsf setup-app --repo OWNER/NAME` prints one localhost link. You open it, click **Create GitHub App**, then **Install**. The app asks for no `workflows` permission on purpose, so it can never edit your gates. If the app's ID is already stored on the repository, `setup-app` creates no second app unless you pass `--force`.
 - `init-data-refs` creates the two hidden branches (`refs/factory/data` and `refs/factory/media`). It leaves existing records alone.
 - `env-screen --list-only` shows variable names from `.env` files and flags keys that look live. `env-screen --upload` uploads the ones you approved.
 
@@ -74,7 +72,7 @@ When all of this is checked on GitHub, the skill tells you that you can walk awa
 
 The skill reads the repository: languages, frameworks, package managers, build, test, lint and type commands, existing CI (which it leaves alone), the folder layout, and the patterns most of the code already follows. It reads rule files such as `AGENTS.md` and `CONTRIBUTING.md`. It also looks for past corrections, which become guardrails:
 
-- With your approval, it reads your past coding-agent sessions for this folder through memex and picks out the times you corrected an agent.
+- If memex is installed on your computer, it reads your past coding-agent sessions for this folder through it and picks out the times you corrected an agent.
 - It reads recent revert and fix history.
 
 A correction that is specific and repeated becomes an active guardrail. An uncertain one becomes a `proposed` entry that waits for you on the dashboard.
@@ -131,11 +129,11 @@ Every auto-merge setting starts off. A person approves each draft pull request u
 
 ## Later changes
 
-You never edit a definition file. Settings change from the dashboard's Factory page, or by asking the Chief of Staff, which proposes an edit that opens a pull request.
+You do not have to edit a definition file. Settings change from the dashboard's Factory page, or by asking the Chief of Staff, which proposes an edit that opens a pull request.
 
 ## Upgrade, repair, uninstall
 
-- **Upgrade:** the daily `upgrade` job opens the pull request. `npx build-software-factory upgrade` does the same by hand. It replaces the runner, prompts and workflows, and keeps your definition, sandbox recipe and guardrails. A release that changes workflow files needs one click on the dashboard's Update button, because GitHub does not let the factory's app change workflows.
+- **Upgrade:** the daily `upgrade` job opens the pull request. `npx build-software-factory upgrade` does the upgrade by hand, on the branch `factory/update`. It replaces the runner, prompts and workflows, and keeps your definition, sandbox recipe and guardrails. A release that changes workflow files needs one click on the dashboard's Update button, because GitHub does not let the factory's app change workflows.
 - **Repair:** run `bsf doctor --verify-remote` first. Then, as needed: `bsf connect --refresh` for an expired login, `setup-app` for a missing app, `init-data-refs` for missing branches, `bsf guardrails sync` for a stale `GUARDRAILS.md`, and `bsf local-hook --uninstall` then `--install` for a broken hook.
 - **Uninstall:** `npx build-software-factory uninstall` removes `.factory/`, the `factory-*` workflows, the factory's block in `AGENTS.md` and similar files, and the local hooks.
 
@@ -145,5 +143,5 @@ You never edit a definition file. Settings change from the dashboard's Factory p
 | --- | --- |
 | The sandbox will not build or start | Setup stops, shows the failing step, fixes the recipe, and tries again. It does not go on. |
 | Code violates a rule it cannot fix cleanly | The skill fixes it in a separate commit or cleanup pull request. It does not hide a violation to leave for later. |
-| App creation is abandoned | The link keeps working for an hour. Run `setup-app` again. |
+| App creation is abandoned | The create and install steps must finish within an hour. Run `setup-app` again. |
 | A browser step was not finished | The skill re-checks GitHub and asks again. It never assumes it worked. |
