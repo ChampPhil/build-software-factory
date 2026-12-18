@@ -194,7 +194,9 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "vertex",
     label: "Google Cloud Vertex AI",
     defaultDriver: "opencode",
-    envVar: "GOOGLE_VERTEX_API_KEY",
+    // Vertex signs in with a Google service account file (Application Default Credentials), not an API key.
+    envVar: "GOOGLE_APPLICATION_CREDENTIALS",
+    secretIsFile: true,
     opencodePrefix: "google-vertex",
     defaultModels: {
       chief_of_staff: "gemini-2.5-pro",
@@ -208,7 +210,9 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "azure",
     label: "Azure OpenAI / Microsoft Foundry",
     defaultDriver: "opencode",
-    envVar: "AZURE_OPENAI_API_KEY",
+    // OpenCode reads the key from AZURE_API_KEY and the resource name from AZURE_RESOURCE_NAME.
+    envVar: "AZURE_API_KEY",
+    baseUrlNameEnvVar: "AZURE_RESOURCE_NAME",
     opencodePrefix: "azure",
     defaultModels: {
       chief_of_staff: "gpt-5",

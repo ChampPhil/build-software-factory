@@ -6,6 +6,7 @@ import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
+import { hasNoDollarCap, NO_DOLLAR_CAP_NOTICE } from "@bsf/shared";
 import { clock, costWords, dur, formatCost, pathFor, since, stepName, outcomeName, stationName, trailAt } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 import { LiveFeed, lineText, useNow } from "@/components/live-feed";
@@ -259,6 +260,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           </div>
         )}
       </div>
+      {hasNoDollarCap(billing) && <p className="muted small">{NO_DOLLAR_CAP_NOTICE}</p>}
       <LiveFeed live={live} />
     </section>
   );
