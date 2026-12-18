@@ -4,15 +4,25 @@ The factory has a monthly budget in dollars and a limit per work item. Both are 
 
 ## How it stops
 
-The factory does not estimate and hope. With Claude Code, every model request an agent makes goes through a small local server the runner starts (`runner/src/proxy/anthropic-proxy.ts`). That server holds the real key, prices each request from the usage the model company reports, and refuses further requests once the agent has spent its allowance.
+The factory does not estimate and hope. On an API key, every model request an agent makes goes through a small local server the runner starts (`runner/src/proxy/llm-proxy.ts`). That server holds the real key, prices each request from the usage the model company reports, and refuses further requests once the agent has spent its allowance. It is the same server for every coding tool. It speaks five model protocols, one adapter each (`runner/src/proxy/adapters/`):
 
-The other coding tools talk to their own service, so this server is not in their path and cannot refuse their requests. They are held back in other ways:
+| Protocol | Used by |
+| --- | --- |
+| Anthropic Messages | Claude Code (and OpenCode's Anthropic provider) |
+| OpenAI Responses | Codex; OpenCode's OpenAI and Azure providers |
+| OpenAI Chat Completions | Copilot with your own key; OpenCode's OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras and custom OpenAI-compatible providers |
+| Gemini | Antigravity with a Gemini key |
+| AWS Bedrock Converse | OpenCode's Bedrock provider (a Bedrock API key) |
 
-- **The providers behind OpenCode, on an API key.** OpenCode reports the cost of every step it finishes. The runner adds those costs up while the tool works and stops it when they reach the run's allowance (`budgetUsd` in `spawnJsonlHarness`, `runner/src/harness/common.ts`). The tool finishes the model call it is in, so a run can pass its allowance by at most one call. The run then ends with "Factory budget cap reached".
-- **Copilot.** Copilot has its own limit, `harness.max_ai_credits` (50 by default, one AI credit is one cent), which the runner passes as `--max-ai-credits`. The runner also asks Copilot for its usage file (`--usage-output-file`) and records the credits it used as dollars, so the Spend page shows an estimate. If the file is missing, the run is recorded at zero.
-- **Codex and Antigravity.** Codex reports tokens, not a cost, and the factory does not stop Antigravity at a dollar amount either. They are limited by their time and attempts (`limits.step_time_budget_sec`, `limits.max_attempts`) and by your plan's own limits, and you can give the key a spending limit in the provider's console.
+When the allowance is spent, the server answers in the words that protocol's tool knows mean "out of money" (for OpenAI that is HTTP 429 `insufficient_quota`, which makes Codex stop after that one request instead of retrying). Calls the server cannot count, such as image or audio calls, are refused, not passed through.
 
-Every coding tool is also stopped by a time limit: `limits.step_time_budget_sec` for each step, and one hour when a caller names none (`DEFAULT_HARNESS_TIMEOUT_MS`).
+**Every model needs a price.** Prices live in the code: Claude's in `runner/src/lib/prices.ts`, everything else in `runner/src/lib/model-prices.generated.ts`, built from the models.dev catalog (the one OpenCode reads for cost) by `runner/scripts/build-model-prices.mjs`. A model that is not on the list does not run on an API key: the run stops before it starts and says which model it could not price. (A Claude model that is missing from Claude's own list is charged at Claude's highest rate, so it can never count as free.) A call whose reply never says how much it used is charged from the size of what was sent and received.
+
+Two kinds of cost cannot be seen from tokens, so they are switched off: Codex's web search is disabled in the config the factory writes.
+
+Providers the factory cannot count yet are refused on an API key with a plain message. That covers anything that is not in the table above (GitHub Copilot's own models run on credits, not on a key). Bedrock is counted with a Bedrock API key (a bearer token). Vertex AI (a Google service account file) and Bedrock with AWS IAM keys would need the proxy to sign requests, which it does not do yet, so they are refused on an API key with a plain message. Nothing runs uncapped without saying so. A subscription (Claude, ChatGPT, Google AI Pro) or GitHub Copilot credits are not billed per request, so the dollar cap does not apply to them; those runs are limited by their time and attempts (`limits.step_time_budget_sec`, `limits.max_attempts`) and by the plan's own limits.
+
+Copilot on credits has its own limit, `harness.max_ai_credits` (50 by default, one AI credit is one cent), which the runner passes as `--max-ai-credits`. The runner also asks Copilot for its usage file (`--usage-output-file`) and records the credits it used as dollars. If the file is missing, the run is recorded at zero. Every coding tool is also stopped by a time limit: `limits.step_time_budget_sec` for each step, and one hour when a caller names none (`DEFAULT_HARNESS_TIMEOUT_MS`). As a second guard, any tool that reports a running cost is stopped by the runner once it reaches the run's allowance (`budgetUsd` in `spawnJsonlHarness`).
 
 - **Before a run**, the runner works out an allowance: what is left this month, and what is left for this item (`budgetAllowance` in `shared/src/spend.ts`). If almost nothing is left, the run stops before it starts and says so.
 - **During the run**, the live meter on the dashboard shows what has been spent.

@@ -51,18 +51,17 @@ const stepFinish = (cost: number): string => JSON.stringify({
 });
 
 describe("Codex arguments", () => {
-  it("turns approvals off by config, not by the removed flag", async () => {
+  it("never uses the removed approval flag (an API-key run turns approvals off in its config file)", async () => {
     const out = shim("codex");
     const dir = mkdtempSync(join(root, "ws-"));
     const resolved = resolveHarness({ harness: { driver: "codex", auth: "api_key" } }, {}, "sk-test-000000");
-    await codexDriver.runSession(resolved, runOpts(dir));
+    await codexDriver.runSession(resolved, runOpts(dir, { model: "gpt-5.1" }));
     const argv = JSON.parse(readFileSync(out, "utf8")) as string[];
     expect(argv).not.toContain("--ask-for-approval");
-    expect(argv.join(" ")).toContain('-c approval_policy="never"');
     expect(argv).toContain("--sandbox");
     expect(argv[argv.indexOf("--sandbox") + 1]).toBe("workspace-write");
     const ro = shim("codex");
-    await codexDriver.runSession(resolved, runOpts(dir, { readOnly: true }));
+    await codexDriver.runSession(resolved, runOpts(dir, { readOnly: true, model: "gpt-5.1" }));
     const roArgv = JSON.parse(readFileSync(ro, "utf8")) as string[];
     expect(roArgv[roArgv.indexOf("--sandbox") + 1]).toBe("read-only");
   }, 30_000);

@@ -1,3 +1,4 @@
+import { MODEL_CATALOG, type CatalogPrice, type CatalogRates } from "./model-prices.generated.js";
 /**
  * Anthropic list prices, USD per million tokens, and each model's limits.
  *
@@ -62,4 +63,42 @@ export function priceRequest(model: string, u: RequestUsage): number | null {
   const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
   const r: Rates = p.long !== undefined && p.longOver !== undefined && prompt > p.longOver ? p.long : p;
   return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1_000_000;
+}
+
+/**
+ * Prices for every other provider, from the models.dev catalog (the one OpenCode reads for cost), checked in as
+ * model-prices.generated.ts by runner/scripts/build-model-prices.mjs. `provider` is the catalog's own id
+ * ("openai", "google", "openrouter", ...). A model the catalog does not list has no price, and the same rule applies
+ * as for Claude models: nothing that spends starts on it.
+ */
+function catalogEntry(provider: string, model: string): CatalogPrice | null {
+  const models = MODEL_CATALOG[provider];
+  if (models === undefined) return null;
+  const bare = model.replace(/^models\//, "");
+  const candidates = [bare, bare.replace(/:latest$/, ""), bare.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "")];
+  for (const c of candidates) {
+    const hit = Object.hasOwn(models, c) ? models[c] : undefined;
+    if (hit !== undefined) return hit;
+  }
+  return null;
+}
+
+/** True when the model has a listed price under this catalog provider. */
+export function isCatalogModelPriced(provider: string, model: string): boolean {
+  return catalogEntry(provider, model) !== null;
+}
+
+/**
+ * What one request costs at list price, for a catalog provider. `tokensIn` is the prompt tokens that were NOT read
+ * from cache, `tokensOut` already includes reasoning/thinking tokens (every vendor bills them at the output rate),
+ * so the caller folds a vendor's separate thinking count into `tokensOut` first. Null for an unlisted model.
+ */
+export function priceCatalogRequest(provider: string, model: string, u: RequestUsage): number | null {
+  const p = catalogEntry(provider, model);
+  if (p === null) return null;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite;
+  const r: CatalogRates = p.long !== undefined && p.over !== undefined && prompt > p.over ? p.long : p;
+  const cacheRead = r.cacheRead ?? r.input;
+  const cacheWrite = r.cacheWrite ?? r.input;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + (u.cacheWrite + (u.cacheWrite1h ?? 0)) * cacheWrite) / 1_000_000;
 }

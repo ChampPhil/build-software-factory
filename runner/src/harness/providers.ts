@@ -153,7 +153,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     label: "Fireworks AI",
     defaultDriver: "opencode",
     envVar: "FIREWORKS_API_KEY",
-    opencodePrefix: "fireworks",
+    opencodePrefix: "fireworks-ai",
     defaultModels: {
       chief_of_staff: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
       builder: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",

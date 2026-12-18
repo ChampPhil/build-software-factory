@@ -56,11 +56,11 @@ A setup agent writes the recipe by reading your repo, then **proves it for real*
 |---|---|
 | **Claude Code** | Pro/Max subscription, or an API key |
 | **OpenAI Codex** | A ChatGPT subscription, or an API key |
-| **GitHub Copilot** | The built-in `GITHUB_TOKEN` in an organization that pays for Copilot (the agent jobs grant `copilot-requests: write`), or a fine-grained token with the "Copilot Requests" permission |
+| **GitHub Copilot** | The built-in `GITHUB_TOKEN` in an organization that pays for Copilot (the agent jobs grant `copilot-requests: write`), a fine-grained token with the "Copilot Requests" permission, or your own OpenAI-style provider key |
 | **Google Antigravity** | Google AI Pro (self-hosted), or `GEMINI_API_KEY` |
 | **12 more providers** via OpenCode | OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Bedrock, Vertex, Azure, any OpenAI-compatible endpoint |
 
-On a subscription the dashboard says **Included** instead of showing dollars, and dollar limits never stop a run: a subscription login cannot carry a per-request dollar cap, so each run is stopped by its time limit and your plan's own limits apply. `bsf connect` and the dashboard say this plainly.
+On an API key, every one of these tools runs behind the same spending cap, and a model the factory has no price for is refused rather than run uncapped. On a subscription the dashboard says **Included** instead of showing dollars: a subscription login cannot carry a per-request dollar cap, so each run is stopped by its time limit and your plan's own limits apply. `bsf connect` and the dashboard say this plainly.
 
 ## Guardrails that compound
 
@@ -79,8 +79,8 @@ Every second day, **hardening** reads the corrections people made (reviews that 
 
 ## Secure by construction
 
-- **Agents never hold your secrets.** No GitHub token and no app credential. With Claude Code, not even the model key: the agent talks to a small local server that holds it. The runner runs each agent in a scratch copy with a cleaned environment, and pushes and opens pull requests only after the work is checked. Command output shown to an agent has secret values replaced with `[redacted]`.
-- **A hard spending stop, not an estimate.** With Claude Code on an API key, every request is priced from the usage the model company reports and refused once the allowance is spent. With the providers behind OpenCode, the runner adds up the cost of each step and stops the tool at the allowance, passing it by at most one call. A monthly budget and a per-item budget are settings you can change on the dashboard. On a subscription nothing is billed per request, so the dashboard says **Included**.
+- **Agents never hold your secrets.** No GitHub token and no app credential. On an API key, not even the model key: the agent talks to a small local server that holds it. The runner runs each agent in a scratch copy with a cleaned environment, and pushes and opens pull requests only after the work is checked. Command output shown to an agent has secret values replaced with `[redacted]`.
+- **A hard spending stop, not an estimate.** On an API key, with any of the coding tools, every request is priced from the usage the model company reports and refused once the allowance is spent. A model with no listed price does not run. A monthly budget and a per-item budget are settings you can change on the dashboard. On a subscription nothing is billed per request, so the dashboard says **Included**.
 - **The factory can't rewrite its own rules.** A `policy` check, always loaded from the default branch, refuses any change to protected files by an agent pipeline. Only the definition pipeline may touch the factory's settings, and a person merges it unless you switch on auto-merge for that pipeline.
 - **Outsiders get nothing.** Only owners, members and collaborators can start work. A pull request from a fork is never run next to your secrets.
 
