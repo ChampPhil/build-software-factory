@@ -12,8 +12,8 @@ The factory uses five kinds of agent. Each one's instructions are a file in `.fa
 
 ## What every role gets and never gets
 
-- It gets the model through the runner's local server, with a spending allowance.
-- It never gets a GitHub token, the model key, or any of your app's secret values. The runner pushes and opens pull requests after the work is checked. See [Security](Security.md).
+- With Claude Code it gets the model through the runner's local server, with a spending allowance. The other tools are given their own login and nothing else (see [Security](Security.md)).
+- It never gets a GitHub token or any of your app's secret values. With Claude Code it never gets the model key either. The runner pushes and opens pull requests after the work is checked. See [Security](Security.md).
 - The verifier works on a fresh copy of the change, apart from the builder's files.
 
 The coding tool each role runs on is the one you connected with `bsf connect`. The model for each role is a setting (`models.chief_of_staff`, `builder`, `verifier`, `prose`).

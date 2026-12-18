@@ -1,432 +1,244 @@
 # Schemas
 
-Every file the skill, the runner and the dashboard share is defined here; each has a JSON Schema in `/schema` and is validated on every read and write.
+Every file the skill, the runner and the dashboard share has a JSON Schema in `/schema`. The TypeScript types in `shared/src/types.ts` match them, and the runner checks a file against its schema when it reads or writes it.
 
 ## Conventions
 
-- **Formats:** human-edited files are YAML (`factory.yaml`, `policy.yaml`); machine-written files are JSON or JSONL.
-- **Every file carries `schema: <name>/<major>`**, for example `schema: run/1`. Readers reject a major version they don't know.
-- **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`. ULIDs sort by time.
-- **Times:** ISO 8601 in UTC. **Money:** USD as a decimal number. **Durations:** seconds.
-- **Locations:** definition files in `.factory/definition/`, guardrail files in `.factory/guardrails/`, data files on `factory-data` (`refs/factory/data`), media on `factory-media` (`refs/factory/media`), live status on `refs/factory/live/<run-id>` refs (see [Architecture](Architecture.md) for the full tree).
+- **Formats:** files a person may edit through the dashboard are YAML (`factory.yaml`, `policy.yaml`, `guardrails.yaml`). Machine-written files are JSON.
+- **Every file carries `schema: <name>/<major>`**, for example `run/2`. A reader rejects a major version it does not know.
+- **IDs:** work items `wi_<ULID>`, runs `run_<ULID>`, chats `chat_` plus 4 to 40 letters, digits, underscores or hyphens. A ULID is 26 characters and sorts by time.
+- **Times:** ISO 8601 in UTC. **Money:** USD as a number. **Durations:** whole seconds.
+- **Where files live:** the definition in `.factory/definition/`, the sandbox in `.factory/sandbox/`, the guardrails in `.factory/guardrails/`, and the prompts in `.factory/prompts/`. Records live on the data ref, `refs/factory/data`. Proof files, step records and saved sessions live on the media ref, `refs/factory/media`. Live status for a run lives on `refs/factory/live/<run-id>`.
 
-## Factory config (`factory.yaml`)
+| Schema file | Schema tag | What it describes |
+| --- | --- | --- |
+| `factory.json` | `factory/3` | The factory's settings |
+| `policy.json` | `policy/1` | Who may ask, and which paths each pipeline may change |
+| `sandbox.json` | `sandbox/2` | How to build, run and check the repository |
+| `guardrails.json` | `guardrails/2` | The list of guardrails |
+| `work-item.json` | `work-item/2` | One request |
+| `run.json` | `run/2` | One run of the factory on a request |
+| `state.json` | `state/1` | The summary the dashboard reads first |
+| `chat.json` | `chat/1` | One Chief of Staff conversation |
+| `live.json` | `live/2` | What a run or a chat is doing right now |
+| `_common.json` | none | Shared pieces: IDs, pipeline names, the four gate verdicts |
 
-The single file that defines how the factory runs; part of the factory definition, so changes need a trusted human's approval.
+## What is on the data ref
+
+| Path | Holds |
+| --- | --- |
+| `state.json` | The summary (`state/1`) |
+| `items/<work-item-id>.json` | One work item (`work-item/2`) |
+| `runs/<run-id>.json` | One run (`run/2`) |
+| `chats/<chat-id>.json` | One chat (`chat/1`) |
+| `budget.json` | The month and what has been spent in it |
+| `hooks/said.json` | Corrections captured for the next hardening pass, up to 200, newest last |
+| `feedback/<work-item-id>.json` | The latest review text, read when a pull request is rebuilt |
+
+## Factory settings (`.factory/definition/factory.yaml`, `factory/3`)
+
+The agents cannot change this file. A person changes it through the dashboard, or through a pull request the Chief of Staff proposes.
 
 ```yaml
-schema: factory/1
-harness: claude-code              # hermes-agent | claude-code | kilo-code | pi | cursor-cli
-models:                           # model per step (self-improvement may change these)
-  triage: <model-id>
-  spec: <model-id>
-  builder: <model-id>
-  verifier: <model-id>
-  garden_flag: <model-id>      # reads files against the written rules
-  garden_confirm: <model-id>   # confirms each flag before it counts
-  hardener: <model-id>
-  scorer: <model-id>
+schema: factory/3
+harness:                          # optional; written by `bsf connect`
+  driver: claude-code             # claude-code | codex | copilot | antigravity | opencode
+  auth: subscription              # subscription | api_key | github_token | self_hosted
+  provider: anthropic             # optional; used with opencode
+  base_url: null                  # optional
+  max_ai_credits: null            # optional, 1 to 10000
+models:                           # a model name for each use
+  chief_of_staff: sonnet          # chat replies and the PR text
+  builder: opus
+  verifier: sonnet
+  prose: sonnet                   # judging prose guardrails
+budget:
+  monthly_usd: 70
+  per_item_usd: 20
+  product_work_hard_stop_pct: 110 # 100 to 200: product work and conflict fixes may go this far past the monthly limit
 pipelines:
   product_work: { auto_merge: false }
   gardening:    { auto_merge: false, schedule: "0 6 * * *" }
   hardening:    { auto_merge: false }
-review:
-  every_days: 3
-  run_early_at_runs: 50
-  skip_below_runs: 5
+  definition:   { auto_merge: false }
+  conflict:     { auto_merge: false }
 limits:
-  retry_cap: 3                    # attempts per gate per work item
-  request_attempts: 3             # failed attempts at one request, any pipeline, before a person decides
-  step_time_budget_sec: 2700
-  max_revisions: 3                # rebuilds one review can start on a single request
-  concurrency: { max_runs: 5 }   # runs at once; the rest wait and start when a run ends
-budget:
-  monthly_usd: 35
-  product_work_hard_stop_pct: 110 # product work (and conflict fixes) may spend past the plain budget, up to this % of it; everything else stops at 100%
-triggers:
-  issues: true
-  comments: true
-  ci_failure_on_main: true
-  dashboard_dispatch: true
+  chat_thread_usd: 3
+  chat_warm_minutes: 10           # 1 to 30
+  max_attempts: 3                 # 1 to 5: tries at one request before it is blocked
+  max_revisions: 3                # 1 to 5: rebuilds after review
+  step_time_budget_sec: 3600      # 60 to 14400: one agent step
+  concurrency: { max_runs: 5 }    # 1 to 20
+  files_per_tidy_pr: 20           # 1 to 100
 data:
-  location: same_repo             # same_repo | repo
-  repo: null                      # owner/name when location is repo
-  sessions: auto                  # auto = capture only when the data store is private; off
-  media_retention_months: 12      # media older than this is dropped at the monthly squash
-enforcement:
-  merge_queue: auto               # auto = GitHub's native merge queue when the repo qualifies, else the factory's fallback queue
-  branch_protection: auto         # auto = add the factory's required checks when the plan allows it; never removes existing rules
-  audit_revert_pr: false
-human_prs:
-  gates: deterministic            # static rules, tests, coverage; no agent verification
-  verify_label: "factory:verify"  # adding this label runs agent runtime verification on a human PR
-existing_ci:
-  test_check: null                # the repo's own test check, only if it runs on factory/* pushes; Gate 2 reads its result
-  wait_minutes: 15                # if the check hasn't reported by then, the gate runs the tests itself
+  sessions: auto                  # auto | always | never
 ```
 
-## Policy (`policy.yaml`)
+- `data.sessions` decides what is saved of the builder's session and thinking. On a public repository, `auto` encrypts the saved session and leaves thinking summaries out. `always` keeps both. `never` saves no session.
+- Dollar limits stop work only on API-key billing. On a subscription or credits plan, the cost is an estimate.
+- These keys are still accepted so old files load, and nothing reads them: `budget.monthly_actions_minutes`, `pipelines.hardening.schedule`, `limits.hardening_review_hours`, `sandbox.*`, `data.location`, `triggers.*`, `enforcement.mode` and `human_prs.run_gates`.
 
-The policy says who can start work and which paths each pipeline may change; `policy` always reads it from main.
+### Settings a person may change from the dashboard
+
+The list is `dashboard/lib/settings.json` (`settings/1`). Each entry has an `id`, the dotted `path` in `factory.yaml`, a kind, bounds and the words the dashboard shows. A value's range comes from `schema/factory.json`.
+
+| id | Path | Values |
+| --- | --- | --- |
+| `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
+| `per_item_budget` | `budget.per_item_usd` | 1 to 100000 |
+| `product_work_hard_stop_pct` | `budget.product_work_hard_stop_pct` | 100 to 200 |
+| `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening`, `auto_merge_definition_change`, `auto_merge_conflict_fix` | `pipelines.*.auto_merge` | on or off |
+| `model_chief_of_staff`, `model_builder`, `model_verifier`, `model_prose` | `models.*` | a model name |
+| `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (UTC). It also moves the first time in `factory-schedule.yml` |
+
+A settings change is a pull request on a `factory-settings/…` branch, labelled `factory:settings`.
+
+## Policy (`.factory/definition/policy.yaml`, `policy/1`)
 
 ```yaml
 schema: policy/1
 trust:
-  associations: [OWNER, MEMBER, COLLABORATOR]   # write access required
+  associations: [OWNER, MEMBER, COLLABORATOR]
 paths:
   definition: [".factory/definition/**"]
-  guardrails:
-    - ".factory/guardrails/**"
-    # each declared static check's config and ignore files are added here at setup
-  tests: ["**/*.test.*", "**/test_*.py", "tests/**"]
-  protected: [".github/workflows/**", ".github/dependabot.yml"]   # never changed by the factory
-pipelines:                        # every pipeline may also lower counts in baselines.json and raise the floor in coverage.json
+  guardrails: [".factory/guardrails/**"]
+  protected:  [".github/**", ".factory/definition/**"]
+pipelines:
   product_work: { may_change: [code, tests] }
   gardening:    { may_change: [code, tests] }
-  hardening:    { may_change: [code, tests, guardrails:tighten] }
-  definition:   { may_change: [definition] }
-tests:
-  declared_edits: off             # kept so the file stays valid; nothing reads it
-weakening:
-  requires: trusted_human_approval
-  detects: [rule_removed, rule_loosened, baseline_raised, native_suppressions_added, unpruned_suppressions_allowed, coverage_floor_lowered, skip_without_reason]
-  exclude:                        # per pipeline; everything not listed stays protected
-    product_work: []
-    gardening: []
-    hardening: [".factory/guardrails/", "/pyproject.toml"]   # rooted paths found at setup
-    definition: [".factory/definition/"]
+  hardening:    { may_change: [code, tests, "guardrails:tighten"] }
+  definition:   { may_change: [definition, guardrails, code, tests] }
+  conflict:     { may_change: [code, tests] }
 ```
 
-- `guardrails:tighten` means the PR may add rules or tighten them; any change detected under `weakening.detects` still needs a trusted human.
-- A PR touching a path its pipeline may not change fails the `policy` check with the list of offending files. That check runs from main's copy of its workflow (`pull_request_target`) and reads only file lists, reviews and labels, so a PR can't change what judges it; any PR touching `protected` or `definition` paths fails it until a trusted human approves.
-- **Baselines and coverage are one-way for everyone:** any pipeline may lower a count in `baselines.json` or raise `floor_pct` in `coverage.json`; the opposite direction is a weakening.
-- **Test edits are ordinary code.** A PR that skips or deletes a test shows it in its diff, and the verifier judges it against "the existing tests still run" like any other change. (`tests.declared_edits` and a spec's `tests_changed` stay in the schema so older files load; nothing reads them.)
-- **Rule packs** (`rulepack/1`, `/rules/<language>.yaml`) are the one format setup reads rather than writes. Each rule names the tool it configures, the config fragment that turns it on, and **two examples: one the rule must reject and one it must accept.** Phase 3 installs a rule only after running the tool against both, because a rule that fires on both blocks correct code, a rule that fires on neither is decoration, and neither is visible from reading the config. A tool also carries a `base_config` — parser, source type, declared globals — without which a rule like `no-undef` fires on `module` in a CommonJS repo and would block every correct file.
-- **Untrusted text:** comments and issue bodies from untrusted authors are removed before anything is put into a prompt.
-- **`protected_files`.** The factory's own `policy` check protects `.github/**` and `.factory/definition/**` from agent pipelines. The old `protected_files` block is accepted so existing files stay valid, and nothing reads it.
+- `trust.associations` are the GitHub roles whose issues, comments and review requests the factory acts on. At least one is required.
+- A change to a file matching `paths.definition` needs `definition`. A file matching `paths.guardrails` needs `guardrails` or `guardrails:tighten`. Any other file matching `paths.protected` is refused for every pipeline.
+- The `policy` check runs this on pull requests from `factory/<pipeline>/…` branches, and the runner runs it before it pushes. See [Security](Security.md).
+- Optional and unused: `paths.tests`, `sandbox_repairs`, `trust.accept_label`, `trust.require_write_access` and a pipeline's `requires`.
 
-## Role definitions (`roles/<role>.yaml`)
+## Sandbox recipe (`.factory/sandbox/sandbox.json`, `sandbox/2`)
 
-Each role's prompt is one file in `.factory/prompts/`; the pipelines are fixed, but a role's prompt is part of the factory definition.
+Required: `schema`, `runs_on`, `setup`, `services`, `daemons`, `checks`, `env`, `cache_inputs`, `caches`. Optional: `egress`, `seed`. See [The Sandbox](<The Sandbox.md>).
 
-```yaml
-schema: role/1
-id: builder                       # triage | spec | builder | verifier | hardener | scorer
-purpose: Implement the spec with the smallest correct change, plus tests for new behavior.
-reads_context: [feature-map, runbook, fundamentals, history]
-tools: [read, edit, shell, git]   # verifier adds: browser, devtools
-prompt: |
-  You are the builder for <repo>. Follow the spec exactly ...
-outputs: [diff, tests, notes]
+```json
+{
+  "schema": "sandbox/2",
+  "runs_on": "ubuntu-latest",
+  "setup": ["npm ci"],
+  "services": [{ "name": "db", "image": "postgres:16", "port": 5432, "ready": "pg_isready", "env": {}, "timeout_sec": 60 }],
+  "daemons": [{ "name": "app", "start": "npm start", "ready": "curl -f http://localhost:3000", "port": 3000, "cwd": ".", "env": {}, "timeout_sec": 60 }],
+  "checks": [{ "name": "test", "command": "npm test", "cwd": ".", "timeout_sec": 600 }],
+  "env": [{ "name": "DATABASE_URL", "value": "postgres://localhost/test", "why": "A throwaway test database" }],
+  "egress": [],
+  "cache_inputs": ["package-lock.json"],
+  "caches": ["node_modules"],
+  "seed": "npm run seed"
+}
 ```
 
-- The model for each role comes from `factory.yaml`, not the role file.
-- The verifier never receives the builder's transcript, only the spec and the result, so it judges the work independently.
+- `runs_on` is a runner label, or a list of labels. `services` and `daemons` may be empty lists.
+- A service has `image` or `command`. A daemon has `start`. Both need `ready`, a command that passes when it is up.
+- An env entry has `value` (a safe literal) or `secret` (a name taken from the `FACTORY_SANDBOX_ENV` secret), and always a `why`.
+- `egress` is a note of hosts the repository calls. Nothing enforces it.
 
-## Context files (`context/*.md`)
+## Guardrails (`.factory/guardrails/guardrails.yaml`, `guardrails/2`)
 
-Four markdown files every role reads; each has fixed top-level headings so agents and the review can edit precise sections.
+`{ schema: "guardrails/2", guardrails: [ … ] }`. Every entry has `id`, `kind`, `status` (`active`, `proposed` or `disabled`), `title`, `why` and `paths`, and may have `origin`. The rest depends on `kind`:
 
-| File | Holds | Required headings |
+| Kind | Extra required fields | Optional |
 | --- | --- | --- |
-| `feature-map.md` | What exists and where: one entry per feature folder | `## <feature>` with *Path*, *Purpose*, *Entry points*, *Depends on* |
-| `runbook.md` | How to build, run, test and verify the app in the sandbox | `## Build`, `## Run`, `## Test`, `## Verify`, `## Seed data` |
-| `fundamentals.md` | Principles and conventions no code check can enforce | `## <principle>` with a one-line rule and a short why |
-| `history.md` | Lessons from past failures and escalations | `## <date> <title>` with *What happened*, *Lesson*, *Source* (run or review id) |
+| `static` | `command`, `bad_example`, `good_example` | |
+| `formal` | `command`, `seeded_violation_command` | `time_limit_s` |
+| `runtime` | `check` | |
+| `prose` | `rule` | `bad_example`, `good_example` |
 
-- Every line added by the factory ends with its source id, for example `(rev_20261121)`, so a reviewer can trace why it exists.
-- Any repo with several apps gets one `##` section per app in `feature-map.md` and `runbook.md`.
+How each kind is checked is in [Guardrails](Guardrails.md). Setup also installs `baselines.json` (`baselines/1`) and `coverage.json` (`coverage/1`) next to it. They start empty and no runner command reads them.
 
-## Work item
+## Work item (`items/<id>.json`, `work-item/2`)
 
-Every trigger becomes one work item before routing; it is the unit the ledger, runs and dashboard all refer to. Each work item is its own file on `factory-data` at `work-items/<id>.json`, written by intake when created and updated by the run that works on it; new files only, so parallel writes never conflict.
-
-```json
-{
-  "schema": "work-item/1",
-  "id": "wi_01JD8Z…",
-  "created_at": "2026-11-18T23:40:00Z",
-  "source": { "kind": "issue", "ref": "#142", "actor": "philip", "via": "slack" },
-  "trigger_class": "signal",          
-  "pipeline": "product_work",         
-  "title": "Export button downloads an empty file",
-  "body": "…",
-  "goal": "Clicking Export downloads a CSV with every row",   // optional: what should be true when done
-  "success_check": "Click Export on Settings and open the file",   // optional: how the verifier tests the goal
-  "routing": { "by": "chief_of_staff", "reason": "It adds behaviour.", "at": "2026-11-18T23:40:05Z" },   // optional
-  "priority": "normal",
-  "fingerprint": "sha256:…",
-  "status": "queued",
-  "runs": [],
-  "pr": null,
-  "parent": null,
-  "related": [],
-  "spec": null
-}
-```
-
-- `trigger_class`: `request` | `dev_event` | `signal` | `scheduled` | `self`.
-- `pipeline`: `product_work` | `gardening` | `hardening` | `definition` | `conflict`.
-- `status`: `queued` → `running` → `in_review` → `queued_to_merge` → `merged`, or `escalated` | `duplicate` | `rejected`.
-- `routing` records who chose the pipeline: `by` is `chief_of_staff`, `table` or `person`; `reason` is one line; `from` is the pipeline before a change; `pending` is true while the one question is unanswered; `overrides` lists each person's move (`by`, `at`, `from`, `to`). `success_check` and `routing` are additive and optional.
-- `standing-goals.json` on the data ref (`standing-goals/1`): `{ "goals": [{ "id", "text", "lane": "product_work" | "gardening" | "hardening" | null, "by", "at", "until" }] }`, at most 20.
-- `models.chief_of_staff` in the factory definition (optional, default `claude-haiku-5-5`).
-- `fingerprint` is computed from the normalized title, body and touched area; intake uses it only to shortlist possible duplicates, and triage decides.
-- `parent` links a conflict-resolution or retry item to the item it came from.
-- `related` links a follow-up to an earlier item whose PR already merged (for example "still broken after #311"); the earlier PR is passed to triage as context.
-- `spec` holds the spec once written: the plan, the acceptance checks, and `tests_added`.
-
-## Ledger (`ledger.json`)
-
-The ledger is the shared view every pipeline checks before starting work. It is derived from the work-item files and open pull requests.
+One request, from the moment it is agreed to the moment it is merged or dropped.
 
 ```json
 {
-  "schema": "ledger/1",
-  "updated_at": "2026-11-18T23:45:00Z",
-  "open": [
-    { "work_item": "wi_01JD8Z…", "pipeline": "product_work", "status": "running",
-      "fingerprint": "sha256:…", "pr": 311, "fixes": ["rule:no-raw-fetch@src/export"] }
-  ],
-  "recent": [ { "work_item": "wi_…", "status": "merged", "merged_at": "…", "fingerprint": "…" } ],
-  "merge_queue": [ { "pr": 309, "eligible_at": "2026-11-18T23:30:00Z" } ]
-}
-```
-
-- **Duplicate check:** fingerprints only shortlist candidates. Triage compares the new item with the shortlisted open items and marks it `duplicate` (attached to the original) only when it asks for the same thing. A match with recently merged work never makes a duplicate: it becomes a high-priority follow-up with `related` set.
-- **`fixes`** lists the rule violations or problem classes a run is fixing, so gardening and hardening never re-fix what an open PR already fixes.
-- `recent` keeps 30 days; older entries live only in run files.
-
-## Run file (`runs/<yyyy>/<mm>/<run-id>.json`)
-
-One file per run, written once when the run ends; it is the complete record of what happened and what it cost.
-
-```json
-{
-  "schema": "run/1",
-  "id": "run_01JD9A…",
-  "work_item": "wi_01JD8Z…",
+  "schema": "work-item/2",
+  "id": "wi_01JD8Z...",
   "pipeline": "product_work",
-  "actor": { "kind": "agent", "harness": "claude-code" },
-  "started_at": "…", "ended_at": "…", "duration_sec": 1840,
-  "outcome": "draft_pr",
+  "status": "pr_open",
+  "title": "Export button downloads an empty file",
+  "chat_id": "chat_ab12",
+  "issue": 142,
   "pr": 311,
-  "steps": [
-    { "role": "triage",  "model": "…", "duration_sec": 120, "tokens": { "in": 41000, "out": 2100, "cached": 30000 }, "cost_usd": 0.21, "transcript": "sessions/…" },
-    { "role": "builder", "attempt": 2, "…": "…" }
-  ],
-  "gates": [
-    { "gate": "static", "attempt": 1, "result": "fail", "failures": [{ "rule": "no-raw-fetch", "file": "src/export/download.ts", "line": 42 }] },
-    { "gate": "static", "attempt": 2, "result": "pass" },
-    { "gate": "verification", "attempt": 1, "result": "pass", "coverage": { "diff_pct": 94, "total_pct": 81.2 } }
-  ],
-  "artifacts": {
-    "stored":   [{ "kind": "screenshot", "path": "media/run_01JD9A/export-ok.png", "caption": "Non-empty CSV downloads", "expires_at": "2027-11-18" }],
-    "expiring":  [{ "kind": "video", "artifact_id": 88213, "expires_at": "2027-02-16" }]
-  },
-  "cost_usd": 1.84,
-  "escalated": false
+  "branch": "factory/product_work/01jd8z...",
+  "spec_markdown": "...",
+  "spec_version": 1,
+  "agreed_at": "2026-11-18T23:40:00Z",
+  "attempts": 1,
+  "spent_usd": 1.84,
+  "blocked_reason": null,
+  "waiting": null,
+  "created_at": "...",
+  "updated_at": "..."
 }
 ```
 
-- `artifacts.stored` lives on the `factory-media` ref for `data.media_retention_months`; `artifacts.expiring` are workflow artifacts. Size caps: 1 MB per screenshot, 10 MB per clip, 25 MB per run; larger files stay workflow artifacts only.
-- `actor.kind` is `agent` or `human`; human runs come from PRs a person opened and from local sessions.
+- `status`: `proposed`, `queued`, `running`, `pr_open`, `merged`, `blocked`, `escalated` or `dropped`. A run that stopped without a result is `blocked`, `escalated` or `dropped`, and approving the plan again starts a new one.
+- `blocked_reason` is one plain sentence. `blocked_detail` holds the redacted raw text, for a details fold only.
+- `waiting` is a plain sentence while the request waits (for a free slot, a sandbox fix or a usage limit).
+- `paused` is set while the work waits for a usage limit to reset: `until` (or null if the tool did not say), `reason_plain`, `hits` and `first_hit_at`. The item stays `queued` and keeps its session, branch and draft pull request. See the `resume` job in [Setup](Setup.md).
+- `stacked_on` (`pr`, `branch`) is set when the work was built on another open pull request, so its pull request opens against that branch.
+- `repair` (`state`: `fixing`, `fixed` or `gave_up`; `attempt`; `of`) is set when the sandbox failed under this request.
+- Also optional: `candidates` (1 or 2, where 2 is the two-builder tournament), `revisions`, `dispatch_mode`, `latest_session_run_id`, `builder_session_id`.
 
-**Session consent** is stored on each developer's own machine (in the harness's user-level config, never committed), so it's per person and per machine; the repo holds no list of who consented. Session files exist only in private data stores (see `data.sessions`).
-- `outcome`: `draft_pr` | `merged` | `escalated` | `duplicate` | `failed` | `cancelled`.
+## Run (`runs/<id>.json`, `run/2`)
 
-## Index rollup (`index.json`)
+One file per run, written when the run ends.
 
-The one file the dashboard loads first. The runner rewrites it after every run and chat turn. It may carry `workflow_update`, an optional note that an upgrade waits for a person to finish its workflow files.
+- Required: `id`, `work_item`, `pipeline`, `pr`, `issue`, `head_sha`, `actions_run_id`, `started_at`, `ended_at`, `duration_sec`, `cost_usd`, `outcome`, `gates`, `attempts`, `sandbox_edits`.
+- `outcome`: `passed`, `failed`, `blocked`, `running`, `cancelled` or `paused`.
+- `mode`: `standard`, `tournament`, `pr-revision`, `setup-trial`, `sandbox-repair` or `resume`.
+- `gates` holds four verdicts: `static`, `formal`, `prose` and `verifier`, each `pass`, `fail`, `skip` or `blocked`.
+- Each entry in `attempts` has the builder's report, whether it said it was complete, that attempt's `gates`, `verifier_verdict` and `verifier_breakdown`, the proof `media` (each with `name`, `kind`, `path`, `role`), paths to the `trajectories`, `cost_usd` and `duration_sec`.
+- Also optional: `winner_candidate` (`A` or `B`), `media_commit_sha`, `harness_driver` and `billing_mode` (`api`, `subscription` or `credits`).
 
-```json
-{
-  "schema": "index/1",
-  "updated_at": "…",
-  "factory": { "runner": "v1.0.3", "harness": "claude-code", "setup_completed_at": "…" },
-  "metrics": {
-    "window_days": 30,
-    "automation_rate": 0.62,
-    "cycle_time_p50_sec": 5400, "cycle_time_p90_sec": 21600,
-    "spend_usd": 141.20, "budget_usd": 200,
-    "runs": 214, "merged": 131, "escalated": 9, "revert_rate": 0.008,
-    "by_pipeline": { "product_work": { "runs": 120, "merged": 80, "spend_usd": 98.4 } }
-  },
-  "daily": [ { "date": "2026-11-18", "runs": 9, "merged": 6, "spend_usd": 5.10 } ],
-  "recent_runs": [ "run_…" ],
-  "guardrails": { "rules": 47, "baselined": 3, "coverage_floor_pct": 81.0, "proposals_pending": 4 },
-  "health": { "gardening_schedule_active": true, "last_review": "rev_20261118" }
-}
-```
+## State (`state.json`, `state/1`)
 
-## Live status (`refs/factory/live/<run-id>` ref)
+The one file the dashboard loads first. The runner rewrites it with each work item, run and chat change.
 
-While a run is in progress, the runner force-updates one small file on a ref of its own at every step change; the ref is deleted when the run ends, so it leaves no history. The Live view polls it.
+- `recent_chats`, `open_items` (work items), `recent_runs` (short run summaries), `merge_queue` (pull request numbers), `warm_chat` and `metrics` (runs, merged, merged without edits, cost and average duration over 30 days).
+- `workflow_update` is set while an upgrade waits for a person to press Update on the dashboard, because it changes workflow files the factory's app may not write. It has `version`, `upstream`, `ref`, `files` and `noticed_at`.
 
-```json
-{ "schema": "live/1", "run": "run_01JD9A…", "work_item": "wi_01JD8Z…", "pipeline": "product_work",
-  "step": "gate", "gate": "static", "attempt": 2, "of": 3, "started_at": "…", "cost_usd_so_far": 0.92 }
-```
+## Live status (`live/2`)
 
-- **Automation rate** = merged factory PRs that needed no human code changes ÷ all merged PRs.
-- **Revert rate** = factory PRs reverted within 14 days ÷ factory PRs merged, per pipeline as well as overall (from v0.1).
-- **Cycle time** = work item created → merged.
-- `daily` keeps 365 days for the trend charts.
+While a run or chat is going, the runner writes one small file to `refs/factory/live/<id>` at each step. It deletes the ref when the run ends. The dashboard polls it.
 
-## Baselines and coverage floor (`baselines.json`, `coverage.json`)
+- `kind` is `chat` or `work`. `stage` is a plain sentence. For a work run, `step` is `sandbox`, `build` or `check`.
+- `lines` is the feed. Each line has `at`, `kind` (`stage`, `tool`, `thinking`, `text`, `steer`, `gate` or `error`) and `text`. The sandbox's setup steps appear as `stage` lines while they run.
+- Also: `spent_usd`, `budget_usd`, `attempt`, `max_attempts`, and `actions_run_id` and `check_run_id` for linking.
 
-**Native baselines first.** Where a linter has its own baseline file (ESLint's `eslint-suppressions.json` with per-file, per-rule counts; Oxlint's suppressions; Semgrep's `--baseline-commit`; the equivalents other rule packs configure), that file *is* the baseline and the ratchet reads counts from it. `baselines.json` holds counts only for checks with no native baseline (Betterer covers several of these), plus a summary of every rule for the dashboard. The weakening check diffs both: an entry added to a native suppression file, a raised count, or a setting that lets stale suppressions pass (for example ESLint's `--pass-on-unpruned-suppressions`) is a weakening.
+## Chat (`chats/<id>.json`, `chat/1`)
 
-Per-rule violation counts during cleanup, and the coverage ratchet; both are guardrails, so lowering is free and raising needs a trusted human.
+A conversation: `id`, `title`, optional `issue`, times, `spent_usd` and `turns`. A turn has `role` (`user` or `assistant`), `actor`, `at` and `text`. It may carry a `proposed_spec` (`pipeline`, `title`, `spec_markdown`, optional `candidates`), a `proposed_definition_edit`, a `launched_work_item`, attachments and a `pipeline_result` card.
 
-```json
-{
-  "schema": "baselines/1",
-  "rules": {
-    "no-raw-fetch":           { "count": 37, "recorded_at": "…",
-                                "by_file": { "src/export/download.ts": 3, "src/billing/api.ts": 2, "…": "…" } },
-    "one-folder-per-feature": { "count": 0,  "retired": true }
-  }
-}
-```
-
-```json
-{ "schema": "coverage/1", "high_pct": 82.0, "floor_pct": 81.0, "tolerance_pts": 1, "diff_min_pct": 80, "skips": { "count": 4, "cap": 10 } }
-```
-
-- **Every PR must raise no count, in any file.** Counts are kept per file, so fixing one violation in one file can't pay for a new one in another. Only gardening PRs for a baselined rule must also lower that rule's count. A rule at 0 is `retired` and becomes plain pass/fail.
-- **Diff coverage is the main coverage check:** changed lines must be at least `diff_min_pct` covered.
-- **Total coverage trails its high:** `floor_pct` = `high_pct` − `tolerance_pts`. When a merge raises total coverage, `high_pct` and `floor_pct` rise with it; a PR fails only if total coverage would fall below `floor_pct`. Lowering the floor any other way needs a trusted human.
-- Each skip in the code must carry a reason comment; `skips.count` is the number of skips, capped at `skips.cap`.
-
-## Proposed guardrails (in `guardrails.yaml`)
-
-Every mined correction becomes a proposed guardrail in `.factory/guardrails/guardrails.yaml`, the same list the active ones live in. A proposed entry carries only the common fields and waits for a person.
-
-```yaml
-- id: network-calls-bypass-the-api-client-3f9a1c
-  kind: static
-  status: proposed
-  origin: mining
-  title: Network calls go through the API client
-  rule: Code calls the API client, never the network directly.
-  why: People corrected an agent about this 15 times between 2026-10-02 and 2026-11-20 (from local chats; a review comment; a revert).
-```
-
-- `status`: `proposed` | `active`. A proposed entry is not checked and not in the agents' brief.
-- A person accepts or rejects it with `bsf guardrails decide --id I --accept|--reject`, or from the dashboard (intake kinds `guardrail_accept` and `guardrail_reject`, with the id as the title). Accepting turns a complete entry active and opens a pull request for a person to review; an incomplete one is filed to hardening to build. Rejecting removes it and remembers the id in `.factory/guardrails/rejected.txt` so mining does not propose it again.
-- Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array.
-
-## Scorer rubrics and review reports (retired)
-
-The scheduled review is retired; nothing writes or reads these files now.
-
-```yaml
-schema: rubric/1
-pipeline: product_work        # one rubric per pipeline; shared.yaml applies to all
-criteria:
-  - id: followed_intent
-    question: Does the change do what the work item asked, and nothing else?
-  - id: minimal_change
-  - id: matches_patterns
-  - id: meaningful_tests
-  - id: artifacts_prove_claim
-scale: 1-5                    # 1-2 = failure, 3 = weak, 4-5 = good
-failure_tags: [wrong_scope, pattern_drift, weak_tests, missing_evidence, context_gap, wrong_model_fit]
-```
-
-```json
-{
-  "schema": "review/1",
-  "id": "rev_20261121",
-  "window": { "from": "…", "to": "…", "runs": 63 },
-  "scores": [ { "run": "run_…", "criterion": "meaningful_tests", "score": 2, "tags": ["weak_tests"], "note": "…" } ],
-  "problems": [
-    { "title": "Tests assert on mocks only in billing", "runs": ["run_…"], "route": "hardening", "work_item": "wi_…" }
-  ]
-}
-```
-
-## Benchmark tasks
-
-Removed from v1.0 with the rest of the self-improvement machinery; planned for v1.1 with a fresh design.
-
-## Adapter step report
-
-Every adapter returns this report for every agent step; cost tracking, the run file and the live view all depend on it.
-
-```json
-{
-  "schema": "step-report/1",
-  "harness": "kilo-code",
-  "role": "builder",
-  "model": "<model-id>",
-  "exit": "ok",
-  "duration_sec": 512,
-  "tokens": { "in": 182000, "out": 9400, "cached": 120000 },
-  "cost_usd": 0.94,
-  "files_changed": ["src/export/download.ts", "src/export/download.test.ts"],
-  "transcript": "<scratch folder>/builder-2.jsonl"
-}
-```
-
-- `exit`: `ok` | `error` | `timeout` | `refused`.
-- Tokens come from the harness's own session log, read with memex after the step; the cost the log records is kept, and only when it records none is cost computed from tokens with the bundled LiteLLM price table. A step with no token data fails adapter conformance tests.
-- The normalized transcript is JSONL with one event per line: `{ "t": "…", "type": "user|assistant|tool_call|tool_result", "content": … }`.
-- **Results travel as files.** A step writes its result in its scratch output folder, and the runner reads it and stores it on the data branch.
-
-## Role report (`pr-report.json`, `pr-report/2`)
-
-Each role that works on a change writes one report. Every idea has one place.
-
-- `summary` (at most three short lines) and `blocks` (files and Mermaid diagrams, in the order to read them).
-- `answers`: one per promise, as written. `answer` is `holds` (add `seen`: `directly` if it was seen in the running app or its real output, `tests` if only tests show it; and `evidence`), `broken` (add `why`) or `not_checked` (add `reason_kind`: `tried_and_blocked`, `not_possible_here` or `not_tried`; and `why`: one plain sentence of what was tried and what happened, or why it cannot be done here). A promise left `not_tried` is sent back to be tried.
-- `problems`: anything wrong or left undone. Each has `what`, `blocks` (true if the change must not be accepted while it stands) and `next` (only the word `retry` or `needs_person`; `needs_person` adds `need`). It may add `where`, `expected`, `observed`, `promise` and `files`.
-- `focus`, `technical` and `conceptual` as before.
-
-Code decides the outcome from these, with no case for any one role. A broken answer fails the change. A not-checked answer needs a person. A blocking problem fails the change (`retry`) or needs a person (`needs_person`). A problem that does not block is only shown. A `holds` answer that a blocking problem names contradicts itself, and `bsf check` says so. Evidence recorded as not holding counts as a blocking problem unless the report explains it.
-
-`bsf report store` keeps every valid part of a report and records each part it dropped as a fault of the factory, shown on the PR in plain words. Lengths are limits: a text that is too long is rewritten, and if that fails the failure is recorded as a fault.
-
-## Agent output checks (`bsf check`)
-
-Every JSON file a role writes under its scratch output folder is checked against its schema by the runner when it is stored; a part that does not validate is dropped and recorded as a fault shown on the pull request in plain words.
+Messages sent by the dashboard to a running chat or run travel as short-lived envelopes on `refs/factory/inbox/…` refs. Their kinds are `chat_turn`, `steer`, `approve`, `apply_definition_edit` and `drop`.
 
 ## Versioning
 
-Schemas change only in additive steps inside a major version, so a repo's data always stays readable by the dashboard.
+Schemas change only in additive steps inside a major version, so a repository's data stays readable.
 
 1. **Additive changes** (a new optional field) keep the major version. Readers ignore fields they don't know.
-2. **Breaking changes** need a new major release of the factory (`run/1` → `run/2`). There is no migration code: a breaking change is a new major release, and the data it cannot read is started again.
-3. **Config changes** (`factory.yaml`, `policy.yaml`) arrive as a definition PR, so a trusted human approves them. Runner upgrades arrive as the daily upgrade's pull request (branch `factory/update`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is `FACTORY_REPOSITORY` in `factory-schedule.yml`, not `factory.yaml`. A release that changes workflow files leaves `workflow_update` in `state.json` (version, release tag, files) until a person presses Update on the dashboard.
+2. **Breaking changes** need a new major release of the factory, with the schema's tag raised (`run/2` to `run/3`).
+3. **Config changes** arrive as a pull request. Runner upgrades arrive as the daily upgrade's pull request (branch `factory/update`), which changes only the factory's own files. The runner version a repository uses is in `.factory/bin/VERSION`, and the repository releases come from is `FACTORY_REPOSITORY` in `factory-schedule.yml`.
 
 ### How this is enforced
 
-The rules above are mechanical, so the build checks them rather than trusting review.
+`schema/SURFACE.json` records the shape of every schema at the frozen major (now 2, frozen on 2026-12-15): each node's type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds.
 
-**`schema/SURFACE.json`** records the shape of every schema at the frozen major: for each node, by JSON pointer, its type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds. The schemas are frozen at 2.0.0.
-
-**`bsf schema-surface --check`** compares the live schemas against that file and sorts the differences into three kinds:
+`bsf schema-surface --check` compares the live schemas with that file and prints each breaking difference. It fails if there is one that is not covered by a raised major. Differences are of three kinds:
 
 | | Example | Result |
 |---|---|---|
-| additive | a new optional property; a required field becoming optional; a bound loosening | reported, allowed |
-| widening | a new enum member | reported separately, allowed |
-| breaking | a property removed; an optional field becoming required; a type, pattern or `$ref` change; an enum member removed; `additionalProperties` closing; a bound tightening | **fails** |
+| additive | a new optional property; a required field becoming optional; a bound loosening | allowed |
+| widening | a new enum member | allowed, but called out: a reader ignores unknown fields, and rejects unknown values of a field it knows |
+| breaking | a property removed; an optional field becoming required; a type, pattern, const or `$ref` change; an enum member removed; `additionalProperties` closing; a bound tightening | **fails** unless the schema's major was raised |
 
-Widening is called out on its own because rule 1 covers unknown *fields*, which a reader ignores, not unknown *values* of a field it already knows, which it rejects. Adding `unknown` to `step-report`'s `cost_source` was such a change.
-
-A breaking change is not forbidden; it is routed. The author makes it part of a new major release of the factory (raises the schema's major) and re-freezes in the same commit, which is rule 2. `bsf schema-surface --freeze` rewrites the file, and refuses a breaking change that did not raise the major. CI runs `--check` on every push, so a re-freeze cannot be forgotten.
-
-## Settings a person may change
-
-Not a stored file: the list is code (`runner/src/lib/settings.ts`, copied to `dashboard/lib/settings.json`, kept equal by a test). Each entry has an `id`, the dotted `path` in `factory.yaml`, a `kind` (`number`, `integer`, `boolean`, `cron_hour`), bounds and the words the dashboard shows.
-
-| id | path | values |
-| --- | --- | --- |
-| `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
-| `product_work_hard_stop_pct` | `budget.product_work_hard_stop_pct` | 100 to 500 |
-| `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening` | `pipelines.*.auto_merge` | on or off |
-| `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the first `cron` line of `factory-schedule.yml` |
-
-`bsf settings` prints them; `bsf settings --set id=value[,id=value]` changes them, checks every value first, keeps the file's comments, and moves the cleanup workflow's cron with the hour. Labels: `factory:settings` marks a pull request the policy check may pass on its trusted author's say-so; `factory:ask` marks an issue that is a request to change the factory's setup (no work item, no run; the setup skill handles it).
+`bsf schema-surface --freeze` rewrites the file once the change is allowed.

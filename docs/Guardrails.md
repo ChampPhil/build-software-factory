@@ -1,45 +1,48 @@
 # Guardrails
 
-Static rules check code without running it. They are the garden's fence: a change that breaks one does not merge. Setup installs them; this is what they are.
+A guardrail is one written rule about the code that the factory checks on every change. A change that breaks one does not pass. This page says what a guardrail is, the four kinds, and how each is checked.
 
-## Kinds of static rules
+All guardrails live in one list: `.factory/guardrails/guardrails.yaml` (schema `guardrails/2`). `bsf guardrails sync` checks the list against its schema and writes a readable copy, `.factory/guardrails/GUARDRAILS.md`, which the agents read.
 
-Static rules check code without running it. There are 12 base kinds, from shallowest to deepest; every higher-level rule is built from them.
+## What every guardrail has
 
-1. **Text and regex** → patterns in raw text, no understanding of the code.
-2. **Structured-data schema** → config files (JSON, YAML, TOML) checked against a schema.
-3. **Syntax tree (AST)** → patterns in the parsed structure of the code.
-4. **Canonical form** → does the code match its formatted version?
-5. **Type analysis** → what every symbol and expression actually is.
-6. **Dependency graph** → which modules import which: cycles, layers, forbidden edges.
-7. **Call graph** → which functions call which: dead code, reachability.
-8. **Control flow** → the possible execution paths inside a function.
-9. **Data flow and taint** → where values travel, from where they come in to where they're used.
-10. **Clone detection** → duplicated code.
-11. **Cross-artifact consistency** → two artifacts that must agree (API spec vs handlers, migrations vs models).
-12. **Formal verification** → properties proven mathematically.
-
-The twelve kinds are a taxonomy, not a launch list: the rule packs ship text and regex, structured-data schema, syntax tree, canonical form, types and dependency graph in v0.1; call graph, control flow and clone detection in v0.2; data flow and cross-artifact consistency in v1.0. Formal verification is only ever targeted ([Verification](Verification.md)).
-
-The last two arrived in v1.0 and are worth distinguishing, because they are the two a conventional linter cannot do.
-
-**Data flow** asks where a value came from, not what a line says. `execSync(command)` is not a problem; `execSync(command)` where `command` was built from `req.query` is. The rule packs carry these as Semgrep taint rules — sources and sinks — and each one's good example *still calls the sink*, so the rule is demonstrably about the path and not a ban on a useful function. A ban would be easier to write and worse: it would forbid the safe call too.
-
-**Cross-artifact consistency** compares two artifacts that are supposed to agree, where each is individually fine. The factory has no built-in command for it: the repository's own install command fails on a stale lockfile, and a rule that two specific artifacts must agree is written as a guardrail of the kind that fits (a structured-data schema, or a prose rule the verifier checks).
-
-Higher-level rules are combinations of the base kinds:
-
-| Higher-level rule | Built from |
+| Field | Meaning |
 | --- | --- |
-| Filesystem layout | File paths + dependency graph |
-| Banned APIs | AST (+ types) |
-| Dead code | Dependency graph + call graph |
-| Complexity limits | Control flow |
-| Secrets | Text and regex |
-| Dependency allowlist | Structured-data schema |
-| Contract drift | Cross-artifact consistency |
+| `id` | A short unique name. |
+| `kind` | `static`, `formal`, `runtime` or `prose`. |
+| `status` | `active` (checked), `proposed` (waiting for a person, not checked) or `disabled`. |
+| `title` and `why` | What the rule is, and why it exists, in plain words. |
+| `paths` | Globs. The rule only runs when a changed file matches one. |
+| `origin` | Optional. Where the rule came from, for example a mined correction. |
 
-Two rules about the rules:
+## The four kinds
 
-- **Suppression control** → every disable comment needs a written reason; suppressions are counted and capped.
-- **Ratchets** → a rule's count of existing violations can only go down, never up, counted per file so a fix in one place can't pay for a new violation in another.
+They are listed from strongest to weakest. A rule should use the strongest kind that can check it.
+
+1. **Static** (`kind: static`). A command checks the code without running the app. Extra fields: `command`, `bad_example`, `good_example`. The command passes with exit code 0 and fails with anything else. Each command may run for 5 minutes. Use it for boundaries between modules, one way of doing a job, banned calls, and hygiene rules.
+2. **Formal** (`kind: formal`). A command proves a rule that must always hold, such as a state that can never be reached or a round trip that must give back the same value. Extra fields: `command`, `seeded_violation_command`, optional `time_limit_s` (default 300). The runner runs `command` and it must pass. It then runs `seeded_violation_command`, which plants a known bug and must **fail**. If the planted bug is not caught, the guardrail fails. A proof that cannot catch a bug does not count.
+3. **Runtime** (`kind: runtime`). A real behavior that the verifier must see on the running result. Extra field: `check`, a clear and observable statement. The blind verifier reads the runtime guardrails that match the changed files and exercises them. Runtime rules fit the repository: a command line tool gets commands and exit codes, a library gets real calls, a service gets real requests.
+4. **Prose** (`kind: prose`). A written rule that code cannot check, judged by a model. Extra field: `rule`, optional `bad_example` and `good_example`. The runner reads up to 30 changed files (4,000 characters of each, 64,000 in all) and asks the model named in `models.prose` for clear violations. If the answer cannot be read, even after one retry, the check fails. It is never counted as a pass.
+
+Prose is the last resort. If a rule can be a short script, make it static. If it is an invariant, make it formal.
+
+## When they run
+
+- **On every factory change.** After the builder finishes, the runner runs the sandbox's own checks, then the static, formal and prose guardrails whose paths match the changed files, then the verifier (which also covers runtime guardrails). The result is four verdicts on the run: static, formal, prose and verifier.
+- **On every pull request.** The `Factory-Clear` check runs the same gates on the pull request's head commit. If a factory run already passed on that exact commit, the check reuses that result.
+- **On your machine.** `bsf check-local` runs the sandbox checks, static and formal guardrails for the files you changed. Add `--prose` to run prose rules too. `bsf guardrails run-static`, `run-formal` and `run-prose` run one kind.
+- **Before a push, if you want.** `bsf local-hook --install --with-checks` adds a git pre-push hook that runs `bsf check-local`.
+
+## Who may change them
+
+Guardrail files are protected by the path policy in `.factory/definition/policy.yaml`. Product work and gardening may not change `.factory/guardrails/**`. Hardening may (it is allowed `guardrails:tighten`), and so may a reviewed change to the factory's own definition. The check does not compare old and new rules, so a person reviewing a hardening pull request is what makes sure a rule only got stricter.
+
+## Where new rules come from
+
+- **Setup** writes the first set from what it finds in the repository. See [Setup](Setup.md).
+- **Hardening** turns corrections and failed runs into new rules. See [Self-Improvement](Self-Improvement.md).
+- **You** can ask the Chief of Staff for a rule. A `proposed` entry waits for a person to turn it `active`.
+
+## Starting files
+
+Setup also installs `.factory/guardrails/baselines.json` and `.factory/guardrails/coverage.json`. They start empty. No runner command reads them today, so no rule counts or coverage floor is enforced from them. Do not rely on them.

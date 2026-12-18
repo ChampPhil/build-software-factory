@@ -1,39 +1,59 @@
 # Self-Improvement
 
-The factory records everything it does, and every few days it grades the recent work. A failure becomes hardening. A failure found while hardening is shown to a person and is not hardened again, so hardening cannot feed itself. The definition changes only when a person says so, with `/practice`.
+The factory writes down what it does and what people correct. Every second day it reads the new corrections and failures and turns the ones that repeat into guardrails. It never rewrites its own definition by itself. A person approves that.
 
-Self-improvement has two parts: instrumentation that records everything continuously, and a scheduled review that grades recent work and routes each failure.
+There are two parts: recording, which is always on, and hardening, which runs on a schedule.
 
-**Part 1 — Instrumentation (always on).** Every run file, step report, gate attempt, artifact, human correction, escalation and local session transcript is stored on `factory-data` (Trace capture, below).
+## Part 1: What gets recorded
 
-**Part 2 — Hardening** (every second day, `bsf schedule --job harden`): reads the corrections and failed runs since the last pass and starts a hardening work item that turns the lessons that generalize into guardrails. It does nothing when there is nothing new. The older scheduled review (`factory-review`) is retired.
+| What | Where it is kept |
+| --- | --- |
+| Every run: its steps, checks, cost and result | `runs/<run-id>.json` on the data ref (`refs/factory/data`) |
+| What the agents did, step by step (including thinking summaries) | The run's trajectory files on the media ref (`refs/factory/media`) |
+| Proof the agents saved (screenshots, transcripts, recordings) | The media ref |
+| Review feedback on a factory pull request | `hooks/said.json`, and `feedback/<work-item>.json` for the rebuild |
+| Corrections said to a coding agent on a developer's own computer | `hooks/said.json`, redacted, only if that developer turned the local hook on |
 
-1. **Grade:** scorers, run on promptfoo's LLM-rubric graders, evaluate every run since the last review against its pipeline's rubric plus the shared rubric (1–5 per criterion, with failure tags).
-2. **Collect failures:** scores of 1–2, escalations, reverts of factory PRs, and human corrections.
-3. **Group** failures into problems (same tag + same area or same role).
-4. **Route each problem by where its fix belongs:**
-   - every problem goes to **hardening** (a work item). A problem found in a hardening run is the exception: it is recorded as `unrouted` and shown on the Improvement page, and no new work item is filed, so hardening cannot feed itself.
-5. **Report:** `reviews/<date>.json` and the Improvement page on the dashboard: scores, problems, where each went, and any `unrouted` ones.
+Thinking summaries are asked for from Claude Code with its own `--thinking-display summarized` option, and the factory's local model server also asks for them when a request does not. On a public repository they are left out of the record unless `data.sessions` is `always`. The same setting decides whether the builder's session is saved at all (`never` saves nothing) and whether a public repository's saved session is encrypted (`auto`).
 
-`/practice` runs (the `definition` pipeline) are not scored: the review skips them.
+### Corrections from review
 
-**One definition path in v1.0:** changes to the factory definition come only from `/practice` comments (a person declaring a practice to enforce), which go to the definition pipeline for human approval. The review has no definition route; automatic, benchmark-tested definition changes are planned for v1.1.
+When a trusted person (owner, member or collaborator) requests changes on a factory pull request, the factory:
 
-## Trace capture
+1. Saves their words in `hooks/said.json` for the next hardening pass.
+2. Starts a rebuild of that pull request in the same session, with the feedback.
 
-Every agent and human action that reaches the repo is recorded, from three sources.
+A request has at most `limits.max_revisions` rebuilds (default 3). After that, a person takes over.
 
-| Source | Captured how | Lands as |
-| --- | --- | --- |
-| **Factory runs** | The runner writes step reports, gate attempts and artifacts during the run | `runs/…json`, `media/`, workflow artifacts |
-| **Human PRs** | `factory-check` runs the deterministic gates on a human PR when `human_prs.run_gates` is on, and the run is recorded with `actor.kind: human` | `runs/…json` |
-| **Local agent sessions** | Each harness's end-of-session hook (installed at setup, committed to the repo) redacts the transcript and pushes it with the branch name, only for developers who opted in and only to a private data store | `sessions/…jsonl`, linked to the PR built on that branch |
+### Corrections from local sessions
 
-- **Human corrections** are extracted from all three: review comments on factory PRs, pushes by humans onto factory branches, and pushback in local sessions.
-- No correction starts a run by itself. A review comment or a push is recorded on the corrected run as `human_corrections`; what the local hook judges a correction is recorded, redacted, on the data ref (`hooks/said.json`). The next scheduled hardening review reads everything captured since the last one, in batch — no threshold, no label — and decides what is a correction, a practice, a repeat or noise, with repetition across what was captured as the evidence. What it acts on is linked from the guardrail or change it produces.
-- Local capture is a hook on each coding agent's "message sent" event (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent, OpenAI Codex, Gemini CLI), installed on request with `bsf local-hook --install` into the developer's own settings (not shared). It refuses public repos unless `--allow-public`, redacts secrets and swearing, and records only what reads as a correction — it never opens a run or a PR by itself.
-- The same hook also saves every message exactly as typed to a private file on the developer's own computer (`~/.cache/bsf/said/`, one per repository). That file is never committed or sent anywhere, and `bsf local-hook --forget --repo OWNER/NAME` deletes it. Mining reads it first, so the factory never has to guess who wrote a line. Old session files are still read, strictly: a message counts as the person's only when the agent itself marked it so, and anything unrecognised is dropped.
-- Local human IDE activity outside agent sessions is not captured; the PR is the human trace.
-- **Session transcripts never land on a public branch.** On a public repo without the private data repo, local sessions aren't captured; corrections still come from review comments and pushes on factory PRs.
+`bsf local-hook --install` adds a git `post-commit` hook on the developer's computer. After each commit it runs `bsf local-hook --sync` in the background. That reads the developer's past agent sessions for this checkout with memex (a pinned release, checked by its hash), keeps only the messages that read as a correction, redacts them and adds them to `hooks/said.json`.
 
-Hardening comes first. When a fix can be a code check, it goes to hardening and stays out of the prose the agents read. Instrumentation starts when the factory is switched on. The first review runs three days after the first graded run, then every three days.
+- It is opt-in, per repository and per person. The choice is kept in `~/.config/bsf/local-hook.json`.
+- It refuses a public repository unless you pass `--allow-public`.
+- `--with-checks` also adds a `pre-push` hook that runs `bsf check-local`.
+- Every message is also saved as typed in a private file on that computer (`~/.cache/bsf/said/`). That file is never sent anywhere. `bsf local-hook --forget --repo OWNER/NAME` deletes it. `bsf local-hook --sent` lists what has been sent.
+- `bsf local-hook --uninstall` removes the hooks and the consent.
+- Nothing a hook records starts a run or a pull request by itself.
+
+## Part 2: Hardening
+
+Hardening is the scheduled job `harden` in `factory-schedule.yml` (`bsf schedule --job harden`). It runs every second day. Each time it:
+
+1. Skips if a hardening run is already queued or running.
+2. Collects the corrections in `hooks/said.json` that no earlier pass has used, and up to 5 failed or blocked runs since the last pass.
+3. Skips if there is nothing new.
+4. Otherwise opens one hardening work item, "Scheduled hardening guardrail pass", with up to the last 15 corrections and the failed runs in its text.
+5. Marks those corrections as used, so the next pass does not read them again.
+
+The hardening agent turns the lessons that generalize into guardrails in `.factory/guardrails/guardrails.yaml`, as a pull request. A person reviews and merges it, unless you turned on auto-merge for hardening.
+
+You can also ask for hardening yourself: tell the Chief of Staff what you want prevented, or label an issue `factory:harden`.
+
+## Changing the factory itself
+
+Changes to the factory's definition (its settings, policy, prompts, sandbox recipe and guardrails) come only from a person's request through the Chief of Staff. It proposes the edit, and the edit opens a pull request in the `definition` pipeline. That pipeline's auto-merge starts off. Nothing the schedule does edits these files.
+
+## What is not there
+
+Earlier versions graded every run with scoring rubrics, wrote review reports and ran a `/practice` comment. None of that is in the code now. Settings from those versions (`hardening_review_hours`, `human_prs`, `triggers`) are still accepted in `factory.yaml` so old files load, and nothing reads them.

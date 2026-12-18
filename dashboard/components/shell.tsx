@@ -816,7 +816,6 @@ function Palette({ onClose }: { onClose: () => void }) {
     { label: "New chat", hint: "Talk to Chief of Staff", run: go("/?new=1") },
     ...NAV.map((n) => ({ label: n.label, hint: "Page", run: go(n.href) })),
     { label: "Settings", hint: "Factory", run: go("/factory/#settings") },
-    { label: "Standing goals", hint: "Factory", run: go("/factory/#goals") },
     { label: "Workflows", hint: "Factory", run: go("/factory/#workflows") },
     { label: "Guardrails waiting for you", hint: "Guardrails", run: go("/guardrails/") },
     ...requests.map((r) => ({

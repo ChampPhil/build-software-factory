@@ -27,16 +27,18 @@ The factory is a set of files that live in your own repository, plus a small com
 
 1. A request reaches the Chief of Staff (dashboard chat or an issue). Once you agree, a work item is saved and `factory-work` starts.
 2. The runner prepares the sandbox from the recipe, then runs the **builder** agent in a scratch copy of the repository.
-3. The runner checks the result with the **guardrails** (static, formal, prose) and the recipe's checks.
+3. The runner checks the result with the **guardrails** (static, formal and prose rules, run by the runner) and the recipe's checks. The fourth kind, runtime rules, is handed to the verifier to prove on the running app.
 4. A second agent, the **verifier**, which has not seen the builder's reasoning, tests the finished change and passes or fails it. On a failure the builder tries again, up to `limits.max_attempts`.
 5. The **PR presenter** writes the pull request in plain words with proof (screenshots, video). The runner pushes the branch and opens it.
 6. `factory-check` runs the protected-files check and the Factory-Clear check on the pull request. With `auto_merge` on for that pipeline the runner merges it; otherwise a person does.
+
+If the new work was built on top of a pull request that has not merged yet (a stacked change), its pull request opens against that branch and says so. When the lower one merges, the new one moves to the default branch: the factory does this itself when it merges, and GitHub does it when a person merges and the branch is deleted (`runner/src/work/stack.ts`).
 
 A tournament mode runs two builders in parallel and lets the verifier pick the better one.
 
 ## What the agents run on
 
-Agents run through the coding tool you connected with `bsf connect`: Claude Code, Codex, Copilot, Antigravity, or any of 16+ providers through OpenCode (`runner/src/harness/`). They run inside the runner's isolation (see [Security](Security.md)), and the model key stays with the runner.
+Agents run through the coding tool you connected with `bsf connect`: Claude Code, Codex, Copilot, Antigravity, or any of 16+ providers through OpenCode (`runner/src/harness/`). They run inside the runner's isolation (see [Security](Security.md)), and the model key stays with the runner. With Claude Code, every model request goes through a small local server the runner starts. It holds the real key, prices each request, stops the run at its spending allowance and records the agent's trail for the dashboard. The runner also starts Claude Code with `--thinking-display summarized`, because the tool leaves the text of its thinking out otherwise, so the dashboard can show short summaries. The other tools talk to their own service, so for them the agent's process is given that one login and nothing else (see [Security](Security.md)).
 
 ## Upgrading
 
