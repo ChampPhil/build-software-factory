@@ -26,7 +26,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "bsf-ratchet-")); mkdirSync(
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const violations = (...lines: string[]): void => writeFileSync(join(dir, "v.txt"), lines.join("\n") + "\n");
 const baseline = (rules: object): void => writeFileSync(join(dir, BASELINES_PATH), JSON.stringify({ schema: "baselines/1", rules }));
-const read = (): { rules: Record<string, { count: number; by_file?: Record<string, number> }> } => JSON.parse(readFileSync(join(dir, BASELINES_PATH), "utf8"));
+const read = (): { rules: Record<string, { count: number; by_file?: Record<string, number> }> } => JSON.parse(readFileSync(join(dir, BASELINES_PATH), "utf8")) as { rules: Record<string, { count: number; by_file?: Record<string, number> }> };
 
 describe("counting", () => {
   it("counts one violation per line, with or without a line number", () => {

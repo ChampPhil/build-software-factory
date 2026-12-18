@@ -43,7 +43,7 @@ export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly rep
   const changed = files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]).filter((name) => !official.has(name));
   const which = pipeline ?? "product_work";
   // The old-violations file may be lowered by any work. Whether a change only lowers it is read from its contents.
-  const base = await opts.gh.get<{ base?: { ref?: string }; head?: { sha?: string } }>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`).catch(() => ({} as { base?: { ref?: string }; head?: { sha?: string } }));
+  const base = await opts.gh.get<{ base?: { ref?: string }; head?: { sha?: string } }>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`).catch((): { base?: { ref?: string }; head?: { sha?: string } } => ({}));
   const readAt = (ref: string | undefined) => async (file: string): Promise<string | null> => {
     if (!ref) return null;
     const r = await opts.gh.get<{ content?: string; encoding?: string }>(`repos/${opts.gh.repo}/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`).catch(() => null);
