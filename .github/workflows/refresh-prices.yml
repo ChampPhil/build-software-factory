@@ -1,0 +1,60 @@
+name: refresh-prices
+
+# The factory prices every request an agent makes, so its price list must never go stale. Every factory refreshes
+# its own copy daily; this job keeps the copy that ships with a release current, and a person reviews the pull request.
+# A model whose price fell by half or more keeps its old price and is listed in the pull request, so a bad download
+# cannot make a limit looser. (The repository setting "Allow GitHub Actions to create pull requests" must be on.)
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm -w @bsf/shared run build
+      - run: npm -w @bsf/runner run build
+      - name: read the catalog
+        id: prices
+        run: |
+          node runner/scripts/build-model-prices.mjs | tee /tmp/prices.log
+          if git diff --quiet -- runner/src/lib/model-prices.generated.ts; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - name: the shipped copies match
+        if: steps.prices.outputs.changed == 'true'
+        run: |
+          npm -w @bsf/runner run bundle
+          npm run bundle:cli
+      - name: open the pull request
+        if: steps.prices.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="prices/$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A
+          git commit -m "Refresh the model price list"
+          git push origin "$branch"
+          {
+            echo "The weekly read of the model price catalog changed some prices."
+            echo
+            echo "Check the numbers look right, then merge. Spend limits use these prices."
+            echo
+            grep '^kept the old price' /tmp/prices.log || echo "No price fell by half or more."
+            node -e 'import("./runner/dist/lib/prices.js").then((m) => { const d = m.claudePriceDrift(); console.log(d.length ? "Claude prices that differ from the catalog (update runner/src/lib/prices.ts):\n- " + d.join("\n- ") : "The Claude prices agree with the catalog."); })'
+          } > /tmp/body.md
+          gh pr create --base main --head "$branch" --title "Refresh the model price list" --body-file /tmp/body.md

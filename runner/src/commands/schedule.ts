@@ -14,6 +14,7 @@ import { resolveHarness } from "../harness/index.js";
 import { reapStaleLiveRefs } from "../live/live-publisher.js";
 import { ulid } from "../lib/ids.js";
 import { cronsOf } from "@bsf/shared";
+import { refreshPrices } from "../lib/price-refresh.js";
 import { runUpgrade } from "./upgrade.js";
 
 export { readTrustedFactoryRepo } from "./official-files.js";
@@ -104,7 +105,10 @@ export async function runScheduleJob(opts: { readonly gh: GitHub; readonly repoD
   const state = await store.readState();
 
   if (opts.job === "upgrade") {
-    return await runUpgrade({ gh: opts.gh, repoDir: opts.repoDir, defaultBranch: opts.defaultBranch });
+    // The same daily tick keeps the price list current (it never fails the job), then looks for a newer factory.
+    const prices = await refreshPrices({ store });
+    const upgrade = await runUpgrade({ gh: opts.gh, repoDir: opts.repoDir, defaultBranch: opts.defaultBranch });
+    return { ...upgrade, status: `${upgrade.status}; ${prices.status}` };
   }
   if (opts.job === "garden") {
     if (state.open_items.some((i) => i.pipeline === "gardening" && (i.status === "queued" || i.status === "running"))) {

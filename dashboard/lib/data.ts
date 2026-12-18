@@ -130,6 +130,12 @@ export function useBudget(client: GitHubClient | null, version = 0): Loaded<Budg
   return usePolled(load, 60_000, [client?.repo, version]);
 }
 
+/** When the factory last refreshed its own price list (`prices.json` on the data ref). Null until the first daily refresh. */
+export function usePriceList(client: GitHubClient | null, version = 0): Loaded<{ readonly fetched_at?: string } | null> {
+  const load = client === null ? null : () => client.fileFromRef<{ fetched_at?: string }>("prices.json");
+  return usePolled(load, 10 * 60_000, [client?.repo, version]);
+}
+
 export function useGuardrails(client: GitHubClient | null): Loaded<{
   /** The list, or null when the repository has none yet. */
   readonly list: readonly GuardrailEntry[] | null;

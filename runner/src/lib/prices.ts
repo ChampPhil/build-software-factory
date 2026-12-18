@@ -1,4 +1,5 @@
-import { MODEL_CATALOG, type CatalogPrice, type CatalogRates } from "./model-prices.generated.js";
+import { MODEL_CATALOG } from "./model-prices.generated.js";
+import { priceOverlay, type CatalogPrice, type CatalogRates } from "./price-catalog.js";
 /**
  * Anthropic list prices, USD per million tokens, and each model's limits.
  *
@@ -39,6 +40,26 @@ export const PRICES: Readonly<Record<string, ModelPrice>> = {
 };
 
 /**
+ * Where the Claude prices above differ from the catalog's, in plain words. Empty when they agree. The Claude prices
+ * are typed in (they also carry the one-hour cache write and the model's limits, which no catalog has), so this is
+ * what keeps them honest: the weekly refresh prints it, and a test fails on it.
+ */
+export function claudePriceDrift(): readonly string[] {
+  const cat = MODEL_CATALOG["anthropic"] ?? {};
+  const out: string[] = [];
+  for (const [id, p] of Object.entries(PRICES)) {
+    const c = cat[id];
+    if (c === undefined) { out.push(`${id} is not in the price catalog`); continue; }
+    const pairs: ReadonlyArray<readonly [string, number, number | undefined]> = [
+      ["input", p.input, c.input], ["output", p.output, c.output], ["cache read", p.cacheRead, c.cacheRead], ["cache write", p.cacheWrite5m, c.cacheWrite],
+    ];
+    for (const [what, ours, theirs] of pairs) if (theirs !== undefined && ours !== theirs) out.push(`${id} ${what}: ${ours} here, ${theirs} in the catalog`);
+    if ((p.longOver ?? 0) !== (c.over ?? 0)) out.push(`${id}: the long-prompt tier differs`);
+  }
+  return out;
+}
+
+/**
  * What Claude Code lets one request carry, as every role workflow configures
  * it: CLAUDE_CODE_DISABLE_1M_CONTEXT keeps the window at 200k, and
  * CLAUDE_CODE_MAX_OUTPUT_TOKENS caps output at 32k. A request past the credit
@@ -67,18 +88,22 @@ export function priceRequest(model: string, u: RequestUsage): number | null {
 
 /**
  * Prices for every other provider, from the models.dev catalog (the one OpenCode reads for cost), checked in as
- * model-prices.generated.ts by runner/scripts/build-model-prices.mjs. `provider` is the catalog's own id
+ * model-prices.generated.ts by runner/scripts/build-model-prices.mjs and refreshed daily by `bsf prices refresh`
+ * (price-refresh.ts). `provider` is the catalog's own id
  * ("openai", "google", "openrouter", ...). A model the catalog does not list has no price, and the same rule applies
  * as for Claude models: nothing that spends starts on it.
  */
 function catalogEntry(provider: string, model: string): CatalogPrice | null {
-  const models = MODEL_CATALOG[provider];
-  if (models === undefined) return null;
+  // The factory's own refreshed list first (it is newer), then the checked-in one.
+  const tables = [priceOverlay()?.[provider], MODEL_CATALOG[provider]].filter((t): t is NonNullable<typeof t> => t !== undefined);
+  if (tables.length === 0) return null;
   const bare = model.replace(/^models\//, "");
   const candidates = [bare, bare.replace(/:latest$/, ""), bare.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "")];
   for (const c of candidates) {
-    const hit = Object.hasOwn(models, c) ? models[c] : undefined;
-    if (hit !== undefined) return hit;
+    for (const models of tables) {
+      const hit = Object.hasOwn(models, c) ? models[c] : undefined;
+      if (hit !== undefined) return hit;
+    }
   }
   return null;
 }

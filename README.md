@@ -60,7 +60,7 @@ A setup agent writes the recipe by reading your repo, then **proves it for real*
 | **Google Antigravity** | Google AI Pro (self-hosted), or `GEMINI_API_KEY` |
 | **12 more providers** via OpenCode | OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Bedrock, Vertex, Azure, any OpenAI-compatible endpoint |
 
-On an API key, every one of these tools runs behind the same spending cap, and a model the factory has no price for is refused rather than run uncapped. On a subscription the dashboard says **Included** instead of showing dollars: a subscription login cannot carry a per-request dollar cap, so each run is stopped by its time limit and your plan's own limits apply. `bsf connect` and the dashboard say this plainly.
+On an API key, every one of these tools runs behind the same spending cap, and a model the factory has no price for is refused rather than run uncapped. The price list refreshes itself every day from a public catalog, and the dashboard says when it is out of date. On a subscription the dashboard says **Included** instead of showing dollars: a subscription login cannot carry a per-request dollar cap, so each run is stopped by its time limit and your plan's own limits apply. `bsf connect` and the dashboard say this plainly.
 
 ## Guardrails that compound
 
