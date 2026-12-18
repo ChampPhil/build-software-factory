@@ -17181,69 +17181,6 @@ function stalePriceNotice(f) {
   return f.stale ? `The price list is ${f.age_days} days old, because the daily refresh has not worked. Spend limits use the old prices until it does.` : null;
 }
 
-// src/lib/prices.ts
-var rates = (input, cacheWrite5m, cacheWrite1h, cacheRead, output) => ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
-var LIMITS = { contextTokens: 1e6, maxOutputTokens: 128e3 };
-var PRICES = {
-  "claude-opus-5-5": { ...rates(4, 5, 8, 0.2, 20), ...LIMITS },
-  "claude-sonnet-5-5": { ...rates(2, 2.5, 4, 0.1, 10), ...LIMITS },
-  "claude-haiku-5-5": { ...rates(0.1, 0.125, 0.2, 0.01, 0.5), longOver: 1e5, long: rates(0.5, 0.625, 1, 0.05, 2.5), ...LIMITS },
-  "claude-opus-5": { ...rates(5, 6.25, 10, 0.5, 25), ...LIMITS },
-  "claude-sonnet-5": { ...rates(2, 2.5, 4, 0.2, 10), ...LIMITS }
-};
-function claudePriceDrift() {
-  const cat = MODEL_CATALOG["anthropic"] ?? {};
-  const out = [];
-  for (const [id, p] of Object.entries(PRICES)) {
-    const c = cat[id];
-    if (c === void 0) {
-      out.push(`${id} is not in the price catalog`);
-      continue;
-    }
-    const pairs = [
-      ["input", p.input, c.input],
-      ["output", p.output, c.output],
-      ["cache read", p.cacheRead, c.cacheRead],
-      ["cache write", p.cacheWrite5m, c.cacheWrite]
-    ];
-    for (const [what, ours, theirs] of pairs) if (theirs !== void 0 && ours !== theirs) out.push(`${id} ${what}: ${ours} here, ${theirs} in the catalog`);
-    if ((p.longOver ?? 0) !== (c.over ?? 0)) out.push(`${id}: the long-prompt tier differs`);
-  }
-  return out;
-}
-function priceRequest(model, u) {
-  const p = PRICES[model];
-  if (p === void 0) return null;
-  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
-  const r = p.long !== void 0 && p.longOver !== void 0 && prompt > p.longOver ? p.long : p;
-  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1e6;
-}
-function catalogEntry(provider, model) {
-  const tables = [priceOverlay()?.[provider], MODEL_CATALOG[provider]].filter((t) => t !== void 0);
-  if (tables.length === 0) return null;
-  const bare = model.replace(/^models\//, "");
-  const candidates = [bare, bare.replace(/:latest$/, ""), bare.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "")];
-  for (const c of candidates) {
-    for (const models of tables) {
-      const hit = Object.hasOwn(models, c) ? models[c] : void 0;
-      if (hit !== void 0) return hit;
-    }
-  }
-  return null;
-}
-function isCatalogModelPriced(provider, model) {
-  return catalogEntry(provider, model) !== null;
-}
-function priceCatalogRequest(provider, model, u) {
-  const p = catalogEntry(provider, model);
-  if (p === null) return null;
-  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite;
-  const r = p.long !== void 0 && p.over !== void 0 && prompt > p.over ? p.long : p;
-  const cacheRead = r.cacheRead ?? r.input;
-  const cacheWrite = r.cacheWrite ?? r.input;
-  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + (u.cacheWrite + (u.cacheWrite1h ?? 0)) * cacheWrite) / 1e6;
-}
-
 // src/lib/app-token.ts
 import { createSign } from "node:crypto";
 var API = "https://api.github.com";
@@ -18171,8 +18108,55 @@ import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 import { writeFileSync as writeFileSync3 } from "node:fs";
 import { brotliDecompressSync, gunzipSync, gzipSync as gzipSync2, inflateSync } from "node:zlib";
 import * as zlib from "node:zlib";
+
+// src/lib/prices.ts
+var CACHE_WRITE_1H_TIMES_INPUT = 2;
+function priceRequest(model, u) {
+  const p = catalogEntry("anthropic", model);
+  if (p === null) return null;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
+  const r = p.long !== void 0 && p.over !== void 0 && prompt > p.over ? p.long : p;
+  const cacheRead = r.cacheRead ?? r.input;
+  const cacheWrite = r.cacheWrite ?? r.input;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + u.cacheWrite * cacheWrite + (u.cacheWrite1h ?? 0) * r.input * CACHE_WRITE_1H_TIMES_INPUT) / 1e6;
+}
+function priceRequestAtHighestClaudeRate(u) {
+  const ids = /* @__PURE__ */ new Set([...Object.keys(MODEL_CATALOG["anthropic"] ?? {}), ...Object.keys(priceOverlay()?.["anthropic"] ?? {})]);
+  let top = null;
+  for (const id of ids) {
+    const c = priceRequest(id, u);
+    if (c !== null && (top === null || c > top)) top = c;
+  }
+  return top;
+}
+function catalogEntry(provider, model) {
+  const tables = [priceOverlay()?.[provider], MODEL_CATALOG[provider]].filter((t) => t !== void 0);
+  if (tables.length === 0) return null;
+  const bare = model.replace(/^models\//, "");
+  const candidates = [bare, bare.replace(/:latest$/, ""), bare.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "")];
+  for (const c of candidates) {
+    for (const models of tables) {
+      const hit = Object.hasOwn(models, c) ? models[c] : void 0;
+      if (hit !== void 0) return hit;
+    }
+  }
+  return null;
+}
+function isCatalogModelPriced(provider, model) {
+  return catalogEntry(provider, model) !== null;
+}
+function priceCatalogRequest(provider, model, u) {
+  const p = catalogEntry(provider, model);
+  if (p === null) return null;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite;
+  const r = p.long !== void 0 && p.over !== void 0 && prompt > p.over ? p.long : p;
+  const cacheRead = r.cacheRead ?? r.input;
+  const cacheWrite = r.cacheWrite ?? r.input;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + (u.cacheWrite + (u.cacheWrite1h ?? 0)) * cacheWrite) / 1e6;
+}
+
+// src/proxy/llm-proxy.ts
 var MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
-var CONSERVATIVE_CLAUDE_MODEL = "claude-opus-5";
 function truncateUtf8(text, maxBytes) {
   const buf = Buffer.from(text, "utf8");
   if (buf.length <= maxBytes) return text;
@@ -18281,7 +18265,7 @@ async function startProxy(opts) {
       const cost = route.pricing === "anthropic" ? priceRequest(m, u) : priceCatalogProviders(route.pricing, m, u);
       if (cost !== null) return cost;
     }
-    return route.pricing === "anthropic" ? priceRequest(CONSERVATIVE_CLAUDE_MODEL, u) : null;
+    return route.pricing === "anthropic" ? priceRequestAtHighestClaudeRate(u) : null;
   };
   const isPriced = (route, model) => route.pricing === "anthropic" || route.pricing.some((p) => isCatalogModelPriced(p, model));
   const recordUsage = (route, models, u) => {
@@ -31437,8 +31421,6 @@ async function main() {
       }
       const f = await loadStoredPrices(store);
       process.stdout.write(`The price list was read ${f.age_days} day(s) ago (${f.as_of.slice(0, 10)}, from ${f.from === "refresh" ? "this factory's own daily refresh" : "the copy shipped with the factory"}).${f.stale ? " It is out of date." : ""}
-`);
-      for (const d of claudePriceDrift()) process.stdout.write(`Claude price differs from the catalog: ${d}
 `);
       return 0;
     }

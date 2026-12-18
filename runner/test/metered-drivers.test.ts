@@ -84,7 +84,7 @@ describe("nothing runs uncapped, silently", () => {
     });
     try {
       await (await fetch(`${proxy.url}/v1/messages`, { method: "POST", headers: { "x-api-key": proxy.token }, body: JSON.stringify({ model: "claude-made-up-9" }) })).text();
-      expect(proxy.spentUsd()).toBeCloseTo(5, 6);
+      expect(proxy.spentUsd()).toBeGreaterThanOrEqual(5);
     } finally { await proxy.close(); }
   });
 });

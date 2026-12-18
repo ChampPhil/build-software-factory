@@ -4,15 +4,13 @@ import { writeFileSync } from "node:fs";
 import { brotliDecompressSync, gunzipSync, gzipSync, inflateSync } from "node:zlib";
 import * as zlib from "node:zlib";
 import type { LiveLine, TrajectoryEvent } from "@bsf/shared";
-import { isCatalogModelPriced, priceCatalogRequest, priceRequest, type RequestUsage } from "../lib/prices.js";
+import { isCatalogModelPriced, priceCatalogRequest, priceRequest, priceRequestAtHighestClaudeRate, type RequestUsage } from "../lib/prices.js";
 import { redactValues } from "../lib/redact.js";
 import type { AdapterContext, ObservedResponse, ProtocolAdapter, ProxyErrorKind, ProxyRoute, SteerNote } from "./types.js";
 
 export type { SteerNote } from "./types.js";
 
 const MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
-/** Claude's highest list rate, used for a Claude model the price list does not know (so the cap never sees $0). */
-const CONSERVATIVE_CLAUDE_MODEL = "claude-opus-5";
 
 export interface LlmProxyOptions {
   /** Where each kind of call goes and with what real credential. The route with prefix "" answers un-prefixed paths. */
@@ -170,7 +168,7 @@ async function startProxy(opts: LlmProxyOptions): Promise<RunningProxy> {
       if (cost !== null) return cost;
     }
     // A Claude model the list does not know is charged at the highest Claude rate rather than at nothing.
-    return route.pricing === "anthropic" ? priceRequest(CONSERVATIVE_CLAUDE_MODEL, u) : null;
+    return route.pricing === "anthropic" ? priceRequestAtHighestClaudeRate(u) : null;
   };
   const isPriced = (route: ProxyRoute, model: string): boolean =>
     route.pricing === "anthropic" || route.pricing.some((p) => isCatalogModelPriced(p, model));
