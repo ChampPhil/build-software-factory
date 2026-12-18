@@ -22,7 +22,7 @@ The four workflows in `.github/workflows/` listen for these events. Each one onl
 
 1. Tidy (gardening), daily.
 2. Hardening, every second day. It only starts when there is something new to learn from: a correction, or a failed run.
-3. Upgrade check, daily. It looks for a newer release of the factory and upgrades the factory by itself (see [Setup](Setup.md)).
+3. Upgrade check, daily. It looks for a newer release of the factory and upgrades the factory by itself (see [Setup](Setup.md)). The same tick refreshes the model price list the spending cap uses (see [Budget](Budget.md)).
 4. Sandbox check, daily, and on any push that changes the recipe or a file its caches are built from.
 5. Usage-limit resume, hourly. It ends in seconds when nothing is waiting. See below.
 

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useBudget, useFactoryState } from "@/lib/data";
+import { useBudget, useFactoryState, usePriceList } from "@/lib/data";
 import { spendFromBudget } from "@/lib/spend";
 import { billingFromSettings, readSettings } from "@/lib/settings";
-import { hasNoDollarCap, NO_DOLLAR_CAP_NOTICE } from "@bsf/shared";
+import { hasNoDollarCap, NO_DOLLAR_CAP_NOTICE, priceListNotice } from "@bsf/shared";
 import { day, dur, formatCost, outcomeName, outcomeTone, pipeName, plural, usd } from "@/lib/view";
 import type { DailyPoint } from "@/lib/types";
 import { useApp } from "@/components/app";
@@ -29,6 +29,7 @@ export default function Spend() {
     ? liveStreams.data.filter((d) => d.kind === "work")
     : [];
   const budgetFile = useBudget(client);
+  const priceList = usePriceList(client);
 
   if (factoryState.state === "loading") return <Page><Loading what="the figures" /></Page>;
   if (factoryState.state === "error" && stateDoc === null) return <Page><Problem error={factoryState.error} retry={factoryState.retry} /></Page>;
@@ -113,6 +114,10 @@ export default function Spend() {
         </div>
       </section>
       {hasNoDollarCap(heroBilling) && <p className="muted small">{NO_DOLLAR_CAP_NOTICE}</p>}
+      {(() => {
+        const note = priceList.state === "ready" ? priceListNotice(priceList.data?.fetched_at) : null;
+        return note === null ? null : <p className={note.stale ? "small" : "muted small"} role={note.stale ? "status" : undefined}>{note.text}</p>;
+      })()}
       {capApplies && monthly > 0 && monthSpent !== null && (
         <section className="budget-month">
           <h2 className="sect">This month</h2>

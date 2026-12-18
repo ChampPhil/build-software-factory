@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import type { HarnessAuthMode, HarnessDriverId, Pipeline, RunMode } from "@bsf/shared";
 import { GitHub } from "./lib/github.js";
+import { loadStoredPrices, refreshPrices, stalePriceNotice } from "./lib/price-refresh.js";
+import { claudePriceDrift } from "./lib/prices.js";
 import { mintInstallationToken, tokenSource } from "./lib/app-token.js";
 import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
 import { compareSurface, readFrozen, surfaceForDirectory, uncoveredBreaking, writeFrozen } from "./commands/schema-freeze.js";
@@ -339,6 +341,7 @@ async function main(): Promise<number> {
     case "chat": {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
       const gh = await makeGitHubClient(repo);
+      await loadStoredPrices(new FactoryStore(gh));
       const mode = (strFlag(flags, "mode") ?? "warm") as "warm" | "turn" | "approve" | "apply-edit" | "drop";
       const issueStr = strFlag(flags, "issue");
       const chatId = strFlag(flags, "chat-id");
@@ -371,6 +374,9 @@ async function main(): Promise<number> {
       const workItemId = strFlag(flags, "work-item");
       if (!workItemId) throw new Error("--work-item is required.");
       const gh = await makeGitHubClient(repo);
+      const priceAge = await loadStoredPrices(new FactoryStore(gh));
+      const staleNote = stalePriceNotice(priceAge);
+      if (staleNote !== null) process.stdout.write(`${staleNote}\n`);
       if (flags["mark-aborted"] === true) {
         const reason = strFlag(flags, "reason") ?? "The workflow job stopped or timed out before finishing.";
         const updated = await markWorkItemAborted({ gh, workItemId, reason });
@@ -571,6 +577,21 @@ async function main(): Promise<number> {
         durationSec: 60, costUsd: 0, diffStat, presenterMarkdown: presenter?.markdown ?? null,
       });
       process.stdout.write(`${rendered}\n`);
+      return 0;
+    }
+
+    case "prices": {
+      const sub = positionals[1] ?? "status";
+      const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+      const store = new FactoryStore(await makeGitHubClient(repo));
+      if (sub === "refresh") {
+        const r = await refreshPrices({ store });
+        process.stdout.write(`${r.status}\n`);
+        return 0;
+      }
+      const f = await loadStoredPrices(store);
+      process.stdout.write(`The price list was read ${f.age_days} day(s) ago (${f.as_of.slice(0, 10)}, from ${f.from === "refresh" ? "this factory's own daily refresh" : "the copy shipped with the factory"}).${f.stale ? " It is out of date." : ""}\n`);
+      for (const d of claudePriceDrift()) process.stdout.write(`Claude price differs from the catalog: ${d}\n`);
       return 0;
     }
 
