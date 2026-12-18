@@ -6,6 +6,13 @@
 - **Live sandbox steps.** One plain live line per recipe item, with retries and a heartbeat. "Test machine" is now "sandbox" everywhere.
 - **Stacked pull requests.** Work built on an unmerged pull request opens against that branch and says so; it moves to the default branch when the lower one merges or closes.
 - **Plain block reasons**, with the raw detail kept apart and redacted. PR text shows what really ran, and file counts come from the same diff GitHub shows. The factory's own checks never create "Fix failing CI check" work.
+- **Thinking summaries show up.** Claude Code leaves the text of its thinking empty unless it is started with `--thinking-display summarized`, so the factory now passes it (not for a run that keeps thinking private). The proxy also asks for summaries on requests that carry their own "omitted" and never records an empty thinking block. The live feed shows one growing thinking line.
+- **Run cards say what ran.** A run shows *What ran* (Build, Check and the guardrail checks) and *What the agents did*, a section per try with a row per agent that opens its full trail, in place of the old four-check list.
+- **"Agent status", not a tip.** The factory's box in a pull request is headed *Agent status* on GitHub and on the dashboard, coloured by its status word.
+- **Upgrades no longer turn red on stale branches.** The policy check ignores protected files that are identical to the default branch's copy, so a branch that was started before the default branch moved is not stopped for files it did not touch.
+- **Old stored block reasons read plainly.** The dashboard runs every stored reason through the same plain-words check the runner uses (`plainStoredReason`), so a raw command or a password in an old record is never shown.
+- **The dashboard allows the host's visitor counter, and nothing else.** Its content security policy lists exactly Cloudflare's counter script and its report address.
+- **Fewer GitHub calls.** The dashboard stops asking for records that are gone and backs off after "not found", and the live feed replaces a growing line instead of repeating it.
 
 ## 1.0.0 — Streamlined Universal Software Factory
 

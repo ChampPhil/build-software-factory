@@ -4,7 +4,9 @@ The factory has a monthly budget in dollars and a limit per work item. Both are 
 
 ## How it stops
 
-The factory does not estimate and hope. Every model request an agent makes goes through a small local server the runner starts (`runner/src/proxy/anthropic-proxy.ts`). That server holds the real key, prices each request from the usage the model company reports, and refuses further requests once the agent has spent its allowance.
+The factory does not estimate and hope. With Claude Code, every model request an agent makes goes through a small local server the runner starts (`runner/src/proxy/anthropic-proxy.ts`). That server holds the real key, prices each request from the usage the model company reports, and refuses further requests once the agent has spent its allowance.
+
+The other coding tools (Codex, Copilot, Antigravity and the providers behind OpenCode) talk to their own service, so this server is not in their path and cannot refuse their requests. For them the run is limited by its time and attempts (`limits.step_time_budget_sec`, `limits.max_attempts`) and by your plan's own limits, and you can still give the key a spending limit in the provider's console.
 
 - **Before a run**, the runner works out an allowance: what is left this month, and what is left for this item (`budgetAllowance` in `shared/src/spend.ts`). If almost nothing is left, the run stops before it starts and says so.
 - **During the run**, the live meter on the dashboard shows what has been spent.
@@ -14,7 +16,7 @@ Product work may keep going a little past the monthly budget, up to `budget.prod
 
 ## Subscriptions
 
-When the connected coding tool is a subscription (Claude Pro or Max, ChatGPT, Google AI Pro) or credits, no dollars are billed per request. The cost shown is only an estimate of what it would have cost, and dollar limits never stop a run.
+When the connected coding tool is a subscription (Claude Pro or Max, ChatGPT, Google AI Pro) or credits, no dollars are billed per request. The dashboard says "Included" and shows an estimate of what the run would have cost (for example "Included (~$0.32)"). Dollar limits never stop a run on a subscription.
 
 ## Actions minutes
 

@@ -19,6 +19,12 @@ With `auto_merge: true` for a pipeline, the runner merges the pull request itsel
 
 On every push to the default branch the factory marks finished pull requests done and looks at each open factory pull request. If GitHub says one now conflicts (it asks again a few times while GitHub is still working it out), the factory starts a conflict run on that same pull request. The run merges the default branch into it, resolves the conflicts keeping the intent of both sides, and checks it again. It does not open a new pull request.
 
+## Stacked pull requests
+
+When new work is built on top of a pull request that has not merged, the new pull request opens against that pull request's branch and says "This builds on #N and will move to the main branch when #N merges" (with the real branch name). When the factory merges the lower pull request itself (`auto_merge`), it moves every pull request built on it to the default branch right away. When a person merges it, GitHub moves them when the merged branch is deleted, which is what GitHub does for any stacked pull request.
+
+A stacked pull request is checked by the copy of the factory on its base branch. After the factory is upgraded, a stacked branch that was started earlier may need one update from the default branch. New stacked work starts current.
+
 ## A failure on the default branch
 
 When a check fails on the default branch, the factory finds which workflow failed from the check suite's workflow runs, ignores its own workflows, and starts a repair for it unless one is already open.

@@ -25,7 +25,7 @@ Every part of the factory exists to enforce these principles. What a software fa
   - Human "code review" shifts to reviewing verification artifacts: screenshots, diagrams, videos.
   - Runtime verification is required; formal verification is used where it's needed.
 - **Open, adaptable and defined in code.**
-  - *Open* → built from open tools (memex, Semgrep, Playwright), with no hosted service. Its agents run on the coding tool you connect.
+  - *Open* → built from open tools and open files in your own repository, with no hosted service. Its agents run on the coding tool you connect.
   - *Adaptable* → works with the infrastructure, tools and conventions the team already has.
   - *Defined in code* → a strict, version-controlled definition of the factory, including its skills and workflows.
 - **Every agent and human trace is recorded and used for improvement.**
@@ -36,8 +36,8 @@ Every part of the factory exists to enforce these principles. What a software fa
 
 - Guardrails come from three sources:
   - The codebase's own best existing patterns.
-  - Past corrections: the developers' past chats with AI coding agents (every time someone corrected an agent), review comments, reverts, fix commits, bug history, prose rules (AGENTS.md, contributing guides). The goal is to catch all of them.
+  - Past corrections: the developers' past chats with AI coding agents (every time someone corrected an agent, read only with their permission), reverts and fix commits, and the written rules the repository already has (AGENTS.md, contributing guides). Review comments on factory pull requests are added as they arrive.
   - Universal rules every codebase should have.
 - Fitting the code happens *under* the guardrails → the garden never gets worse while it's being cleaned.
 - Once the garden is pristine, the guardrails make sure every future change keeps it that way.
-- The garden keeps getting stricter: every correction is recorded, and a correction that recurs (or that a human flags) becomes a new guardrail (hardening).
+- The garden keeps getting stricter: every correction is recorded, and the scheduled hardening job turns the ones that recur into new guardrails.

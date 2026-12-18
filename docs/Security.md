@@ -1,45 +1,51 @@
 # Security
 
-This page says what the factory does to keep your code, your secrets and your repository safe, and where the limits are. Everything here is how the factory works today. Each claim names the file that does it.
+This page says what the factory does to keep your code, your secrets and your repository safe, and where the limits are. Each claim names the file that does it.
 
 ## What the factory protects
 
-- **Your secrets.** An agent never sees one. Not the model key, not the GitHub key, not the secrets your app needs to start.
+- **Your secrets.** An agent does not get your GitHub key or your app's secrets. With Claude Code it does not get the model key either. The one exception is in the next section.
 - **Your repository.** An agent cannot write to it. It writes files in a scratch copy, and the factory's own code decides what gets pushed.
-- **The rules the factory runs under.** An agent cannot change the settings, the guardrails, or the workflows that decide what it may do.
+- **The rules the factory runs under.** An agent cannot change the settings, the guardrails or the workflows that decide what it may do.
 
-## The three kinds of key
+## The kinds of key
 
-1. **The model key** (`FACTORY_HARNESS_AUTH`, or `ANTHROPIC_API_KEY`). It lives in a repository secret. The factory's runner holds it and talks to the model company for the agent. The agent is given a one-time stand-in address and token that only point at the runner's own small local server (`runner/src/proxy/anthropic-proxy.ts`). That server adds the real key, counts the money, and stops the agent when its allowance is used up.
-2. **The factory app's key** (`FACTORY_APP_ID`, `FACTORY_APP_PRIVATE_KEY`). The runner turns it into a short GitHub token for the one job that needs it (`runner/src/lib/app-token.ts`). The app may change code, pull requests, issues and checks. GitHub does not give it permission to edit `.github/workflows/`, on purpose, so it cannot rewrite the rules it runs under.
-3. **Your app's own secrets** (`FACTORY_SANDBOX_ENV`). One repository secret holds them. The sandbox reads them to start your app. Every line the runner shows an agent has these values replaced with `[redacted]` first (`runner/src/lib/redact.ts`).
+1. **The model login** (repository secret `FACTORY_HARNESS_AUTH`, or `ANTHROPIC_API_KEY`). The runner holds it. How the agent reaches the model depends on the coding tool:
+   - **Claude Code.** The agent is given a one-time stand-in address and token that only point at a small local server the runner starts (`runner/src/proxy/anthropic-proxy.ts`). That server adds the real login, counts the money and stops the agent when its allowance is used up. The agent never holds the real login.
+   - **Codex, Copilot, Antigravity and the API providers behind OpenCode.** These tools talk to their own service, so the agent's process is given that one login (`runner/src/harness/drivers/`). Everything else in its environment is cleared. With Copilot on an organization repository it is the run's own GitHub token. The local server's spending cap is not in the path for these tools.
+2. **The factory app's key** (`FACTORY_APP_ID`, `FACTORY_APP_PRIVATE_KEY`). The runner turns it into a short-lived GitHub token for the one job that needs it (`runner/src/lib/app-token.ts`). The app is asked for contents, pull requests, issues, checks, statuses, actions, secrets and administration (`cli/manifests/factory-app.json`). It is deliberately **not** asked for `workflows`, so GitHub will not let it edit `.github/workflows/`. It cannot rewrite the rules it runs under.
+3. **Your app's own secrets** (`FACTORY_SANDBOX_ENV`). One repository secret holds them. The sandbox reads them to start your app. Every line the runner shows an agent has these values replaced with `[redacted]` first (`runner/src/lib/redact.ts`). Setup uploads only the test keys you approve, and blocks keys that look like live ones (`env-screen`).
 
 ## What an agent can and cannot do
 
-The agent runs in a scratch folder, in its own process (in a container where Docker is there). Before it starts, the runner builds its environment from scratch and removes anything that looks like a key: names starting `GITHUB_`, `ACTIONS_`, `RUNNER_`, `FACTORY_`, `ANTHROPIC_`, `AWS_`, `AZURE_`, `GOOGLE_`, `OPENAI_`, `STRIPE_`, and tools that load code at start. Then it checks the result again and stops the run if one slipped through, or if any known secret value appears in it (`runner/src/isolate/agent-runner.ts`).
+The agent runs as its own process in a scratch folder. Before it starts, the runner builds its environment from scratch and removes anything that looks like a key: names starting `GITHUB_`, `ACTIONS_`, `RUNNER_`, `FACTORY_`, `ANTHROPIC_`, `AWS_`, `AZURE_`, `GOOGLE_`, `GEMINI_`, `OPENAI_`, `STRIPE_`, the main API providers' names, `NPM_TOKEN` and `GH_TOKEN`, plus variables that load code at start such as `LD_PRELOAD` and `NODE_OPTIONS`. For Claude Code it then checks the result again and stops the run if one slipped through, or if any known secret value appears in it (`runner/src/isolate/agent-runner.ts`, `runner/src/harness/common.ts`).
 
-- The agent has **no GitHub token**. It cannot push, open a pull request, or comment. The runner does those things after the work is checked.
-- The agent **can** run commands and reach the internet from the sandbox. The factory does not keep or enforce a list of allowed sites (see [The Sandbox](<The Sandbox.md>)). The protection is that it holds nothing worth stealing.
+- The agent has **no GitHub token**, except Copilot's own as noted above. It cannot push, open a pull request or comment. The runner does those things after the work is checked.
+- The agent **can** run commands and reach the internet from the sandbox. The factory does not keep or enforce a list of allowed sites (see [The Sandbox](<The Sandbox.md>)). The protection is that it holds almost nothing worth stealing.
 - The **verifier** is a second agent that has not seen the builder's reasoning. It gets a fresh copy of the finished change and the written goal, and gives a pass or fail.
 
 ## What stops a bad change
 
-- **The protected-files check** (`policy`, `runner/src/commands/check-pr.ts`). A pull request from a factory branch may not change `.github/**` or `.factory/definition/**`. Changes to the settings come from two places only, and a person decides both: the separate definition pipeline, whose pull request a person merges, or an edit you approve in the chat. Only the factory's own upgrade is exempt, and only for files that are byte for byte what the factory's official release ships (`runner/src/commands/official-files.ts`). The place upgrades come from is named once, in `factory-schedule.yml`, which only a person can change.
-- **The gates.** The guardrails run on every change, then the verifier (`runner/src/guardrails/engine.ts`). A change that fails them is not pushed as ready.
-- **A secret scan.** The diff is searched for secret-looking values before a push.
+- **The protected-files check** (the `policy` job, `runner/src/commands/check-pr.ts`). A pull request from a factory branch (`factory/<pipeline>/…`) is checked against `.factory/definition/policy.yaml`. A pipeline may not change `.github/**` or `.factory/definition/**` unless the policy allows it, and may only change `.factory/guardrails/**` if it is hardening or definition. The same check runs inside the runner before any push (`runner/src/guardrails/engine.ts`). Two kinds of file are not counted as the pull request's edit: files that are byte for byte what the factory's official release ships (`runner/src/commands/official-files.ts`), so the factory's own upgrade can pass, and protected files whose content is already exactly what the default branch has, which happens with work stacked on another pull request. The place upgrades come from is named once, in `factory-schedule.yml`, which only a person can change.
+- **The gates.** Every change runs the sandbox's checks, then the guardrails, then the verifier. A change that fails them is not marked ready. The `Factory-Clear` check carries the result onto the pull request.
+- **A secret scan.** The diff is searched for your known secret values and for the shapes of common keys (private keys, Anthropic, OpenAI, Google, Slack, AWS and GitHub tokens) before a push, and text proof files are scanned before they are stored (`scanDiffForSecrets`).
 - **Forks.** A pull request from a copy of the repository is never run next to the factory's secrets. The check says a maintainer must look first (`factory-check.yml`, job `clear-fork`).
-- **Who may ask.** Only owners, members and collaborators with write access can start work (`policy.yaml`, `trust`).
+- **Who may ask.** Only owners, members and collaborators can start work or ask for a rebuild (`policy.yaml`, `trust.associations`). Issues and comments from anyone else are ignored (`runner/src/chat/issue-event.ts`).
+- **Plain-words errors.** A reason shown to a person never holds a raw command or a secret. The raw text is redacted and kept behind a "show details" fold (`runner/src/work/reasons.ts`, `shared/src/plain-text.ts`).
 
 ## Where your data lives
 
-The factory keeps its records (work items, runs, chat, state) in a hidden branch of your own repository, `refs/factory/data`. It sends nothing to a server of ours. The dashboard is a static website that reads your repository with your own GitHub sign-in. It does not store your token on a server.
+The factory keeps its records (work items, runs, chats, state) in a hidden branch of your own repository, `refs/factory/data`, and proof files on `refs/factory/media`. It sends nothing to a server of ours. The dashboard is a static website that reads your repository with your own GitHub sign-in.
+
+On a public repository, thinking summaries are left out of the record, and a saved builder session is encrypted with the app key, unless `data.sessions` is `always`. Setting it to `never` saves no session. The local correction hook refuses a public repository unless you pass `--allow-public`. Connecting a subscription login to a public repository prints a warning, because consumer subscriptions are for one person.
 
 ## Spending
 
-A monthly dollar limit and a per-item limit are set in the settings. The proxy stops the agent when the money it was given runs out (`docs/Budget.md`).
+A monthly dollar limit and a per-item limit are set in the settings. They stop work only when the cost is real money (an API key). On a subscription or credits plan, cost is shown as an estimate and does not stop a run. See [Budget](Budget.md).
 
 ## What this does not do
 
 - It does not limit what the sandbox can reach on the internet.
-- It does not stop a person with write access from changing the repository directly. GitHub's branch protection does that, and the factory's setup turns it on where the plan allows.
-- On a private repository on GitHub Free, GitHub cannot require checks. The factory still runs them and says so, but cannot make GitHub refuse a merge.
+- It does not stop a person with write access from changing the repository directly. GitHub's branch protection does that. The factory's required check names are `policy` and `Factory-Clear`.
+- On a private repository on GitHub Free, GitHub cannot require checks. The factory still runs them, but cannot make GitHub refuse a merge.
+- The policy check looks only at pull requests from factory branches. Pull requests from people are held to your own review rules.

@@ -1,197 +1,147 @@
 # Setup
 
-The setup skill (`build-software-factory`) turns an existing repo into a running factory in one session, asking the user for as little as possible.
+Setup turns an existing GitHub repository into a running factory. A person asks for it once, answers a few questions in the first couple of minutes, and then the rest runs on its own. The whole thing takes about 30 to 60 minutes. It ends with one setup pull request.
 
-## Overview
+Two parts do the work:
 
-| The user does | The skill does |
-| --- | --- |
-| Runs the skill in their agent CLI from the repo folder | Everything in phases 1–7 |
-| Approves reading past agent sessions (and can exclude any) | Mines every past correction it can find |
-| Clicks **Create**, then **Install**, on GitHub's App pages (two clicks) | Creates the factory GitHub App from a manifest and stores its credentials as repo secrets |
-| Pastes a model API key once (or confirms an existing one) | Stores it as a repo secret |
-| Accepts or rejects proposed guardrails in one list | Builds accepted proposals into rules, formal checks, runtime checks or written rules |
-| Sets a monthly budget (default suggested) | Estimates spend from recent repo activity plus nightly gardening and reviews, and splits it into pipeline shares |
-| Merges the setup PR | Switches the factory on |
+- **The CLI** (`npx build-software-factory`, folder `cli/`) holds every command that does something: it unpacks the factory's files, creates the GitHub App, uploads secrets and creates the hidden data branches. It has no dependencies.
+- **The skill** (`skill/SKILL.md` and `skill/references/`) is plain Markdown. It tells the person's own coding agent what to ask and which CLI commands to run, and in what order.
 
-- **Runs locally, in the user's own agent CLI**, with the user's own git and `gh` credentials. That's what lets it read local agent sessions and push the workflow files the factory's App is not allowed to touch.
-- **Everything it installs arrives as one setup PR** (plus cleanup PRs later), so the user can review exactly what changed.
-- **Plain-language progress** at every phase: what it found, what it's doing, what it needs.
+## Installing
 
-## Installing the CLI & Skill
-
-Run the standalone `npx` CLI directly in your repository:
+Run the CLI in your repository:
 
 ```bash
 npx build-software-factory init
 ```
 
-Or add the lightweight pure-Markdown agent skill so your coding agent drives sandbox discovery and setup automatically:
+Or add the skill, so your coding agent drives setup for you:
 
 ```bash
 npx skills add ChampPhil/build-software-factory -g
 ```
 
-`npx build-software-factory` ships the runner, workflow templates, schemas, and 1-click GitHub App creator inside one zero-dependency npm package (`cli/`). The skill (`skill/SKILL.md`) is pure Markdown with zero bundled executables. `npx skills update -g` updates the skill and `npx skills remove build-software-factory -g` removes it.
+`npx skills update -g` updates the skill. `npx skills remove build-software-factory -g` removes it.
 
-## Preconditions and inputs
+`init` never writes to the default branch. It makes the branch `factory/install` (or `factory/update` if a factory is already there) and puts the factory's files on it: the runner in `.factory/bin/`, the five prompts in `.factory/prompts/`, starter definition files in `.factory/definition/` and `.factory/guardrails/`, and the four workflows in `.github/workflows/` (`factory-chat.yml`, `factory-check.yml`, `factory-schedule.yml`, `factory-work.yml`). Each workflow only starts `./.factory/bin/bsf`.
 
-The installer checks these before starting and tells the user exactly what's missing.
+## What you need
 
-1. **A git repo hosted on GitHub**, with the user's `gh` CLI signed in and admin rights on the repo.
-2. **Any coding harness** — `./.factory/bin/bsf connect` auto-detects Claude Code (Pro/Max OAuth or API key), OpenAI Codex (ChatGPT Plus/Pro or API key), GitHub Copilot (`GITHUB_TOKEN`, zero secrets), or Google Antigravity (`self-hosted` Google AI Pro or `GEMINI_API_KEY`), and falls back to 16+ API-key providers via OpenCode when running on another editor/IDE (Cursor, Windsurf, Cline, Zed, Aider, etc.).
-3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C#, Ruby, PHP, Kotlin, Swift, C, C++, Scala, Elixir, Dart and shell. Repos mixing several are fine.
-4. **A clean working tree on main.** If there are uncommitted changes, the skill stops and asks the user to commit or stash them.
-5. Nothing else on their machine: phase 2 builds and checks the sandbox on GitHub's runners, so no Docker and no language toolchain.
+- A git repository hosted on GitHub, with the `gh` command signed in and admin rights on the repository.
+- Node.js 22 or newer.
+- A coding tool. `bsf connect` detects Claude Code, OpenAI Codex, GitHub Copilot or Google Antigravity, using your subscription or an API key. Any of 16 or more API providers also work through OpenCode.
 
-The skill detects the GitHub plan and repo visibility up front, because they decide enforcement: public repos and paid plans get branch protection, free private repos get the audit fallback. It tells the user which one applies and that GitHub Pro unlocks hard enforcement. On a public repo it also explains that local session transcripts will only be captured if they choose the private data repo in phase 6.
+The factory assumes nothing about your repository. It reads the repository to find the language, build, test and run commands. It never resurrects old `.factory/` files from history on a fresh install.
 
-## Phase 1: Assess
+If `.factory/definition/factory.yaml` already exists, the skill sees a factory is installed and offers four choices: work on a task locally, hand it to the dashboard, upgrade or repair, or uninstall.
 
-The skill builds a full picture of the codebase and its tooling, keeping what's good and listing what's missing.
+## What you do, and what setup does
 
-**Inventory what exists**
-
-- Languages, frameworks, package managers, monorepo structure (one factory per repo, a section per app). Languages are detected with go-enry (GitHub Linguist's data); frameworks and package managers from their manifest files.
-- Existing CI workflows, linters, formatters, type-checkers, test frameworks and their configs, including the name of the repo's own test check and its triggers. If that check runs on pushes to `factory/*` branches, Gate 2 can read its result instead of re-running tests; if it doesn't, the skill records no test check and the factory runs the tests itself, without editing the team's CI.
-- Existing branch protection rules and required checks, which the factory keeps.
-- How the app builds and runs: Dockerfiles, devcontainers, `Makefile`/`package.json` scripts, setup docs.
-- The tracker and chat tools in use (GitHub Issues labels, Linear or Slack integrations already installed).
-- Folder structure: whether code is organized one folder per feature, and the import edges between folders.
-- Dominant patterns worth keeping: for each recurring concern (API calls, errors, logging, data access), the pattern most of the codebase uses.
-
-**Find the gaps**
-
-- Missing guardrails per base kind (no formatter, no dependency rules, no type strictness, …).
-- Test coverage per area, and areas with no tests at all.
-- Duplicate patterns for the same concern (two ways of calling the API = nuance); copy-pasted code is found with jscpd.
-
-**Mine past corrections** (detail in the next section), then group and sort them into proposed guardrails.
-
-**Output:** `assessment.md` in the setup branch (shown in the setup PR, then deleted after merge so it isn't unrequested markdown) and the first proposed entries in `guardrails.yaml`.
-
-## Correction mining in detail
-
-The goal is to catch every past correction and turn the recurring ones into guardrails on day one.
-
-| Source | How it's found | What counts as a correction |
-| --- | --- | --- |
-| **Past chats with AI coding agents** | A pinned memex reads the Claude Code and Cursor transcripts whose folder is this checkout. Other harnesses are not mined. | A user turn that rejects or redirects the agent's work ("no", "don't", "instead", "that's wrong"), or an undo of an agent edit |
-| PR review comments | GitHub API, all merged and closed PRs | A comment that requested a change which the author then made |
-| Reverts | `git log` | Any revert commit, plus the commit it reverted |
-| Fix commits | `git log` | Commits whose message says fix/hotfix that touch code changed in the previous 14 days |
-| Bug history | Issues labeled bug (or the tracker's equivalent) with a linked fix PR | The bug plus its fix |
-| Prose rules | `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, style guides, harness rule files | Every rule-like sentence ("always…", "never…", "use X instead of Y") |
-
-**Process**
-
-1. **Consent first.** The skill lists the agent sessions it found for this repo (date, harness, first message) and the user can exclude any before anything is read.
-2. **Redact** secrets from every transcript before analysis.
-3. **Extract** each correction with its source and a short quote.
-4. **Group** corrections into problem classes; 15 instances of the same correction become one proposed guardrail with 15 occurrences.
-5. **Sort** each proposal by the ordered check: API change → static rule → verification → context.
-6. **Rank** by occurrences and recency, and show the user one list: problem class, occurrences, proposed fix, one example. The user accepts or rejects each in a single pass (accept-all is the default).
-
-A revert is a correction already. A sentence from a conventions file, a fix-commit subject, an applied review comment, a bug issue closed by a commit, and a soft chat turn are evidence. A classifier labels each one rule, one-off, or noise, and a rule is kept only when its quote is copied from that evidence. `bsf assess check` refuses a survey that skips a section or does not repeat the miner's summary sentence. It does not measure how long a section is. `bsf assess fundamentals` refuses a fundamentals file when half or more of its long lines are copied from the README or `AGENTS.md`.
-
-Teammates can later run `bsf contribute-corrections` on their own machines to add their sessions; after setup, the session hooks capture new corrections automatically for developers who opted in, wherever transcripts can be stored privately.
-
-`bsf contribute-corrections` is deliberately two steps, because a proposal carries the teammate's own words — `problem_class` is a sentence they typed at an agent. The first command mines and writes a file on their disk, prints exactly what would be shared, and submits nothing; they delete anything they would rather not share, then run it again with `--submit`, which opens a PR adding what is left. Consent to read a session is not consent to publish from it.
-
-The submitted PR merges rather than replaces. A problem already pending becomes more evidence for that one proposal instead of a second entry for the same thing; one that is already accepted, rejected or installed is left alone and reported as skipped, so nobody is asked to judge the same thing twice and a rejection is never quietly reopened. Each added proposal records `contributed_by`, because the quote came from someone's private session and they are the person to ask about it.
-
-## Phase 2: Make it runnable
-
-What the sandbox is, and the posture it runs under, is [The Sandbox](<The Sandbox.md>). This phase is how setup builds one.
-
-The skill produces a reproducible, isolated sandbox where an agent can build the app, run its tests and verify it at runtime with real dev tools.
-
-1. **Reuse first:** an existing devcontainer, Dockerfile or setup script becomes the base of the sandbox, which is always described as a standard `devcontainer.json` so any devcontainer tool can open it.
-2. **Otherwise generate** a `devcontainer.json` (with a Dockerfile if needed) from the assessment: language runtimes, package install, services the app needs (databases, caches) as sidecar containers, a headless browser for runtime verification.
-3. **Write the runbook** (`context/runbook.md`): build, run, test, verify and seed-data commands, each tested.
-4. **Prove it works:** `factory-setup` brings the sandbox up on a runner, runs the test suite, starts the app and screenshots it with Playwright; the measured tier is what the setup PR records.
-5. **Secrets the app needs to run** (for example a test database URL) are listed for the user; the skill stores them as repo secrets and the sandbox reads them as environment variables.
-
-**Done when** the app starts in the sandbox and the screenshot shows it working. If it can't get there, the skill stops and shows the user the failing step instead of continuing with a factory that can't verify anything.
-
-## Phase 3: Install guardrails
-
-The skill builds static rules and verification from the assessment, extending what the repo already has instead of replacing it.
-
-1. **Universal rules** from the language rule pack, each configured on an existing tool: formatter, type strictness, dependency cycles (for example dependency-cruiser), suppression control (reason required, counted, capped).
-2. **Codebase rules** from the dominant patterns: for each recurring concern, ban the minority patterns and enforce the dominant one (for example "network calls only through `apiClient`").
-3. **Structure rules:** one folder per feature with dependency-graph checks between feature folders, where the codebase already leans that way.
-4. **Accepted proposed guardrails**, each turned into what the ordered check chose: an API change (queued as a cleanup PR), a static rule, a verification scenario added to the runbook and test suite, or a context line in `fundamentals.md` or `history.md`. Critical logic (money, permissions, concurrency) flagged in the proposals gets a targeted formal check.
-5. **Coverage:** record the current total as the high mark and set the floor one point below it, set the diff-coverage minimum to 80% (the main check), and count existing skips.
-6. **Clean to zero:** apply the mechanical fixes, then fix what remains until every installed rule's count is zero. The formatter runs over the whole repo as one separate commit in the setup PR (exempt from the 20-file cap, and listed in `.git-blame-ignore-revs` so blame stays useful); linters' own autofixes run too. Setup is not finished while a count is above zero. Do not hide a violation in a baseline and leave it for later.
-7. **Verify every rule:** each rule must fail on a known-bad example and pass on the dominant pattern before it's installed.
-
-**Output:** `.factory/guardrails/` plus any edits to existing tool configs, all inside the setup PR.
-
-## Phase 4: Clean the codebase
-
-The clean step is part of setup. It keeps going until every guardrail count is zero. Setup is not called done with a violation left in place.
-
-- **Mechanical fixes** (formatting, linter autofixes) and the remaining fixes land in the setup PR, until the recorded count is zero.
-- After switch-on, nightly gardening is for new drift only. A pull request lowers a count and raises none. It does not inherit a setup backlog.
-- **Pristine target:** zero guardrail violations, one pattern per concern, every feature folder covered by tests above the floor.
-- The dashboard shows cleanup progress per rule when a count moves after setup.
-
-## Phase 5: Define the factory
-
-The skill writes the factory definition and installs the workflows.
-
-1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its hard-stop grace from phase 6, and the repo's own test check (if any).
-2. **`policy.yaml`** with trust settings, guardrail paths (including existing tool configs found in phase 1) and per-pipeline path rules.
-3. **The five prompts** in `.factory/prompts/`.
-4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted proposals, `history.md` seeded from mined corrections.
-5. **Guardrails** from templates.
-6. **The workflows:** the four `factory-*.yml` workflows under `.github/workflows/`, each of which only starts `./.factory/bin/bsf`.
-7. **Runner upgrades:** `FACTORY_REPOSITORY` in `factory-schedule.yml` names the repository the factory's releases come from, and is the one place to change it. `install-factory.mjs` writes it from `skill/RUNNER_PIN` (`<owner/repo> <version>`). From then on the daily upgrade check finds each new release and upgrades the factory by itself, keeping your cron times ([Architecture](Architecture.md)).
-8. **The local correction hook** for the coding agents on the setup user's computer (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent, OpenAI Codex, Gemini CLI), only if they said yes to a question asked at the very start, next to the merge question. No answer means no hook, and a public repository never gets one. It records one redacted message when they correct an agent, for the next scheduled hardening review to read in batch — it never opens a run or a PR by itself; `bsf local-hook --sent` lists everything it has recorded. It also keeps every message they send in a private file on their own computer, never sent anywhere, which mining reads (`bsf local-hook --forget` deletes it). Codex runs a new hook only after the person trusts it in its `/hooks` screen, so setup tells them to.
-9. **Trigger sources:** if the GitHub app for Slack or Linear's GitHub integration is already installed, the skill notes it; otherwise it prints the two-minute steps to connect them (both free).
-
-## Phase 6: Instrument
-
-The skill sets up everything the factory needs to record itself and measure its work from the first run.
-
-1. **Create the `factory-data` and `factory-media` refs** (`refs/factory/data`, `refs/factory/media`; or, if the user chose private data storage, a private repo with the same refs) with an empty `index.json` and `ledger.json`. On a public repo, the skill offers the private data repo here, as the only way to keep session transcripts. If the user picks it, the skill installs the App on it too and adds every collaborator with write access on the main repo as a collaborator on the data repo, so their session hooks can push.
-2. **Create the factory GitHub App** through GitHub's manifest flow: the skill prints one localhost link and does not open a browser; the user opens it once and GitHub shows the App creation page pre-filled with the name, permissions (no `workflows`) and events; the user clicks **Create**; a short-lived local server receives the confirmation and redirects that same tab to the install page for this repo; the user clicks **Install**; the skill stores the App's ID and private key as repo secrets. A second visit to the localhost link does not submit another manifest.
-3. **Store the Anthropic API key** as the repo secret `ANTHROPIC_API_KEY` (`gh secret set`), and suggest making it in its own Console workspace with a monthly spend limit just above the factory's budget.
-4. **Estimate spend:** from the last 90 days of PRs and issues, estimate monthly product runs; add nightly gardening (up to 5 runs a night while baselines remain), scheduled reviews; estimate Actions minutes and model cost for each, and compare the minutes with the plan's included minutes (a private Free-plan repo gets 2,000 a month; public repos have no limit on standard runners). If gardening would exceed its minutes share, the skill lowers the default PRs per night. The user confirms or changes the suggested model budget, minutes limit and shares (default product work 60%, gardening 25%, review and benchmarks 15%).
-6. **Record the starting point:** current guardrail counts, coverage floor and open issue count go into `index.json`, so the dashboard can show progress from day one.
-
-## Phase 7: Switch it on
-
-The factory goes live when the user merges the setup PR.
-
-1. **Open the setup PR** from the `factory/setup` branch, pushed with the user's own credentials (the App can't push workflow files). It contains the guardrails, the mechanical fixes (the formatter as its own commit), the factory definition, workflows, hooks and `assessment.md`.
-2. **Run the gates on the setup PR itself,** so the user sees every gate pass before merging.
-3. **The user merges it.** The factory's daily jobs then start: the cleanup, hardening, upgrade check and sandbox check in `factory-schedule.yml`.
-4. **First request:** setup saves one small, safe, visible suggestion drawn from the repo to `.factory/first-request.json` (title, details, goal), which the dashboard offers on an empty factory, and creates the `factory:accept`, `factory:harden` and `factory:tidy` labels so the issue forms (installed under `.github/ISSUE_TEMPLATE/`) never lose one.
-5. **Smoke test:** the skill opens that request (or a small one such as "Add a factory badge to the README") as an issue, waits for the factory's comment that it has read it and for a draft PR, and shows the user the dashboard link.
-5. **Hand-off message:** what's running, where to watch it (the dashboard), how to request work (issues, Slack, Linear), that all auto-merge toggles start off, how to change how it runs (the dashboard's Factory page, or the Ask the factory box; never a file), and the enforcement level for their plan. The tools the hand-off uses (`node`, `git`, `gh`, `jq`, `curl`, a shell that keeps a leading `/`) each have a fallback, listed in the skill's `phase-7-switch-on.md`, so no operating system or shell is assumed.
-
-**Later changes.** The skill never asks a user to edit a definition file. In update mode it first lists open issues labelled `factory:ask`, and makes each change itself: a setting with `bsf settings --set id=value`, opened as a pull request labelled `factory:settings`; anything else as a pull request a trusted person approves. It closes the issue with the link.
-
-The newly set-up factory starts with a human approving draft PRs in all three pipelines; the user turns on auto-merge per pipeline from the dashboard when ready.
-
-## Re-running the skill and failure handling
-
-The skill is safe to run again: it detects an existing factory and switches to update mode.
-
-**Re-run on a repo that already has a factory**
-
-- Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new proposals only), or repair (re-check the sandbox, App, secrets, workflows and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: the daily upgrade opens them.
-- Never overwrites edited settings, guardrails or the sandbox recipe; changes arrive as a PR with a diff.
-
-**Failure handling during setup**
-
-| Failure | What the skill does |
+| You | Setup |
 | --- | --- |
-| Sandbox won't build or app won't start | Stops at phase 2, shows the failing command and its output, suggests the fix, resumes from phase 2 when re-run |
-| No tests exist | Continues, sets the coverage floor at 0%, and seeds gardening work to add tests per feature folder, most-changed first |
-| App creation abandoned | Waits up to 10 minutes, then pauses with a resume command; nothing half-created is left behind |
-| Unsupported language in part of the repo | Installs guardrails for supported parts, lists the rest as unguarded in the hand-off |
-| Setup PR fails a gate | Fixes it in the same branch (up to 3 attempts), otherwise shows the failure to the user |
-| User stops mid-way | Progress is saved in `.factory/.setup-state.json` (git-ignored); re-running resumes from the last completed phase |
+| Say yes to the pitch and answer one round of questions | Does everything else |
+| Click **Create** and then **Install** on GitHub's App pages | Creates the factory's GitHub App and stores its ID and key as repository secrets |
+| Sign in to your coding tool (once) | Stores that login as the secret `FACTORY_HARNESS_AUTH` |
+| Approve which test keys from `.env` files may be uploaded (optional) | Uploads only those, with no value ever printed, to `FACTORY_SANDBOX_ENV` |
+| Merge the setup pull request | Switches the factory on |
+
+All the questions come first, in one message, so you can walk away afterwards. They are:
+
+1. Which coding tool to use.
+2. Whether to turn on the local learning hook (see [Self-Improvement](Self-Improvement.md)).
+3. Which test-only secrets to upload, if there are `.env` files. Only the names are shown.
+4. Whether to create the GitHub App now, if it is missing.
+5. A monthly budget, but only for API-key plans. Subscriptions skip it.
+6. Whether to run straight through, and whether to land large cleanups as small separate pull requests that merge themselves when they are green (the default).
+
+Any step that needs a click in a browser is started in the background. The skill gives you the link, asks you to confirm when you are done, and then checks on GitHub that it worked.
+
+## The steps
+
+### 1. Connect (while you are at the keyboard)
+
+- `bsf connect` finds your coding tool, sets `harness` in `factory.yaml`, stores the login as `FACTORY_HARNESS_AUTH` and runs a small test against the tool. If the tool is installed on your computer and the test fails, it stops with exit code 1.
+- For a Claude Code subscription, you run `claude setup-token` yourself and save the result with `gh secret set FACTORY_HARNESS_AUTH`. The factory never copies your laptop's own login, because that login would be revoked the next time your laptop refreshes it.
+- `bsf setup-app --repo OWNER/NAME` prints one localhost link. You open it, click **Create GitHub App**, then **Install**. The app asks for no `workflows` permission on purpose, so it can never edit your gates. A second visit to the link does not create a second app.
+- `init-data-refs` creates the two hidden branches (`refs/factory/data` and `refs/factory/media`). It leaves existing records alone.
+- `env-screen --list-only` shows variable names from `.env` files and flags keys that look live. `env-screen --upload` uploads the ones you approved.
+
+When all of this is checked on GitHub, the skill tells you that you can walk away.
+
+### 2. Assess
+
+The skill reads the repository: languages, frameworks, package managers, build, test, lint and type commands, existing CI (which it leaves alone), the folder layout, and the patterns most of the code already follows. It reads rule files such as `AGENTS.md` and `CONTRIBUTING.md`. It also looks for past corrections, which become guardrails:
+
+- With your approval, it reads your past coding-agent sessions for this folder through memex and picks out the times you corrected an agent.
+- It reads recent revert and fix history.
+
+A correction that is specific and repeated becomes an active guardrail. An uncertain one becomes a `proposed` entry that waits for you on the dashboard.
+
+### 3. Build and prove the sandbox
+
+The sandbox is the recipe for running your repository: `.factory/sandbox/sandbox.json` (schema `sandbox/2`) and a short guide, `.factory/sandbox/how-to-verify.md`, that tells the verifier how to prove a change in this repository. What the sandbox is is described in [The Sandbox](<The Sandbox.md>).
+
+The recipe names the runner to use, the setup commands, any services (databases, caches) and app processes to start, the checks (the repository's own lint, build and test commands), the environment variables, and the folders to cache.
+
+The skill then proves it for real with `bsf doctor` and `bsf sandbox prove`, which set up the sandbox, start the services, run every check and start the daemons. A fast liveness probe of about 5 seconds stops a stuck container engine from stalling setup. If the local computer cannot run the target runner (a different operating system, a missing engine), the skill pushes `factory/install` and the `setup-proof` job in `factory-check.yml` proves the recipe on the real GitHub runner. If two proofs in a row fail with the same error, the skill stops and reads the full log before it tries again.
+
+After setup, the sandbox is started again every day, and on any push that changes its recipe, by `factory-schedule.yml`. If it does not start, a repair run fixes the recipe by itself. When a run starts the sandbox, each setup step shows up live, so a long step never looks frozen.
+
+### 4. Write the guardrails
+
+The skill writes a real set of rules, not a token one, into `.factory/guardrails/guardrails.yaml`. The four kinds, and how each is checked, are in [Guardrails](Guardrails.md). Static rules and formal proofs come first. Every formal rule must carry a seeded bug that it catches. Prose rules are the last resort. If the repository has no linter or formatter at all, setup adds the smallest standard ones and says so in the pull request.
+
+`bsf guardrails sync` checks the file and writes `.factory/guardrails/GUARDRAILS.md`.
+
+### 5. Bring the code to zero
+
+The factory starts clean. The skill fixes every violation of every kind before switching on.
+
+- **Small cleanup (20 files or fewer):** it all goes in the setup pull request, in separate commits: the factory files, a formatting commit (which can be listed in `.git-blame-ignore-revs`), and the fixes.
+- **Large cleanup (more than 20 files):** by default the skill lands the cleanup first as small pull requests off the default branch. Formatting comes first, then one rule or area at a time with at most 20 files each. Each one merges only when your own CI and `bsf check-local` pass. Then `factory/install` is rebased, so the setup pull request holds only the factory's files.
+
+### 6. Prove it and switch it on
+
+Before it opens the setup pull request, the skill needs all of these to pass:
+
+- `bsf doctor --verify-remote`: the definition, sandbox and guardrails files are valid, and GitHub has the app ID, the app key and the harness login.
+- `bsf check-local`: the sandbox checks and guardrails pass.
+- A real set of active guardrails, with a fresh `GUARDRAILS.md`.
+- The `setup-proof` job on `factory/install` is green. It installs your coding tool on the real runner, makes a real model call, and runs `bsf doctor` and `bsf sandbox prove`.
+
+If any of these fails, there is no setup pull request. The skill finds the real cause and fixes it, or tells you the one thing you need to do.
+
+Then it opens the setup pull request with a plain description (what is set up, what was fixed, what ran and passed), and gives you the link and your dashboard link. Merging switches the factory on.
+
+## What is on after you merge
+
+`factory-schedule.yml` runs five jobs (see [Architecture](Architecture.md)). The runner finds each job by the position of its time in the file, so you can move a time without changing the job.
+
+| Job | When (default) | What it does |
+| --- | --- | --- |
+| `garden` | Daily, 06:00 UTC | Opens a cleanup (gardening) item for new drift |
+| `harden` | Every second day, 08:00 UTC | Turns new corrections and failures into guardrails |
+| `upgrade` | Daily | Opens a pull request that upgrades the factory, and merges it once its checks pass |
+| `sandbox` | Daily, 05:30 UTC | Starts the sandbox and repairs it if it will not start |
+| `resume` | Hourly | Carries on any work that stopped for a usage limit |
+
+Every auto-merge setting starts off. A person approves each draft pull request until they turn auto-merge on, per pipeline, from the dashboard.
+
+## Later changes
+
+You never edit a definition file. Settings change from the dashboard's Factory page, or by asking the Chief of Staff, which proposes an edit that opens a pull request.
+
+## Upgrade, repair, uninstall
+
+- **Upgrade:** the daily `upgrade` job opens the pull request. `npx build-software-factory upgrade` does the same by hand. It replaces the runner, prompts and workflows, and keeps your definition, sandbox recipe and guardrails. A release that changes workflow files needs one click on the dashboard's Update button, because GitHub does not let the factory's app change workflows.
+- **Repair:** run `bsf doctor --verify-remote` first. Then, as needed: `bsf connect --refresh` for an expired login, `setup-app` for a missing app, `init-data-refs` for missing branches, `bsf guardrails sync` for a stale `GUARDRAILS.md`, and `bsf local-hook --uninstall` then `--install` for a broken hook.
+- **Uninstall:** `npx build-software-factory uninstall` removes `.factory/`, the `factory-*` workflows, the factory's block in `AGENTS.md` and similar files, and the local hooks.
+
+## When something fails during setup
+
+| Failure | What happens |
+| --- | --- |
+| The sandbox will not build or start | Setup stops, shows the failing step, fixes the recipe, and tries again. It does not go on. |
+| Code violates a rule it cannot fix cleanly | The skill fixes it in a separate commit or cleanup pull request. It does not hide a violation to leave for later. |
+| App creation is abandoned | The link keeps working for an hour. Run `setup-app` again. |
+| A browser step was not finished | The skill re-checks GitHub and asks again. It never assumes it worked. |

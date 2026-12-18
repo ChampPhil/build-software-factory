@@ -28,4 +28,4 @@ A change to `.factory/definition/**` or the guardrails by any pipeline other tha
 
 ## Pipelines know about each other
 
-Before a pipeline starts it looks at the work already open, so gardening does not start a second tidy while one runs, and hardening does not start while one is queued. Overlapping changes are handled by the conflict pipeline, not by locks.
+Before a pipeline starts it looks at the work already open, so gardening does not start a second tidy while one runs, and hardening does not start while one is queued. Overlapping changes are handled by the conflict pipeline, not by locks. Work that is built on an unmerged pull request opens its own pull request against that branch (see [The Merge Queue](The%20Merge%20Queue.md)).
