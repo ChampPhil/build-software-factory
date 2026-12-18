@@ -45,11 +45,14 @@ import type {
   ChatDoc,
   ChatTurn,
   LiveDoc,
+  ChatOperation,
   PipelineResultCard,
+  ProofMedia,
   ProposedDefinitionEdit,
   ProposedSpec,
   StateChatSummary,
   WorkItemDoc,
+  WorkItemStatus,
 } from "@bsf/shared";
 import { isStoppedStatus } from "@bsf/shared";
 import { useApp } from "@/components/app";
@@ -62,7 +65,9 @@ import { lineText } from "@/components/live-feed";
 import { TrajectoryDrawer } from "@/components/trajectory-drawer";
 import { Diagram } from "@/components/diagram";
 import { JsxSandbox } from "@/components/jsx-sandbox";
-import { checkWords, guardrailsRan } from "@/lib/run-words";
+import { checksLine, clampSummary, fileSize, groupProof, resultHeadline } from "@/lib/result-card";
+import { OperationRefused, runOperation, type OperationWorld } from "@/lib/chat-operations";
+import { OperationList } from "@/components/chat-operations";
 import type { GitHubClient } from "@/lib/github";
 
 const STARTERS = [
@@ -536,10 +541,65 @@ function LivePipelineCard({
   );
 }
 
+function ProofThumb({ client, media, onLightbox }: { readonly client: GitHubClient | null; readonly media: ProofMedia; readonly onLightbox: (url: string, name: string) => void }) {
+  const url = useMediaBlobUrl(client, media.path);
+  if (media.kind === "video") {
+    return (
+      <div className="chat-thumb video" title={media.caption ?? media.name}>
+        {url ? <video controls playsInline preload="metadata" src={url} /> : <span className="chat-thumb-wait" />}
+      </div>
+    );
+  }
+  return (
+    <button type="button" className="chat-thumb" title={media.caption ?? media.name} disabled={!url} onClick={() => url && onLightbox(url, media.name)}>
+      {url ? <img src={url} alt={media.caption ?? media.name} /> : <span className="chat-thumb-wait" />}
+    </button>
+  );
+}
+
+function ProofFiles({ client, files }: { readonly client: GitHubClient | null; readonly files: readonly ProofMedia[] }) {
+  const [open, setOpen] = useState(false);
+  const save = async (m: ProofMedia): Promise<void> => {
+    const blob = client ? await client.mediaFile(m.path).catch(() => null) : null;
+    if (!blob) return;
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = m.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  };
+  if (files.length === 0) return null;
+  return (
+    <div className="chat-files">
+      <button type="button" className="chat-files-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        {files.length === 1 ? "1 file" : `${files.length} files`}
+        <span className="muted"> · logs and notes from the run</span>
+      </button>
+      {open && (
+        <ul className="chat-files-list">
+          {files.map((m) => (
+            <li key={m.path}>
+              <FileText size={14} aria-hidden="true" />
+              <span className="chat-files-name" title={m.caption ?? m.name}>{m.name}</span>
+              {fileSize(m.size) !== null && <span className="muted">{fileSize(m.size)}</span>}
+              <button type="button" className="link small" onClick={() => void save(m)}>Download</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PipelineResultView({
   client,
   result,
+  status,
   billingMode,
+  world,
+  demo,
   onOpenXray,
   onQuickReply,
   onLightbox,
@@ -547,68 +607,124 @@ function PipelineResultView({
 }: {
   readonly client: GitHubClient | null;
   readonly result: PipelineResultCard;
+  /** Where the request stands now, so a merged or dropped one stops offering actions. */
+  readonly status: WorkItemStatus | undefined;
   /** The request is waiting for a usage limit now. */
   readonly paused?: boolean;
   readonly billingMode?: string | null | undefined;
+  readonly world: OperationWorld | null;
+  readonly demo: boolean;
   readonly onOpenXray: () => void;
   readonly onQuickReply: (prompt: string) => void;
   readonly onLightbox: (url: string, name: string) => void;
 }) {
-  const gates = result.gates;
+  const checks = checksLine(result.gates);
   const durationLabel = dur(result.duration_sec);
+  const headline = resultHeadline(result, status, paused === true);
+  const { seen, files } = groupProof(result.media);
+  const summary = useMemo(() => clampSummary(result.summary), [result.summary]);
+  const [moreSummary, setMoreSummary] = useState(false);
+  const [moreChecks, setMoreChecks] = useState(false);
+  const [asking, setAsking] = useState<"merge" | "changes" | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
+
+  const open = status === "pr_open" && result.outcome === "passed" && result.pr != null && paused !== true;
+  const canRetry = (result.outcome === "failed" || result.outcome === "escalated" || result.outcome === "blocked") && status !== "dropped" && status !== "merged" && status !== "running" && status !== "queued" && paused !== true;
+
+  const act = async (what: string, op: ChatOperation): Promise<void> => {
+    if (world === null || demo) return;
+    setBusy(true);
+    try {
+      setSaid({ ok: true, text: await runOperation(`result:${result.run_id}:${what}`, op, world) });
+      setAsking(null);
+      setNote("");
+    } catch (err) {
+      setSaid({ ok: false, text: err instanceof OperationRefused ? err.message : `GitHub said no: ${err instanceof Error ? err.message.slice(0, 160) : "something went wrong"}.` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className={`chat-result-card res-${result.outcome}`}>
-      <div className="chat-run-top">
-        <div className="chat-run-title">
-          <span className={`chat-status-dot st-${result.outcome === "passed" ? "pr_open" : result.outcome}`} />
-          <strong>{result.title}</strong>
-          <span className="chat-pipe-badge">{result.pipeline.replace("_", " ")}</span>
-        </div>
-        <div className="chat-run-meta">
-          <span>{formatCost(result.cost_usd, billingMode, { compact: true })}{durationLabel ? ` · ${durationLabel}` : ""}</span>
-          {result.pr && (
-            <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}&tab=pr`} className="chat-pr-link">
-              <GitPullRequest size={14} /> PR #{result.pr}
-            </Link>
-          )}
-          <button type="button" className="link small" onClick={onOpenXray}>Run log</button>
-        </div>
+      <div className="chat-result-head">
+        <span className={`chat-status-dot st-${result.outcome === "passed" ? "pr_open" : result.outcome}`} />
+        <strong>{headline}</strong>
+      </div>
+      <div className="chat-result-title">
+        <span>{result.title}</span>
+        <span className="chat-pipe-badge">{result.pipeline.replace("_", " ")}</span>
+      </div>
+      <div className="chat-result-quiet">
+        {result.pr && (
+          <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}&tab=pr`} className="chat-pr-link">
+            <GitPullRequest size={13} /> PR #{result.pr}
+          </Link>
+        )}
+        <span>{formatCost(result.cost_usd, billingMode, { compact: true })}{durationLabel ? ` · ${durationLabel}` : ""}</span>
+        <button type="button" className="link small" onClick={onOpenXray}>Run log</button>
       </div>
 
-      <div className="chat-gate-row">
-        {guardrailsRan(gates).length === 0 && gates.verifier === "skip" ? (
-          <span className="chat-gate g-skip">Checks did not run yet</span>
-        ) : (
-          <>
-            <span className={`chat-gate g-${gates.verifier === "pass" ? "pass" : gates.verifier === "skip" ? "skip" : "fail"}`}>Check: {checkWords(gates.verifier)}</span>
-            {guardrailsRan(gates).map((s) => (
-              <span key={s.label} className={`chat-gate g-${s.tone}`}>{s.label}: {s.result}</span>
-            ))}
-          </>
+      <div className={`chat-checks tone-${checks.tone}`}>
+        <span className="chat-checks-line">{checks.tone === "pass" ? <Check size={14} /> : checks.tone === "fail" ? <X size={14} /> : null}{checks.line}</span>
+        {checks.each.length > 1 && (
+          <button type="button" className="link small" aria-expanded={moreChecks} onClick={() => setMoreChecks((m) => !m)}>{moreChecks ? "Hide" : "Details"}</button>
         )}
       </div>
-
-      {result.summary && <p className="chat-result-summary">{result.summary.replace(/\.{2,}/g, ".")}</p>}
-
-      {result.media && result.media.length > 0 && (
-        <div className="chat-artifacts-grid">
-          {result.media.slice(0, 4).map((m) => (
-            <MediaArtifactCard
-              key={m.path}
-              client={client}
-              compact
-              onLightbox={onLightbox}
-              item={{
-                name: m.name,
-                mime: m.kind === "video" ? "video/webm" : m.kind === "image" ? "image/png" : "text/plain",
-                size: 0,
-                path: m.path,
-                kind: m.kind === "video" ? "video" : m.kind === "image" || m.kind === "svg" ? "image" : "document",
-              }}
-            />
-          ))}
+      {moreChecks && (
+        <div className="chat-gate-row">
+          {checks.each.map((c) => <span key={c.label} className={`chat-gate g-${c.tone}`}>{c.label}: {c.result}</span>)}
         </div>
       )}
+
+      {result.summary.trim() !== "" && (
+        <div className="chat-result-summary">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{moreSummary ? result.summary : summary.short}</ReactMarkdown>
+          {summary.more && (
+            <button type="button" className="link small" onClick={() => setMoreSummary((m) => !m)}>{moreSummary ? "Show less" : "Show more"}</button>
+          )}
+        </div>
+      )}
+
+      {seen.length > 0 && (
+        <div className="chat-thumbs">
+          {seen.slice(0, 6).map((m) => <ProofThumb key={m.path} client={client} media={m} onLightbox={onLightbox} />)}
+          {seen.length > 6 && <span className="muted small">+{seen.length - 6} more in the run log</span>}
+        </div>
+      )}
+      <ProofFiles client={client} files={files} />
+
+      {(open || canRetry) && (
+        <div className="chat-result-actions">
+          {open && (
+            <>
+              <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}&tab=pr`} className="btn small">Review the changes</Link>
+              <button type="button" className="btn small" disabled={busy || demo} onClick={() => { setAsking(asking === "changes" ? null : "changes"); setSaid(null); }}>Request changes</button>
+              <button type="button" className="btn go small" disabled={busy || demo} onClick={() => { setAsking(asking === "merge" ? null : "merge"); setSaid(null); }}>Merge</button>
+            </>
+          )}
+          {canRetry && <button type="button" className="btn go small" disabled={busy || demo} onClick={() => void act("retry", { op: "retry_request", work_item: result.work_item_id })}>Try again</button>}
+        </div>
+      )}
+      {asking === "merge" && result.pr != null && (
+        <div className="chat-result-ask">
+          <span>Merge PR #{result.pr} into the main branch? This cannot be undone.</span>
+          <button type="button" className="btn go small" disabled={busy} onClick={() => void act("merge", { op: "merge_pr", pr: result.pr as number })}>{busy ? "Merging…" : "Yes, merge"}</button>
+          <button type="button" className="chat-qr-btn" onClick={() => setAsking(null)}>Cancel</button>
+        </div>
+      )}
+      {asking === "changes" && result.pr != null && (
+        <div className="chat-result-ask col">
+          <textarea className="field" rows={2} value={note} placeholder="What should change?" aria-label="What should change" onChange={(e) => setNote(e.target.value)} />
+          <div className="row">
+            <button type="button" className="btn go small" disabled={busy || note.trim() === ""} onClick={() => void act("changes", { op: "request_changes", pr: result.pr as number, body: note.trim() })}>{busy ? "Sending…" : "Send"}</button>
+            <button type="button" className="chat-qr-btn" onClick={() => setAsking(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {said !== null && <p className={`chat-result-said ${said.ok ? "ok" : "bad"}`} role="status">{said.text}</p>}
 
       <div className="chat-quick-replies">
         <button type="button" className="chat-qr-btn" onClick={() => onQuickReply(`Review the result of "${result.title}"${result.pr ? ` (PR #${result.pr})` : ""} and tell me what we should do next.`)}>
@@ -1055,6 +1171,12 @@ export function ChatWorkspace() {
     }
   };
 
+  const liveForOperations = app.live.state === "ready" ? app.live.data : null;
+  const operationWorld: OperationWorld | null = useMemo(
+    () => (client ? { client, state: state ?? null, live: liveForOperations ?? [] } : null),
+    [client, state, liveForOperations],
+  );
+
   const mergedChats = useMemo(
     () => mergeOptimisticChats(state?.recent_chats ?? [], optimisticChats),
     [state, optimisticChats],
@@ -1329,10 +1451,16 @@ export function ChatWorkspace() {
                                 : {})}
                             />
                           )}
+                          {turn.operations && turn.operations.length > 0 && (
+                            <OperationList turnId={turn.id} turnAt={turn.at} operations={turn.operations} world={operationWorld} demo={app.demo} />
+                          )}
                           {turn.pipeline_result && (
                             <PipelineResultView
                               client={client}
                               result={turn.pipeline_result}
+                              status={state?.open_items.find((i) => i.id === turn.pipeline_result!.work_item_id)?.status}
+                              world={operationWorld}
+                              demo={app.demo}
                               paused={isPausedItem(state?.open_items.find((i) => i.id === turn.pipeline_result!.work_item_id))}
                               billingMode={
                                 state?.recent_runs.find((r) => r.id === turn.pipeline_result!.run_id)?.billing_mode ??

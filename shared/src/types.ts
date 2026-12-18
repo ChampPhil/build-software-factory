@@ -3,6 +3,8 @@
  * Shared across @bsf/runner and @bsf/dashboard, matching the JSON schemas in /schema.
  */
 
+import type { ChatOperation } from "./operations.js";
+
 export type Pipeline = "product_work" | "gardening" | "hardening" | "definition" | "conflict";
 
 export type GateVerdict = "pass" | "fail" | "skip" | "blocked";
@@ -306,6 +308,8 @@ export interface ChatTurn {
   readonly artifacts?: readonly ChatAttachment[];
   readonly pipeline_result?: PipelineResultCard;
   readonly proposed_definition_edit?: ProposedDefinitionEdit;
+  /** What the chief asks to be done for the person (comment, merge, stop...). The person's browser carries these out. */
+  readonly operations?: readonly ChatOperation[];
 }
 
 export interface ChatDoc {
@@ -408,6 +412,8 @@ export interface ProofMedia {
   readonly path: string;
   readonly role: "builder" | "verifier" | "presenter";
   readonly caption?: string;
+  /** Bytes, so a card can say how big the file is. */
+  readonly size?: number;
 }
 
 export interface GateSummary {

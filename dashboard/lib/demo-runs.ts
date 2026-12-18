@@ -187,3 +187,60 @@ export function withDemoPauses(data: Readonly<Record<string, unknown>>, now: num
     ...chats,
   };
 }
+
+/* ------------------------------------------------------------ finished work and the actions the chief asks for */
+
+const DONE_CHAT = "chat_demo_finished";
+const DONE_ITEM = "wi-0200";
+
+/**
+ * One finished request, as the chat shows it: the result card (summary, checks, a screenshot and some logs) with its
+ * pull request open, and a reply of the chief's that asks for a merge and posts a comment.
+ */
+export function withDemoFinished(data: Readonly<Record<string, unknown>>, now: number): Record<string, unknown> {
+  const state = data["state.json"] as StateDoc;
+  const title = "Max users cap with waitlist right after brand crawl";
+  const item: WorkItemDoc = {
+    schema: "work-item/2", id: DONE_ITEM, pipeline: "product_work", status: "pr_open", title, chat_id: DONE_CHAT,
+    issue: 213, pr: 214, branch: `factory/${DONE_ITEM}`, spec_markdown: "", spec_version: 1, agreed_at: iso(now - 70 * MIN), attempts: 1,
+    spent_usd: 5.97, blocked_reason: null, waiting: null, created_at: iso(now - 70 * MIN), updated_at: iso(now - 5 * MIN),
+  };
+  const chat: ChatDoc = {
+    schema: "chat/1", id: DONE_CHAT, title, created_at: iso(now - 70 * MIN), updated_at: iso(now - MIN), spent_usd: 0.4,
+    turns: [
+      { id: "t1", role: "user", actor: "maya", at: iso(now - 70 * MIN), text: "Add a cap on how many people can sign up, with a waitlist. Go ahead and build it." },
+      { id: "t2", role: "assistant", actor: "factory", at: iso(now - 69 * MIN), text: "Started the work.", launched_work_item: DONE_ITEM },
+      {
+        id: "t3", role: "assistant", actor: "factory-pipeline", at: iso(now - 5 * MIN), text: `**${title}** (PR #214) is ready.`,
+        pipeline_result: {
+          work_item_id: DONE_ITEM, run_id: "run-0200", pipeline: "product_work", title, outcome: "passed", pr: 214,
+          gates: { static: "pass", formal: "pass", prose: "pass", verifier: "pass" }, cost_usd: 5.97, duration_sec: 3660,
+          summary: "With `WAITLIST_ENABLED` on, new people who finish sign-up past the cap join a waitlist and see a short note.\n\n- **Who counts:** only people who finished sign-up. Trial visitors who only looked around do not count, and existing owners are never blocked.\n- **Settings:** `WAITLIST_ENABLED` (on or off, default off) and `MAX_USERS` (a whole number). Both are explained in the README.\n- **Off by default:** with `WAITLIST_ENABLED` off, nothing changes.\n- **Tests:** the new rules are covered, and the full suite passes.",
+          media: [
+            { name: "fixture-390-1-loading.png", kind: "image", path: "runs/run-0200/media/loading.png", role: "builder", size: 48_200 },
+            { name: "api-transcript-cap-full.txt", kind: "text", path: "runs/run-0200/media/a.txt", role: "builder", size: 2_340 },
+            { name: "api-transcript-cap-off.txt", kind: "text", path: "runs/run-0200/media/b.txt", role: "builder", size: 1_980 },
+            { name: "check-local.txt", kind: "text", path: "runs/run-0200/media/c.txt", role: "verifier", size: 6_120 },
+          ],
+        },
+      },
+      {
+        id: "t4", role: "assistant", actor: "chief-of-staff", at: iso(now - MIN), text: "The checks all passed. I can tell the team it is ready and merge it for you. Merging cannot be undone, so it waits for your tap.",
+        operations: [
+          { op: "comment", number: 213, body: "The waitlist cap is built and checked. PR #214 is ready for review." },
+          { op: "merge_pr", pr: 214 },
+        ],
+      },
+    ],
+  };
+  return {
+    ...data,
+    "state.json": {
+      ...state,
+      open_items: [...state.open_items, item],
+      recent_chats: [{ id: DONE_CHAT, title, updated_at: iso(now - MIN), spent_usd: 0.4, active_work_item: DONE_ITEM }, ...state.recent_chats],
+    },
+    [`items/${DONE_ITEM}.json`]: item,
+    [`chats/${DONE_CHAT}.json`]: chat,
+  };
+}

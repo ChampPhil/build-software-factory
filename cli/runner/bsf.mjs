@@ -4685,7 +4685,7 @@ var require_core = __commonJS({
       errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors || errors.length === 0)
           return "No errors";
-        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text, msg) => text + separator + msg);
+        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -9050,14 +9050,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text2;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text2.length <= endStep)
+        return text2;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -9074,14 +9074,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text2, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text2[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text2[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -9098,12 +9098,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text2, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text2[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -9115,12 +9115,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text2[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text2;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -9135,39 +9135,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text2;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text2.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text2.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text2.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text2[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text2.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text2, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text2[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text2[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text2[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text2[start];
         }
       }
       return end;
@@ -15555,13 +15555,13 @@ function execWithInput(file, args, opts) {
     child.stdin.end(opts.input);
   });
 }
-function rateLimited(text) {
-  if (/secondary rate limit|abuse detection/i.test(text)) return "secondary";
-  if (/API rate limit exceeded/i.test(text)) return "primary";
+function rateLimited(text2) {
+  if (/secondary rate limit|abuse detection/i.test(text2)) return "secondary";
+  if (/API rate limit exceeded/i.test(text2)) return "primary";
   return null;
 }
-function transientServerError(text) {
-  return /\(HTTP (500|502|503|504)\)|\bHTTP (500|502|503|504)\b/.test(text);
+function transientServerError(text2) {
+  return /\(HTTP (500|502|503|504)\)|\bHTTP (500|502|503|504)\b/.test(text2);
 }
 function safeToRepeat(args) {
   const at = args.findIndex((a) => a === "-X" || a === "--method");
@@ -15584,10 +15584,10 @@ ${detail}`);
   detail;
 };
 function parseConditional(raw) {
-  const text = raw.replace(/\r\n/g, "\n");
-  const split = text.indexOf("\n\n");
-  const head = split < 0 ? text : text.slice(0, split);
-  const body = split < 0 ? "" : text.slice(split + 2).trim();
+  const text2 = raw.replace(/\r\n/g, "\n");
+  const split = text2.indexOf("\n\n");
+  const head = split < 0 ? text2 : text2.slice(0, split);
+  const body = split < 0 ? "" : text2.slice(split + 2).trim();
   const lines = head.split("\n");
   const status = Number(/\s(\d{3})\s?/.exec(lines[0] ?? "")?.[1] ?? 0);
   const header = (name) => {
@@ -15774,8 +15774,8 @@ var GitHub = class {
     if (body !== void 0) args.push("--input", "-");
     try {
       const { stdout: stdout2 } = await this.exec(args, body === void 0 ? "" : JSON.stringify(body), 16 * 1024 * 1024);
-      const text = String(stdout2).trim();
-      return text === "" ? {} : JSON.parse(text);
+      const text2 = String(stdout2).trim();
+      return text2 === "" ? {} : JSON.parse(text2);
     } catch (err) {
       throw new GitHubError(path2, errText(err));
     }
@@ -15931,8 +15931,8 @@ function formatSpecBlock(id, spec) {
     `<!-- /bsf:spec -->`
   ].join("\n");
 }
-function parseSlashCommand(text) {
-  const first = text.trim().split(/\r?\n/)[0]?.trim() ?? "";
+function parseSlashCommand(text2) {
+  const first = text2.trim().split(/\r?\n/)[0]?.trim() ?? "";
   if (/^\/retry\b/i.test(first))
     return { kind: "retry" };
   if (/^\/stop\b/i.test(first))
@@ -15954,10 +15954,10 @@ function cronsOf(workflowText) {
   return cronSlots(workflowText).filter((c) => c !== null);
 }
 function renderShippedFile(shipped, opts) {
-  let text = shipped.replaceAll("__RUNNER_REPO__", opts.upstream).replaceAll("__DEFAULT_BRANCH__", opts.defaultBranch);
-  const shippedCrons = cronsOf(text);
+  let text2 = shipped.replaceAll("__RUNNER_REPO__", opts.upstream).replaceAll("__DEFAULT_BRANCH__", opts.defaultBranch);
+  const shippedCrons = cronsOf(text2);
   if (shippedCrons.length === 0 || typeof opts.current !== "string")
-    return text;
+    return text2;
   const kept = cronSlots(opts.current);
   const swap = /* @__PURE__ */ new Map();
   shippedCrons.forEach((def, i) => {
@@ -15966,10 +15966,10 @@ function renderShippedFile(shipped, opts) {
       swap.set(def, mine);
   });
   if (swap.size === 0)
-    return text;
+    return text2;
   const pattern = new RegExp([...swap.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
-  text = text.replace(new RegExp(`(["'])(${pattern.source})\\1`, "g"), (_m, q, t) => `${q}${swap.get(t) ?? t}${q}`);
-  return text;
+  text2 = text2.replace(new RegExp(`(["'])(${pattern.source})\\1`, "g"), (_m, q, t) => `${q}${swap.get(t) ?? t}${q}`);
+  return text2;
 }
 function compareVersions(a, b) {
   const parts = (v) => (/(\d+)\.(\d+)\.(\d+)/.exec(v) ?? ["", "0", "0", "0"]).slice(1).map(Number);
@@ -16009,11 +16009,11 @@ function pausedDueAt(item) {
 }
 
 // ../node_modules/@bsf/shared/dist/plain-text.js
-function stripMarkdown(text) {
-  return text.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
+function stripMarkdown(text2) {
+  return text2.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)[*_]{1,2}([^*_\n]+)[*_]{1,2}(?=\s|$)/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\s+/g, " ").trim();
 }
-function looksTechnical(text) {
-  return /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text) || /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text) || /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text) || /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text) || /[|&;]{1,2}\s*\S/.test(text) || /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text);
+function looksTechnical(text2) {
+  return /(^|\s)(--?[a-z][\w-]*)(=|\s|$)/i.test(text2) || /\b[A-Z][A-Z0-9_]{2,}=\S/.test(text2) || /\b(docker|npm|npx|pnpm|yarn|pip|git|curl|bash|sh|node|python|make|cargo|go)\s+(run|install|ci|exec|build|test|pull|push|clone|-)/i.test(text2) || /Command failed|exited with code|exit status|ENOENT|EACCES|ECONNREFUSED|stack trace|at \S+ \(.+:\d+:\d+\)|\bTraceback\b/.test(text2) || /[|&;]{1,2}\s*\S/.test(text2) || /(?:^|\s)(?:\/|[A-Za-z]:\\)[\w./\\-]{6,}/.test(text2);
 }
 
 // ../node_modules/@bsf/shared/dist/price-age.js
@@ -16023,6 +16023,128 @@ var PRICE_STALE_DAYS = 14;
 var NO_DOLLAR_CAP_NOTICE = "This tool signs in with a subscription, so the factory can't stop it at a dollar amount. Each run is stopped by its time limit, and your plan's own limits apply.";
 function hasNoDollarCap(billingMode) {
   return billingMode === "subscription" || billingMode === "credits";
+}
+
+// ../node_modules/@bsf/shared/dist/operations.js
+var MAX_OPERATIONS_PER_REPLY = 5;
+var MAX_TEXT = 4e3;
+var WORK_ITEM = /^wi_[0-9A-HJKMNP-TV-Z]{26}$/;
+var RUN_ID = /^run_[0-9A-HJKMNP-TV-Z]{26}$/;
+var positiveInt = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1e7 ? v : null;
+var text = (v) => typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, MAX_TEXT) : null;
+function parseChatOperations(raw) {
+  const operations = [];
+  const rejected = [];
+  if (!Array.isArray(raw))
+    return { operations, rejected: ["operations was not a list"] };
+  for (const item of raw.slice(0, MAX_OPERATIONS_PER_REPLY)) {
+    const o = typeof item === "object" && item !== null ? item : {};
+    const name = o["op"];
+    const bad = (why) => {
+      rejected.push(`${typeof name === "string" ? name : "an action"}: ${why}`);
+    };
+    switch (name) {
+      case "comment": {
+        const number = positiveInt(o["number"]);
+        const body = text(o["body"]);
+        if (number === null || body === null) {
+          bad("needs a number and a message");
+          break;
+        }
+        operations.push({ op: "comment", number, body });
+        break;
+      }
+      case "request_changes": {
+        const pr = positiveInt(o["pr"]);
+        const body = text(o["body"]);
+        if (pr === null || body === null) {
+          bad("needs a pull request number and what to change");
+          break;
+        }
+        operations.push({ op: "request_changes", pr, body });
+        break;
+      }
+      case "steer": {
+        const note = text(o["note"]);
+        if (typeof o["run_id"] !== "string" || !RUN_ID.test(o["run_id"]) || note === null) {
+          bad("needs a run id and a note");
+          break;
+        }
+        operations.push({ op: "steer", run_id: o["run_id"], note });
+        break;
+      }
+      case "approve_pr": {
+        const pr = positiveInt(o["pr"]);
+        if (pr === null) {
+          bad("needs a pull request number");
+          break;
+        }
+        const body = text(o["body"]);
+        operations.push(body === null ? { op: "approve_pr", pr } : { op: "approve_pr", pr, body });
+        break;
+      }
+      case "merge_pr": {
+        const pr = positiveInt(o["pr"]);
+        if (pr === null) {
+          bad("needs a pull request number");
+          break;
+        }
+        const m = o["method"];
+        operations.push(m === "merge" || m === "rebase" || m === "squash" ? { op: "merge_pr", pr, method: m } : { op: "merge_pr", pr });
+        break;
+      }
+      case "drop_request": {
+        const why = text(o["why"]);
+        if (typeof o["work_item"] !== "string" || !WORK_ITEM.test(o["work_item"]) || why === null) {
+          bad("needs a request id and a reason");
+          break;
+        }
+        operations.push({ op: "drop_request", work_item: o["work_item"], why });
+        break;
+      }
+      case "stop_run":
+      case "retry_request":
+      case "resume_request":
+      case "rerun_checks": {
+        if (typeof o["work_item"] !== "string" || !WORK_ITEM.test(o["work_item"])) {
+          bad("needs a request id");
+          break;
+        }
+        operations.push({ op: name, work_item: o["work_item"] });
+        break;
+      }
+      default:
+        bad("not something the chief can do");
+    }
+  }
+  if (raw.length > MAX_OPERATIONS_PER_REPLY)
+    rejected.push(`only the first ${MAX_OPERATIONS_PER_REPLY} actions were kept`);
+  return { operations, rejected };
+}
+function describeOperation(op, what) {
+  const target = what === void 0 || what === "" ? null : what;
+  switch (op.op) {
+    case "comment":
+      return `Post a comment on #${op.number}`;
+    case "request_changes":
+      return `Ask for changes on pull request #${op.pr}`;
+    case "steer":
+      return "Send a note to the running work";
+    case "approve_pr":
+      return `Approve pull request #${op.pr}`;
+    case "merge_pr":
+      return `Merge pull request #${op.pr}`;
+    case "stop_run":
+      return target === null ? "Stop the work that is running" : `Stop "${target}"`;
+    case "drop_request":
+      return target === null ? "Drop this request and close its pull request" : `Drop "${target}" and close its pull request`;
+    case "retry_request":
+      return target === null ? "Start this request again" : `Start "${target}" again`;
+    case "resume_request":
+      return target === null ? "Carry on now instead of waiting" : `Carry on with "${target}" now instead of waiting`;
+    case "rerun_checks":
+      return target === null ? "Run the failed checks again" : `Run the failed checks of "${target}" again`;
+  }
 }
 
 // src/lib/price-catalog.ts
@@ -17578,8 +17700,8 @@ import { join as join4 } from "node:path";
 import { gzipSync } from "node:zlib";
 
 // src/lib/redact.ts
-function redactValues(text, secrets) {
-  let out = text;
+function redactValues(text2, secrets) {
+  let out = text2;
   const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
   for (const v of values) out = out.split(v).join("[redacted]");
   return out;
@@ -17621,11 +17743,11 @@ function to24(hour, meridiem) {
   const pm = meridiem.toLowerCase() === "pm";
   return hour % 12 + (pm ? 12 : 0);
 }
-function parseResetClock(text, now = /* @__PURE__ */ new Date()) {
-  const zoneMatch = /\(([A-Za-z]+(?:\/[A-Za-z_+\-0-9]+)+|UTC|GMT)\)/.exec(text);
+function parseResetClock(text2, now = /* @__PURE__ */ new Date()) {
+  const zoneMatch = /\(([A-Za-z]+(?:\/[A-Za-z_+\-0-9]+)+|UTC|GMT)\)/.exec(text2);
   const timeZone = zoneMatch?.[1] ?? null;
-  const dated = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(text);
-  const clock = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(text);
+  const dated = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i.exec(text2);
+  const clock = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(text2);
   if (dated && (dated[4] !== void 0 || clock === null)) {
     const mo = MONTHS.indexOf(dated[1].toLowerCase());
     const day = Number(dated[2]);
@@ -17667,8 +17789,8 @@ function parseResetClock(text, now = /* @__PURE__ */ new Date()) {
   }
   return null;
 }
-function parseDurationMs(text) {
-  const compact = /\b(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?)?\b/i.exec(text.trim());
+function parseDurationMs(text2) {
+  const compact = /\b(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?)?\b/i.exec(text2.trim());
   if (compact && (compact[1] || compact[2] || compact[3]) && compact[0].trim() !== "") {
     return (Number(compact[1] ?? 0) * 3600 + Number(compact[2] ?? 0) * 60 + Number(compact[3] ?? 0)) * 1e3;
   }
@@ -17677,17 +17799,17 @@ function parseDurationMs(text) {
 function inFromNow(ms, now) {
   return toIso(now.getTime() + ms);
 }
-function resetFromWords(text, now) {
-  const epoch = /usage limit reached\|(\d{9,13})/i.exec(text);
+function resetFromWords(text2, now) {
+  const epoch = /usage limit reached\|(\d{9,13})/i.exec(text2);
   if (epoch) return epochToIso(Number(epoch[1]));
-  const after = /(?:reset|try again|retry)(?:s)?\s+(?:after|in)\s+((?:\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\s*)+)/i.exec(text);
+  const after = /(?:reset|try again|retry)(?:s)?\s+(?:after|in)\s+((?:\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\s*)+)/i.exec(text2);
   if (after) {
     const ms = parseDurationMs(after[1]);
     if (ms !== null) return inFromNow(ms, now);
   }
-  const delay = /retry[_ ]?(?:delay|after)["']?\s*[:=]?\s*["']?(\d+(?:\.\d+)?)\s*(s|ms)?/i.exec(text);
+  const delay = /retry[_ ]?(?:delay|after)["']?\s*[:=]?\s*["']?(\d+(?:\.\d+)?)\s*(s|ms)?/i.exec(text2);
   if (delay) return inFromNow(Number(delay[1]) * (delay[2] === "ms" ? 1 : 1e3), now);
-  const when = /(?:resets?|try again at|available again at|reset at)\s+(?:on\s+)?([^.\n|]+)/i.exec(text);
+  const when = /(?:resets?|try again at|available again at|reset at)\s+(?:on\s+)?([^.\n|]+)/i.exec(text2);
   if (when) return parseResetClock(when[1], now);
   return null;
 }
@@ -17695,14 +17817,14 @@ function epochToIso(n) {
   return toIso(n > 1e11 ? n : n * 1e3);
 }
 var GENERIC_LIMIT = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|quota (?:exceeded|exhausted)|exceeded your (?:current )?quota|too many requests|resource_exhausted|premium request allowance|\b429\b/i;
-function looksLikeLimit(text) {
-  return GENERIC_LIMIT.test(text);
+function looksLikeLimit(text2) {
+  return GENERIC_LIMIT.test(text2);
 }
-function genericLimit(text, now = /* @__PURE__ */ new Date()) {
-  if (!GENERIC_LIMIT.test(text)) return null;
-  return { resetsAt: resetFromWords(text, now) };
+function genericLimit(text2, now = /* @__PURE__ */ new Date()) {
+  if (!GENERIC_LIMIT.test(text2)) return null;
+  return { resetsAt: resetFromWords(text2, now) };
 }
-function parseClaudeLimit(facts, text, now = /* @__PURE__ */ new Date()) {
+function parseClaudeLimit(facts, text2, now = /* @__PURE__ */ new Date()) {
   if (facts.rejected) {
     const at = facts.rejected.resetsAt;
     const resetsAt = typeof at === "number" ? epochToIso(at) : typeof at === "string" && /^\d+$/.test(at) ? epochToIso(Number(at)) : typeof at === "string" ? at : null;
@@ -17711,33 +17833,33 @@ function parseClaudeLimit(facts, text, now = /* @__PURE__ */ new Date()) {
   }
   const status = facts.resultError?.status;
   const combined = `${facts.resultError?.text ?? ""}
-${text}`;
+${text2}`;
   if (/hit your (?:[\w-]+ )?limit|usage limit reached/i.test(combined)) {
     return { resetsAt: resetFromWords(combined, now), kind: "window" };
   }
   if (status === 429 || status === "429") return { resetsAt: resetFromWords(combined, now), kind: "burst" };
   return null;
 }
-function parseCodexLimit(text, now = /* @__PURE__ */ new Date()) {
-  if (/hit your usage limit|usage[_ ]limit[_ ]reached|usage limit/i.test(text)) {
-    return { resetsAt: resetFromWords(text, now), kind: "window" };
+function parseCodexLimit(text2, now = /* @__PURE__ */ new Date()) {
+  if (/hit your usage limit|usage[_ ]limit[_ ]reached|usage limit/i.test(text2)) {
+    return { resetsAt: resetFromWords(text2, now), kind: "window" };
   }
-  if (/too many requests|rate limit|\b429\b/i.test(text)) return { resetsAt: resetFromWords(text, now), kind: "burst" };
+  if (/too many requests|rate limit|\b429\b/i.test(text2)) return { resetsAt: resetFromWords(text2, now), kind: "burst" };
   return null;
 }
-function parseCopilotLimit(text, now = /* @__PURE__ */ new Date()) {
-  if (/premium request allowance|quota_exceeded|monthly (?:quota|limit|allowance)|AI credits? (?:limit|are exhausted)/i.test(text)) {
+function parseCopilotLimit(text2, now = /* @__PURE__ */ new Date()) {
+  if (/premium request allowance|quota_exceeded|monthly (?:quota|limit|allowance)|AI credits? (?:limit|are exhausted)/i.test(text2)) {
     const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
-    return { resetsAt: resetFromWords(text, now) ?? toIso(next.getTime()), kind: "window" };
+    return { resetsAt: resetFromWords(text2, now) ?? toIso(next.getTime()), kind: "window" };
   }
-  if (/too many requests|rate[ -]?limit|\b429\b/i.test(text)) return { resetsAt: resetFromWords(text, now), kind: "burst" };
+  if (/too many requests|rate[ -]?limit|\b429\b/i.test(text2)) return { resetsAt: resetFromWords(text2, now), kind: "burst" };
   return null;
 }
-function parseAntigravityLimit(text, now = /* @__PURE__ */ new Date()) {
-  if (!/resource_exhausted|quota (?:exceeded|exhausted)|exceeded your current quota|rate[ -]?limit|too many requests|\b429\b/i.test(text)) return null;
-  const perMinute = /PerMinute/i.test(text);
-  const perDay = /PerDay/i.test(text);
-  const reset = resetFromWords(text, now);
+function parseAntigravityLimit(text2, now = /* @__PURE__ */ new Date()) {
+  if (!/resource_exhausted|quota (?:exceeded|exhausted)|exceeded your current quota|rate[ -]?limit|too many requests|\b429\b/i.test(text2)) return null;
+  const perMinute = /PerMinute/i.test(text2);
+  const perDay = /PerDay/i.test(text2);
+  const reset = resetFromWords(text2, now);
   if (reset !== null) return { resetsAt: reset, kind: perMinute ? "burst" : "window" };
   if (perDay) {
     const ms = wallTimeToInstant(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, "America/Los_Angeles");
@@ -17745,18 +17867,18 @@ function parseAntigravityLimit(text, now = /* @__PURE__ */ new Date()) {
   }
   return { resetsAt: null, kind: perMinute ? "burst" : void 0 };
 }
-function limitFromText(driver, text, now = /* @__PURE__ */ new Date()) {
+function limitFromText(driver, text2, now = /* @__PURE__ */ new Date()) {
   switch (driver) {
     case "codex":
-      return parseCodexLimit(text, now) ?? genericLimit(text, now);
+      return parseCodexLimit(text2, now) ?? genericLimit(text2, now);
     case "copilot":
-      return parseCopilotLimit(text, now) ?? genericLimit(text, now);
+      return parseCopilotLimit(text2, now) ?? genericLimit(text2, now);
     case "antigravity":
-      return parseAntigravityLimit(text, now) ?? genericLimit(text, now);
+      return parseAntigravityLimit(text2, now) ?? genericLimit(text2, now);
     case "claude-code":
-      return parseClaudeLimit({}, text, now) ?? genericLimit(text, now);
+      return parseClaudeLimit({}, text2, now) ?? genericLimit(text2, now);
     default:
-      return genericLimit(text, now);
+      return genericLimit(text2, now);
   }
 }
 function resumeAt(limit2, hits, now) {
@@ -17878,12 +18000,12 @@ function parseGenericJsonEvent(rawLine, role, turn, secrets) {
     const rawTool = item["name"] ?? item["tool"] ?? item["type"];
     const toolName = typeof rawTool === "string" && rawTool.trim() ? rawTool : "tool";
     const rawDetail = typeof item["command"] === "string" ? item["command"] : typeof item["input"] === "string" ? item["input"] : item["input"] ? JSON.stringify(item["input"]) : typeof item["output"] === "string" ? item["output"] : "";
-    const text = redactValues(rawDetail, secrets).slice(0, 600);
+    const text2 = redactValues(rawDetail, secrets).slice(0, 600);
     return {
       ...sessionId ? { sessionId } : {},
       ...costUsd !== void 0 ? { costUsd } : {},
-      event: { at: now, turn, role, kind: "tool_use", tool: toolName, text },
-      live: { at: now, kind: "tool", tool: toolName, text: `${toolName}: ${text}`.slice(0, 400) }
+      event: { at: now, turn, role, kind: "tool_use", tool: toolName, text: text2 },
+      live: { at: now, kind: "tool", tool: toolName, text: `${toolName}: ${text2}`.slice(0, 400) }
     };
   }
   const candidateText = typeof obj["result"] === "string" ? obj["result"] : typeof obj["text"] === "string" ? obj["text"] : typeof obj["response"] === "string" ? obj["response"] : typeof obj["content"] === "string" ? obj["content"] : obj["part"] && typeof obj["part"]["text"] === "string" ? String(obj["part"]["text"]) : obj["item"] && typeof obj["item"]["text"] === "string" ? String(obj["item"]["text"]) : void 0;
@@ -18079,18 +18201,18 @@ Factory budget cap reached ($${runSpentUsd.toFixed(2)} of $${(opts.budgetUsd ?? 
     });
   });
 }
-function classifyHarnessError(driver, text, opts = {}) {
-  if (/credit balance is too low/i.test(text)) {
+function classifyHarnessError(driver, text2, opts = {}) {
+  if (/credit balance is too low/i.test(text2)) {
     return driver === "claude-code" ? "Anthropic API credit balance is too low. Top up billing or switch to a subscription harness with `./.factory/bin/bsf connect`." : "Provider API credit balance is too low. Top up billing or run `./.factory/bin/bsf connect` to switch providers.";
   }
-  if (/token.*expired|token.*revoked|oauth.*revoked|failed to authenticate|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text)) {
+  if (/token.*expired|token.*revoked|oauth.*revoked|failed to authenticate|refresh_token|invalid_grant|unauthorized|authentication required|not logged in/i.test(text2)) {
     if (driver === "codex") return "Your Codex login expired or was rotated. Run `codex login` (ideally with an isolated CODEX_HOME) and `./.factory/bin/bsf connect --refresh`, or switch to an OPENAI_API_KEY.";
     if (driver === "claude-code") return "Your Claude Code token was revoked or expired. Run `claude setup-token` in your terminal to mint a 1-year cloud token and save it with `gh secret set FACTORY_HARNESS_AUTH`, then retry.";
     if (driver === "antigravity") return "Antigravity is not authenticated on this runner. Log in locally on a self-hosted runner or configure GEMINI_API_KEY via `./.factory/bin/bsf connect`.";
     if (driver === "copilot") return "GitHub Copilot authentication failed. For org repos enable `copilot-requests: write`; for personal repos save a fine-grained PAT (Copilot Requests permission) in `FACTORY_HARNESS_AUTH`.";
     return "Harness authentication failed. Run `./.factory/bin/bsf connect` to verify your API key.";
   }
-  const limit2 = opts.includeLimit !== false && looksLikeLimit(text) ? limitFromText(driver, text) : null;
+  const limit2 = opts.includeLimit !== false && looksLikeLimit(text2) ? limitFromText(driver, text2) : null;
   if (limit2) {
     return `The ${driver} usage or rate limit was reached. Wait for your quota window to reset and re-run, or switch providers via \`./.factory/bin/bsf connect\`.`;
   }
@@ -18157,9 +18279,9 @@ function priceCatalogRequest(provider, model, u) {
 
 // src/proxy/llm-proxy.ts
 var MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
-function truncateUtf8(text, maxBytes) {
-  const buf = Buffer.from(text, "utf8");
-  if (buf.length <= maxBytes) return text;
+function truncateUtf8(text2, maxBytes) {
+  const buf = Buffer.from(text2, "utf8");
+  if (buf.length <= maxBytes) return text2;
   return `${buf.subarray(0, maxBytes).toString("utf8")}
 ...[truncated ${buf.length - maxBytes} bytes]`;
 }
@@ -18210,8 +18332,8 @@ async function startProxy(opts) {
   const seenSteerIds = /* @__PURE__ */ new Set();
   const deliveredNotes = [];
   const emitLive = (kind, rawText, tool) => {
-    const text = redactValues(rawText, secrets).slice(0, 600);
-    opts.onLiveEvent?.({ at: (/* @__PURE__ */ new Date()).toISOString(), kind, text, ...tool ? { tool } : {} }, spent);
+    const text2 = redactValues(rawText, secrets).slice(0, 600);
+    opts.onLiveEvent?.({ at: (/* @__PURE__ */ new Date()).toISOString(), kind, text: text2, ...tool ? { tool } : {} }, spent);
   };
   const writeBudgetFile = () => {
     if (!opts.budgetFile) return;
@@ -18249,7 +18371,7 @@ async function startProxy(opts) {
         events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn, role: opts.role, ...ev });
       },
       live: emitLive,
-      redact: (text) => redactValues(truncateUtf8(text, MAX_TOOL_OUTPUT_BYTES), secrets),
+      redact: (text2) => redactValues(truncateUtf8(text2, MAX_TOOL_OUTPUT_BYTES), secrets),
       redactUnknown: (v) => redactUnknown(v, secrets),
       refreshSteers,
       takeSteers: () => pendingSteers.splice(0, pendingSteers.length),
@@ -18519,9 +18641,9 @@ var SseParser = class {
     if (data.length > 0) this.onEvent(data.join("\n"), event);
   }
 };
-function parseJson(text) {
+function parseJson(text2) {
   try {
-    const v = JSON.parse(text);
+    const v = JSON.parse(text2);
     return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch {
     return null;
@@ -18537,12 +18659,12 @@ function summarizeTool(name, input) {
   }
   return name;
 }
-function parseArgs(text) {
-  if (text.trim() === "") return {};
+function parseArgs(text2) {
+  if (text2.trim() === "") return {};
   try {
-    return JSON.parse(text);
+    return JSON.parse(text2);
   } catch {
-    return text;
+    return text2;
   }
 }
 
@@ -19022,14 +19144,14 @@ var openaiChatAdapter = {
   stream(requestModel, ctx) {
     let model = requestModel;
     let usage;
-    let text = "";
+    let text2 = "";
     let thinking = "";
     const calls = /* @__PURE__ */ new Map();
     const finish = () => {
       if (thinking.trim() !== "" && !ctx.omitThinking) ctx.record({ kind: "thinking", text: ctx.redact(thinking) });
-      if (text.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text) });
+      if (text2.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text2) });
       for (const c of calls.values()) if (c.name) noteToolCall(c.name, c.args, ctx);
-      text = "";
+      text2 = "";
       thinking = "";
       calls.clear();
     };
@@ -19047,8 +19169,8 @@ var openaiChatAdapter = {
           if (!ctx.omitThinking && thinking.trim() !== "") ctx.live("thinking", thinking);
         }
         if (typeof delta["content"] === "string" && delta["content"] !== "") {
-          text += delta["content"];
-          ctx.live("text", text);
+          text2 += delta["content"];
+          ctx.live("text", text2);
         }
         for (const call of Array.isArray(delta["tool_calls"]) ? delta["tool_calls"] : []) {
           const c = rec(call);
@@ -19085,13 +19207,13 @@ function itemText(output) {
 function noteItem(item, ctx) {
   const type = item["type"];
   if (type === "message") {
-    const text = (Array.isArray(item["content"]) ? item["content"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("");
-    if (text.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text) });
+    const text2 = (Array.isArray(item["content"]) ? item["content"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("");
+    if (text2.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text2) });
   } else if (type === "reasoning") {
-    const text = (Array.isArray(item["summary"]) ? item["summary"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("\n");
-    if (text.trim() !== "" && !ctx.omitThinking) {
-      ctx.record({ kind: "thinking", text: ctx.redact(text) });
-      ctx.live("thinking", text);
+    const text2 = (Array.isArray(item["summary"]) ? item["summary"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("\n");
+    if (text2.trim() !== "" && !ctx.omitThinking) {
+      ctx.record({ kind: "thinking", text: ctx.redact(text2) });
+      ctx.live("thinking", text2);
     }
   } else if (type === "function_call" && typeof item["name"] === "string") {
     const input = parseArgs(typeof item["arguments"] === "string" ? item["arguments"] : "");
@@ -19103,9 +19225,9 @@ function noteItem(item, ctx) {
     ctx.live("tool", summarizeTool(item["name"], { command: typeof input === "string" ? input : void 0 }), item["name"]);
   } else if (type === "local_shell_call") {
     const command = rec(item["action"])["command"];
-    const text = Array.isArray(command) ? command.join(" ") : typeof command === "string" ? command : "";
-    ctx.record({ kind: "tool_use", tool: "shell", input: ctx.redactUnknown({ command: text }) });
-    ctx.live("tool", summarizeTool("shell", { command: text }), "shell");
+    const text2 = Array.isArray(command) ? command.join(" ") : typeof command === "string" ? command : "";
+    ctx.record({ kind: "tool_use", tool: "shell", input: ctx.redactUnknown({ command: text2 }) });
+    ctx.live("tool", summarizeTool("shell", { command: text2 }), "shell");
   }
 }
 function noteResponse(response, ctx) {
@@ -19151,20 +19273,20 @@ var openaiResponsesAdapter = {
   stream(requestModel, ctx) {
     let model = requestModel;
     let usage;
-    const text = /* @__PURE__ */ new Map();
+    const text2 = /* @__PURE__ */ new Map();
     const parser = new SseParser((payload) => {
       const ev = parseJson(payload);
       if (!ev) return;
       const type = ev["type"];
       if (type === "response.output_text.delta" && typeof ev["delta"] === "string") {
         const key = typeof ev["item_id"] === "string" ? ev["item_id"] : "";
-        const acc = (text.get(key) ?? "") + ev["delta"];
-        text.set(key, acc);
+        const acc = (text2.get(key) ?? "") + ev["delta"];
+        text2.set(key, acc);
         ctx.live("text", acc);
       } else if (type === "response.reasoning_summary_text.delta" && typeof ev["delta"] === "string" && !ctx.omitThinking) {
         const key = `r:${typeof ev["item_id"] === "string" ? ev["item_id"] : ""}`;
-        const acc = (text.get(key) ?? "") + ev["delta"];
-        text.set(key, acc);
+        const acc = (text2.get(key) ?? "") + ev["delta"];
+        text2.set(key, acc);
         if (acc.trim() !== "") ctx.live("thinking", acc);
       } else if (type === "response.output_item.done") {
         noteItem(rec(ev["item"]), ctx);
@@ -19592,9 +19714,9 @@ function assertProxyOnlyEnv(env, proxyToken, secrets) {
     }
   }
 }
-function assertNoSecretIn(label, text, secrets) {
+function assertNoSecretIn(label, text2, secrets) {
   for (const s of secrets) {
-    if (s.length >= 6 && text.includes(s)) throw new Error(`Refusing to start: a real key was about to be written into ${label}.`);
+    if (s.length >= 6 && text2.includes(s)) throw new Error(`Refusing to start: a real key was about to be written into ${label}.`);
   }
 }
 function meteredProviderRoute(providerId, realKey, opts) {
@@ -19649,7 +19771,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: withoutLiveFeed(opts),
-      detectLimit: (text) => parseAntigravityLimit(text) ?? genericLimit(text),
+      detectLimit: (text2) => parseAntigravityLimit(text2) ?? genericLimit(text2),
       secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return withProxyAccounting(out, proxy);
@@ -19695,7 +19817,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
-      detectLimit: (text) => parseAntigravityLimit(text) ?? genericLimit(text),
+      detectLimit: (text2) => parseAntigravityLimit(text2) ?? genericLimit(text2),
       secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return {
@@ -19974,8 +20096,8 @@ async function runAgentSession(opts) {
           noteLimitEvent(ev, limitNotes);
           if (ev.type === "result" && typeof ev.result === "string") finalText = ev.result;
           if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
-            const text = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
-            if (text) finalText = text;
+            const text2 = ev.message.content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+            if (text2) finalText = text2;
           }
         } catch {
           finalText += (finalText ? "\n" : "") + line;
@@ -20004,9 +20126,9 @@ ${err.message}`, timedOut, ...limitFacts() });
     });
   });
 }
-function extractJsonObject(text) {
-  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
-  const candidates = [fenced?.[1], text.trim()].filter((s) => typeof s === "string" && s.length > 0);
+function extractJsonObject(text2) {
+  const fenced = /```json\s*([\s\S]*?)```/i.exec(text2);
+  const candidates = [fenced?.[1], text2.trim()].filter((s) => typeof s === "string" && s.length > 0);
   for (const raw of candidates) {
     try {
       const v = JSON.parse(raw);
@@ -20432,7 +20554,7 @@ async function runCodexWithProxy(resolved, opts) {
       cwd: opts.workspaceDir,
       env,
       runOpts: withoutLiveFeed(opts),
-      detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
+      detectLimit: (text2) => parseCodexLimit(text2) ?? genericLimit(text2),
       secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean),
       stdinText: codexPrompt(opts)
     });
@@ -20481,7 +20603,7 @@ ${opts.prompt}
         cwd: opts.workspaceDir,
         env,
         runOpts: opts,
-        detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
+        detectLimit: (text2) => parseCodexLimit(text2) ?? genericLimit(text2),
         secrets: [resolved.authSecret, ...opts.forbiddenSecrets ?? []].filter(Boolean),
         stdinText: combinedPrompt
       });
@@ -20572,7 +20694,7 @@ ${opts.prompt}` : opts.prompt;
       cwd: opts.workspaceDir,
       env,
       runOpts: withoutLiveFeed(opts),
-      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
+      detectLimit: (text2) => parseCopilotLimit(text2) ?? genericLimit(text2),
       secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return withProxyAccounting(out, proxy);
@@ -20652,7 +20774,7 @@ ${opts.prompt}` : opts.prompt;
       runOpts: opts,
       // Stops the run if the tool ever reports a running cost; `--max-ai-credits` is the tool's own cap.
       budgetUsd: opts.budgetUsd,
-      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
+      detectLimit: (text2) => parseCopilotLimit(text2) ?? genericLimit(text2),
       secrets: [patToken, ghToken, ...opts.forbiddenSecrets ?? []].filter(Boolean)
     });
     return {
@@ -20736,12 +20858,12 @@ ${opts.prompt}` : opts.prompt;
       // The long-prompt file lives outside the workspace, so allow exactly that folder.
       extra: argPrompt === combinedPrompt ? {} : { permission: { external_directory: { [`${opts.outDir}/**`]: "allow" } } }
     });
-    const text = `${JSON.stringify(config, null, 2)}
+    const text2 = `${JSON.stringify(config, null, 2)}
 `;
-    assertNoSecretIn("the OpenCode config", text, [resolved.authSecret]);
+    assertNoSecretIn("the OpenCode config", text2, [resolved.authSecret]);
     const cfgDir = join10(opts.homeDir, ".config", "opencode");
     mkdirSync6(cfgDir, { recursive: true });
-    writeFileSync7(join10(cfgDir, "opencode.json"), text, "utf8");
+    writeFileSync7(join10(cfgDir, "opencode.json"), text2, "utf8");
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
@@ -21401,9 +21523,9 @@ var SandboxSupervisor = class {
     this.stepSink = sink;
   }
   /** Says one line about one recipe item. The key is the item, so a later line for it replaces the earlier one. */
-  say(key, text) {
+  say(key, text2) {
     if (!this.stepSink) return;
-    this.stepSink(key, redactValues(text, this.secretValues).replace(/\s+/g, " ").trim().slice(0, 300));
+    this.stepSink(key, redactValues(text2, this.secretValues).replace(/\s+/g, " ").trim().slice(0, 300));
   }
   /**
    * Runs one long step and says it is still going every few seconds, with the latest line it printed,
@@ -24404,12 +24526,12 @@ function normalizeFile(raw, repoDir) {
   return f.replace(/^\.\//, "");
 }
 var UNREADABLE_LINES = "(unreadable lines)";
-function parseCountOutput(text, repoDir) {
+function parseCountOutput(text2, repoDir) {
   const counts = {};
-  for (const line of text.split(/\r?\n/)) {
-    const text2 = line.trim();
-    if (text2 === "") continue;
-    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){1,2}:/.exec(text2) ?? /^((?:[A-Za-z]:)?[^:\s][^:]*?):\s/.exec(text2 + " ");
+  for (const line of text2.split(/\r?\n/)) {
+    const text3 = line.trim();
+    if (text3 === "") continue;
+    const m = /^((?:[A-Za-z]:)?[^:\s][^:]*?)(?::\d+){1,2}:/.exec(text3) ?? /^((?:[A-Za-z]:)?[^:\s][^:]*?):\s/.exec(text3 + " ");
     const named = m?.[1] ? normalizeFile(m[1], repoDir) : "";
     const file = named === "" ? UNREADABLE_LINES : named;
     counts[file] = (counts[file] ?? 0) + 1;
@@ -24757,7 +24879,7 @@ _(${truncatedCount} additional changed file(s) omitted to stay within prompt bud
   });
   return { ok: failures.length === 0, ran: matched.length, failures };
 }
-function extractProseViolationsJson(text) {
+function extractProseViolationsJson(text2) {
   const tryParse = (raw) => {
     try {
       const obj = JSON.parse(raw);
@@ -24768,20 +24890,20 @@ function extractProseViolationsJson(text) {
     }
     return null;
   };
-  const fenced = /```json\s*([\s\S]*?)```/i.exec(text);
+  const fenced = /```json\s*([\s\S]*?)```/i.exec(text2);
   if (fenced?.[1]) {
     const p = tryParse(fenced[1].trim());
     if (p) return p;
   }
-  const direct = tryParse(text.trim());
+  const direct = tryParse(text2.trim());
   if (direct) return direct;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] !== "{") continue;
+  for (let i = 0; i < text2.length; i++) {
+    if (text2[i] !== "{") continue;
     let depth = 0;
     let inStr = false;
     let esc = false;
-    for (let j = i; j < text.length; j++) {
-      const ch = text[j];
+    for (let j = i; j < text2.length; j++) {
+      const ch = text2[j];
       if (inStr) {
         if (esc) {
           esc = false;
@@ -24802,7 +24924,7 @@ function extractProseViolationsJson(text) {
       else if (ch === "}") {
         depth--;
         if (depth === 0) {
-          const p = tryParse(text.slice(i, j + 1));
+          const p = tryParse(text2.slice(i, j + 1));
           if (p) return p;
           break;
         }
@@ -24912,8 +25034,8 @@ function scanDiffForSecrets(diffText, secrets) {
 var DETAIL_MAX = 4e3;
 var REASON_MAX = 280;
 var WHOLE_MAX = 420;
-function firstSentence(text) {
-  const flat = text.replace(/\s+/g, " ").trim();
+function firstSentence(text2) {
+  const flat = text2.replace(/\s+/g, " ").trim();
   const m = /^.*?[.!?](?=\s|$)/.exec(flat);
   return (m?.[0] ?? flat).trim();
 }
@@ -25052,8 +25174,8 @@ function compareRecipes(before, after) {
 }
 
 // src/sandbox/repair-text.ts
-var fence = (text) => `\`\`\`
-${text.trim().replace(/```/g, "'''")}
+var fence = (text2) => `\`\`\`
+${text2.trim().replace(/```/g, "'''")}
 \`\`\``;
 function failureSentence(f) {
   return `The sandbox stopped ${describeStage(f.stage)}${f.subject ? ` (${f.subject})` : ""}.`;
@@ -25202,13 +25324,13 @@ async function updateItem(store, id, patch) {
   await store.saveWorkAndRun(next);
   return next;
 }
-async function sayInChat(store, chatId, text) {
+async function sayInChat(store, chatId, text2) {
   if (!chatId) return;
   try {
     const chat2 = await store.readChat(chatId);
     if (!chat2) return;
     const at = (/* @__PURE__ */ new Date()).toISOString();
-    await store.saveChat({ ...chat2, updated_at: at, turns: [...chat2.turns, { id: `t_${ulid()}`, role: "assistant", actor: "factory-pipeline", at, text }] });
+    await store.saveChat({ ...chat2, updated_at: at, turns: [...chat2.turns, { id: `t_${ulid()}`, role: "assistant", actor: "factory-pipeline", at, text: text2 }] });
   } catch {
   }
 }
@@ -25240,15 +25362,15 @@ async function restartOriginal(input, pr, attempt, of) {
     return false;
   }
 }
-async function stopOriginal(input, status, text, attempt = 1, of = MAX_REPAIR_ATTEMPTS) {
+async function stopOriginal(input, status, text2, attempt = 1, of = MAX_REPAIR_ATTEMPTS) {
   if (!input.original) return;
   const item = await updateItem(input.store, input.original.itemId, () => ({
     status,
-    blocked_reason: text,
+    blocked_reason: text2,
     waiting: null,
     repair: { state: "gave_up", attempt, of }
   }));
-  if (item) await sayInChat(input.store, item.chat_id, text);
+  if (item) await sayInChat(input.store, item.chat_id, text2);
 }
 function forbiddenTouched(files, policy) {
   const forbidden = [...REPAIR_FORBIDDEN_PATHS, ...policy.paths.protected, ...policy.paths.definition, ...policy.paths.guardrails];
@@ -25501,9 +25623,9 @@ var DataRefStore = class {
   /** One file's text, or null when it is not on the ref. */
   async read(path2) {
     const head = await this.head();
-    const text = head === null ? null : await this.readAt(head, path2);
-    this.lastRead.set(path2, text);
-    return text;
+    const text2 = head === null ? null : await this.readAt(head, path2);
+    this.lastRead.set(path2, text2);
+    return text2;
   }
   /**
    * What this store last read at a path: the base a caller's change was made
@@ -25514,8 +25636,8 @@ var DataRefStore = class {
     return this.lastRead.get(path2);
   }
   /** Record what a commit wrote, as the base for this store's next change. */
-  wrote(path2, text) {
-    this.lastRead.set(path2, text);
+  wrote(path2, text2) {
+    this.lastRead.set(path2, text2);
   }
   lastRead = /* @__PURE__ */ new Map();
   /** Blobs this store has made, by their base64 content. */
@@ -25527,9 +25649,9 @@ var DataRefStore = class {
     if (entry?.sha === void 0 || entry.sha === null) return null;
     const cached = this.blobs.get(entry.sha);
     if (cached !== void 0) return cached;
-    const text = await this.blobText(entry.sha);
-    this.blobs.set(entry.sha, text);
-    return text;
+    const text2 = await this.blobText(entry.sha);
+    this.blobs.set(entry.sha, text2);
+    return text2;
   }
   /**
    * One file's bytes, base64, as of a commit on this ref (an image, a clip).
@@ -25715,8 +25837,8 @@ var DataRefStore = class {
     let lastError;
     for (let i = 0; i < attempts; i++) {
       const head = await this.fetchHead();
-      const text = head === null ? null : await this.readAt(head, path2);
-      const { next, result } = step(text === null ? null : JSON.parse(text));
+      const text2 = head === null ? null : await this.readAt(head, path2);
+      const { next, result } = step(text2 === null ? null : JSON.parse(text2));
       if (next === null) return result;
       try {
         await this.commit([{ path: path2, content: `${JSON.stringify(next, null, 2)}
@@ -25790,8 +25912,8 @@ var DataRefStore = class {
   }
   /** Read and parse a JSON file, or null when it is absent. */
   async readJson(path2) {
-    const text = await this.read(path2);
-    return text === null ? null : JSON.parse(text);
+    const text2 = await this.read(path2);
+    return text2 === null ? null : JSON.parse(text2);
   }
 };
 
@@ -25849,8 +25971,8 @@ var LivePublisher = class {
    * One line about one recipe item (a setup command, a service, a daemon, a check). A later line about the same item
    * replaces the earlier one while it is the newest, so a long step shows its progress without filling the list.
    */
-  pushStep(key, text) {
-    const line = { at: (/* @__PURE__ */ new Date()).toISOString(), kind: "stage", text };
+  pushStep(key, text2) {
+    const line = { at: (/* @__PURE__ */ new Date()).toISOString(), kind: "stage", text: text2 };
     if (this.lastStepKey === key && this.lines.length > 0) {
       this.lines = [...this.lines.slice(0, -1), line];
       this.scheduleFlush();
@@ -26202,8 +26324,8 @@ function encodeFailureMarker(m) {
   const payload = Buffer.from(JSON.stringify({ stage: m.stage, subject: m.subject ?? null, detail: m.detail, original: m.original }), "utf8").toString("base64");
   return `<!-- ${MARKER} ${payload} -->`;
 }
-function decodeFailureMarker(text) {
-  const m = new RegExp(`<!-- ${MARKER} ([A-Za-z0-9+/=]+) -->`).exec(text);
+function decodeFailureMarker(text2) {
+  const m = new RegExp(`<!-- ${MARKER} ([A-Za-z0-9+/=]+) -->`).exec(text2);
   if (!m?.[1]) return null;
   try {
     const raw = JSON.parse(Buffer.from(m[1], "base64").toString("utf8"));
@@ -26824,8 +26946,8 @@ function loadPrPresenterPrompt(repoDir) {
 function escapeXml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
-function truncate(text, maxChars) {
-  const trimmed = text.trim();
+function truncate(text2, maxChars) {
+  const trimmed = text2.trim();
   if (trimmed.length <= maxChars) return trimmed;
   return `${trimmed.slice(0, maxChars)}
 ... [truncated]`;
@@ -26899,13 +27021,13 @@ function stripLeadingDuplicateBanner(md) {
   return md.replace(/^\s*>\s*\[!(?:TIP|WARNING|CAUTION|IMPORTANT|NOTE)\][\s\S]*?(?:\r?\n\r?\n|$)/i, "").trim();
 }
 function parsePresenterResponse(rawText, opts) {
-  let text = rawText.trim();
-  if (!text) return null;
+  let text2 = rawText.trim();
+  if (!text2) return null;
   let suggestedTitle = null;
   let revisionNote = null;
-  const metaMatch = /<pr_meta>\s*([\s\S]*?)\s*<\/pr_meta>/i.exec(text);
+  const metaMatch = /<pr_meta>\s*([\s\S]*?)\s*<\/pr_meta>/i.exec(text2);
   if (metaMatch) {
-    text = `${text.slice(0, metaMatch.index)}${text.slice(metaMatch.index + metaMatch[0].length)}`.trim();
+    text2 = `${text2.slice(0, metaMatch.index)}${text2.slice(metaMatch.index + metaMatch[0].length)}`.trim();
     try {
       const parsed = JSON.parse(metaMatch[1] ?? "{}");
       if (opts.allowTitleOverride && typeof parsed.suggested_title === "string") {
@@ -26924,7 +27046,7 @@ function parsePresenterResponse(rawText, opts) {
   const jsxFenceRe = /```(?:jsx-artifact|tsx-artifact)([^\r\n]*)\r?\n([\s\S]*?)```/g;
   let idx = 0;
   const knownSecretValues = Object.values(opts.sandboxSecrets ?? {});
-  text = text.replace(jsxFenceRe, (_match, rawAttrs, rawCode) => {
+  text2 = text2.replace(jsxFenceRe, (_match, rawAttrs, rawCode) => {
     idx += 1;
     const code = rawCode.trim();
     if (!code) return "";
@@ -26936,19 +27058,19 @@ function parsePresenterResponse(rawText, opts) {
     const filename = `presenter-${slug}.jsx`;
     const path2 = `runs/${opts.runId}/media/${filename}`;
     generatedJsx.push({ slug, title, filename, path: path2, code });
-    generatedMedia.push({ name: filename, kind: "jsx", path: path2, role: "presenter", caption: title });
+    generatedMedia.push({ name: filename, kind: "jsx", path: path2, role: "presenter", caption: title, size: Buffer.byteLength(code) });
     const url = buildDashboardRunUrl(opts.dashboardUrl, opts.runId, filename);
     return `> **Interactive Visualization:** [${title} \u2014 Open in Dashboard \u2192](${url})`;
   });
-  text = stripLeadingDuplicateBanner(text);
-  if (!text) return null;
-  const mdSecrets = scanDiffForSecrets(text, knownSecretValues);
+  text2 = stripLeadingDuplicateBanner(text2);
+  if (!text2) return null;
+  const mdSecrets = scanDiffForSecrets(text2, knownSecretValues);
   if (mdSecrets.length > 0) return null;
   if (revisionNote && scanDiffForSecrets(revisionNote, knownSecretValues).length > 0) {
     revisionNote = null;
   }
   return {
-    markdown: text,
+    markdown: text2,
     suggestedTitle,
     revisionNote,
     generatedJsx,
@@ -27118,7 +27240,7 @@ function collectMediaFiles(outDir, role, runId, attempt, sandboxSecrets) {
       if (hits.length > 0) continue;
     }
     const path2 = `runs/${runId}/media/attempt-${attempt}-${role}-${name}`;
-    records.push({ name, kind, path: path2, role });
+    records.push({ name, kind, path: path2, role, size: bytes.length });
     uploads.push({ path: path2, bytes });
   }
   return { records, uploads };
@@ -27242,7 +27364,7 @@ async function superviseWorkItem(opts) {
   mkdirSync12(builderHome, { recursive: true });
   mkdirSync12(verifierHome, { recursive: true });
   const supervisor = new SandboxSupervisor(opts.repoDir, recipe, sandboxSecrets);
-  supervisor.setStepSink((key, text) => live.pushStep(key, text));
+  supervisor.setStepSink((key, text2) => live.pushStep(key, text2));
   const forbiddenSecrets = [harness.authSecret, ...supervisor.secrets].filter(Boolean);
   const omitThinking = Boolean(opts.repoIsPublic && config.data.sessions !== "always");
   const mediaUploads = [];
@@ -28711,8 +28833,16 @@ function parseChiefReply(rawText) {
           }
         };
       }
+      if (action === "operate" && Array.isArray(obj["operations"])) {
+        const { operations, rejected } = parseChatOperations(obj["operations"]);
+        const unprepared = rejected.length > 0 ? `
+
+> I could not prepare: ${rejected.join("; ")}.` : "";
+        return { reply: `${reply}${unprepared}`.trim(), ...operations.length > 0 ? { operations } : {} };
+      }
       if (action === "steer_active_run" && typeof obj["run_id"] === "string" && typeof obj["note"] === "string") {
-        return { reply, steer: { run_id: obj["run_id"], note: obj["note"] } };
+        const { operations } = parseChatOperations([{ op: "steer", run_id: obj["run_id"], note: obj["note"] }]);
+        return { reply, ...operations.length > 0 ? { operations } : {} };
       }
       if (action === "edit_factory_definition" && typeof obj["summary"] === "string" && Array.isArray(obj["edits"])) {
         const edits = [];
@@ -28740,6 +28870,37 @@ function parseChiefReply(rawText) {
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
 }
+function actionTargets(state) {
+  return {
+    requests: state.open_items.slice(0, 25).map((i) => ({
+      id: i.id,
+      title: i.title,
+      pipeline: i.pipeline,
+      status: i.status,
+      ...i.pr !== null ? { pr: i.pr } : {},
+      ...i.issue !== null ? { issue: i.issue } : {},
+      ...i.waiting ? { waiting: i.waiting.slice(0, 160) } : {},
+      ...i.blocked_reason ? { blocked: i.blocked_reason.slice(0, 160) } : {}
+    })),
+    runs: state.recent_runs.slice(0, 15).map((r) => ({ id: r.id, request: r.work_item, title: r.title, outcome: r.outcome, ...r.pr !== null ? { pr: r.pr } : {} }))
+  };
+}
+function redactOperation(op, secrets) {
+  const r = (v) => redactValues(v, secrets);
+  switch (op.op) {
+    case "comment":
+    case "request_changes":
+      return { ...op, body: r(op.body) };
+    case "steer":
+      return { ...op, note: r(op.note) };
+    case "approve_pr":
+      return op.body === void 0 ? op : { ...op, body: r(op.body) };
+    case "drop_request":
+      return { ...op, why: r(op.why) };
+    default:
+      return op;
+  }
+}
 function billingNote(billingMode) {
   return billingMode === "api" ? "Money: this factory pays per use (an API key). Dollar figures in the state are real spend." : 'Money: this factory runs on a plan the owner already pays for. Nothing was charged for these runs. The dollar figures in the state are only a guess at what pay-per-use pricing would have been. Say "included in your plan", never "cost" or "spent", and leave the figures out unless asked.';
 }
@@ -28761,6 +28922,9 @@ ${t.text}`
     const r = t.pipeline_result;
     const cost = billingMode === "api" ? `$${r.cost_usd.toFixed(2)}` : `Included (~$${r.cost_usd.toFixed(2)} est.)`;
     parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, ${cost}: ${r.summary.slice(0, 400)}]`);
+  }
+  if (t.operations && t.operations.length > 0) {
+    parts.push(`[Actions you asked for: ${t.operations.map((o) => describeOperation(o)).join("; ")}]`);
   }
   if (t.proposed_definition_edit) {
     const d = t.proposed_definition_edit;
@@ -28856,7 +29020,10 @@ async function handleChatTurn(opts) {
       "",
       "## Current Factory State Summary",
       "```json",
-      JSON.stringify({ metrics: state.metrics, open_items: state.open_items.slice(0, 10), recent_runs: state.recent_runs.slice(0, 10) }, null, 2),
+      JSON.stringify({ metrics: state.metrics, ...(() => {
+        const t = actionTargets(state);
+        return { open_requests: t.requests, recent_runs: t.runs };
+      })() }, null, 2),
       "```",
       ...materializedFiles.length > 0 ? ["", "## Attached Files Available in $BSF_IN_DIR", ...materializedFiles] : [],
       "",
@@ -28935,7 +29102,8 @@ ${run2.stderr}`) : null;
       ...pills && pills.length > 0 ? { tool_summary: pills } : {},
       ...parsed.proposed_spec ? { proposed_spec: parsed.proposed_spec } : {},
       ...collected.records.length > 0 ? { artifacts: collected.records } : {},
-      ...proposedDefEdit && !shouldAutoApplyDefEdit ? { proposed_definition_edit: proposedDefEdit } : {}
+      ...proposedDefEdit && !shouldAutoApplyDefEdit ? { proposed_definition_edit: proposedDefEdit } : {},
+      ...parsed.operations && parsed.operations.length > 0 ? { operations: parsed.operations.map((o) => redactOperation(o, secrets)) } : {}
     };
     const nextChat = {
       ...withUser,
@@ -29523,7 +29691,7 @@ function readTrustedFactoryRepo(repoDir) {
 }
 var UPGRADE_BRANCH = "factory/update";
 var PACKED_RUNNER = ".factory/bin/runner.tgz";
-var lf = (text) => text.replace(/\r\n/g, "\n");
+var lf = (text2) => text2.replace(/\r\n/g, "\n");
 var decode = (blob) => Buffer.from(blob.content ?? "", blob.encoding === "base64" ? "base64" : "utf8");
 function sourceOf(path2) {
   const bin = /^\.factory\/bin\/(bsf|bsf\.cmd|VERSION)$/.exec(path2);
@@ -29541,15 +29709,15 @@ function packedRunnerMatches(archive, digest) {
   } catch {
     return false;
   }
-  const text = (from, length) => tar.subarray(from, from + length).toString("utf8").replace(/\0.*$/s, "");
+  const text2 = (from, length) => tar.subarray(from, from + length).toString("utf8").replace(/\0.*$/s, "");
   const files = /* @__PURE__ */ new Map();
   let at = 0;
   while (at + 512 <= tar.length && tar[at] !== 0) {
-    const name = text(at, 100);
-    const size = Number.parseInt(text(at + 124, 12).trim(), 8);
-    const type = text(at + 156, 1);
+    const name = text2(at, 100);
+    const size = Number.parseInt(text2(at + 124, 12).trim(), 8);
+    const type = text2(at + 156, 1);
     const inTree = name === "bsf.mjs" || (name.startsWith("schema/") || name.startsWith("vendor/")) && !name.split("/").includes("..");
-    if (type !== "0" && type !== "" || text(at + 345, 155) !== "" || !inTree || files.has(name) || !Number.isInteger(size)) return false;
+    if (type !== "0" && type !== "" || text2(at + 345, 155) !== "" || !inTree || files.has(name) || !Number.isInteger(size)) return false;
     files.set(name, createHash("sha256").update(tar.subarray(at + 512, at + 512 + size)).digest("hex"));
     at += 512 + Math.ceil(size / 512) * 512;
   }
@@ -29591,9 +29759,9 @@ async function officialUpgradeFiles(opts) {
         continue;
       }
       const shipped = await read(sourceOf(file.filename));
-      const text = lf(bytes.toString("utf8"));
-      const expected = shipped === null ? void 0 : renderShippedFile(shipped, { upstream, defaultBranch, current: text });
-      if (expected !== void 0 && text === expected) official.add(file.filename);
+      const text2 = lf(bytes.toString("utf8"));
+      const expected = shipped === null ? void 0 : renderShippedFile(shipped, { upstream, defaultBranch, current: text2 });
+      if (expected !== void 0 && text2 === expected) official.add(file.filename);
     }
     return official;
   }
@@ -29671,7 +29839,7 @@ function tarHeader(path2, size) {
     name = path2.slice(cut.length + 1);
   }
   const h = Buffer.alloc(512);
-  const put = (text, at, len) => void h.write(text.slice(0, len), at, "latin1");
+  const put = (text2, at, len) => void h.write(text2.slice(0, len), at, "latin1");
   const octal = (n, len) => `${n.toString(8).padStart(len - 1, "0")}\0`;
   put(name, 0, 100);
   put(octal(420, 8), 100, 8);
@@ -29706,7 +29874,7 @@ function packRunner(files) {
 var UPGRADE_BRANCH2 = "factory/update";
 var WORKFLOW_DIR = ".github/workflows/";
 var gitBlobSha = (bytes) => createHash3("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
-var lf2 = (text) => text.replace(/\r\n/g, "\n");
+var lf2 = (text2) => text2.replace(/\r\n/g, "\n");
 var decode2 = (blob) => Buffer.from(blob.content ?? "", blob.encoding === "base64" ? "base64" : "utf8");
 async function runUpgrade(opts) {
   const { gh, repoDir, defaultBranch } = opts;
@@ -30417,19 +30585,19 @@ function readIssueEvent(env, policy) {
   if (!source?.author_association || !trusted.includes(source.author_association)) {
     return { skip: "The author is not one of the people this factory takes requests from." };
   }
-  const text = (source.body || payload.issue?.title || "").trim();
-  if (!text) return { skip: "The message is empty." };
+  const text2 = (source.body || payload.issue?.title || "").trim();
+  if (!text2) return { skip: "The message is empty." };
   const title = (payload.issue?.title ?? "").trim();
   const labels = (payload.issue?.labels ?? []).map((l) => typeof l === "string" ? l : l.name ?? "").filter(Boolean);
   const pipeline = labels.map((l) => PIPELINE_BY_LABEL[l]).find((p) => p !== void 0);
   const header = [
-    ...title && title !== text ? [`Issue title: ${title}`] : [],
+    ...title && title !== text2 ? [`Issue title: ${title}`] : [],
     ...labels.length > 0 ? [`Issue labels: ${labels.join(", ")}`] : [],
     ...pipeline ? [`The labels say this is ${pipeline} work, so it goes to the ${pipeline} pipeline.`] : []
   ];
   return { message: header.length > 0 ? `${header.join("\n")}
 
-${text}` : text, ...pipeline ? { pipeline } : {} };
+${text2}` : text2, ...pipeline ? { pipeline } : {} };
 }
 
 // src/local/memex-sync.ts
@@ -30445,11 +30613,11 @@ import { homedir as homedir4 } from "node:os";
 import { dirname as dirname4, join as join27 } from "node:path";
 
 // src/commands/corrections.ts
-function redact(text) {
-  return text.replace(/\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})\b/g, "[redacted]").replace(/-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g, "[redacted-key]");
+function redact(text2) {
+  return text2.replace(/\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})\b/g, "[redacted]").replace(/-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g, "[redacted-key]");
 }
-function scoreCorrection(text) {
-  const t = text.trim();
+function scoreCorrection(text2) {
+  const t = text2.trim();
   if (t.length < 8) return { confidence: 0, signals: [] };
   let confidence = 0;
   const signals = [];
@@ -30482,8 +30650,8 @@ var REVIEW_THRESHOLD = 0.25;
 var MACHINE_START = /^\s*<(?:task-notification|system-reminder|system_reminder|local-command-[a-z]+|command-(?:name|message)|attached_files|open_and_recently_viewed_files)\b/i;
 var MACHINE_LINE = /^\s*(?:at\s+\S+\s*\(|\d{4}-\d\d-\d\d[T ]\d\d:\d\d|\[\d\d:\d\d|\[(?:info|warn|error|debug)\]|(?:error|warning|fatal)[:\s]|npm (?:err|warn)|[$>]\s|\w+Error:|Traceback|>>>|={3,}|-{3,}\s*$|\s*\^+\s*$)/i;
 var STATUS_TEXT = /\b(?:completed|exited|finished) \(exit code \d+\)|\bBackground command\b|\bBash command\b.*\b(?:completed|failed)\b/i;
-function noInstructionReason(text) {
-  const t = text.trim();
+function noInstructionReason(text2) {
+  const t = text2.trim();
   if (t === "") return "empty";
   if (MACHINE_START.test(t)) return "a notification, not an instruction";
   const lines = t.split(/\r?\n/).filter((l) => l.trim() !== "");
@@ -30497,25 +30665,25 @@ function noInstructionReason(text) {
   }
   return null;
 }
-function isApprovalOnly(text) {
-  const t = text.trim();
+function isApprovalOnly(text2) {
+  const t = text2.trim();
   if (t === "") return true;
   return t.split(/\s+/).length <= 8 && APPROVAL.test(t);
 }
-function classifyCorrection(text, kind) {
+function classifyCorrection(text2, kind) {
   if (kind === "human_push") {
     return { correction: true, confidence: 1, why: "a person changed the branch the agent wrote" };
   }
-  if (isApprovalOnly(text)) return { correction: false, confidence: 0, why: "an approval or an acknowledgement" };
+  if (isApprovalOnly(text2)) return { correction: false, confidence: 0, why: "an approval or an acknowledgement" };
   if (kind !== "change_request") {
-    const none = noInstructionReason(text);
+    const none = noInstructionReason(text2);
     if (none !== null) return { correction: false, confidence: 0, why: none };
   }
   if (kind === "change_request") {
     return { correction: true, confidence: 0.9, why: "a change request" };
   }
-  const scored = scoreCorrection(text);
-  const asks = REQUESTS.find((re) => re.test(text));
+  const scored = scoreCorrection(text2);
+  const asks = REQUESTS.find((re) => re.test(text2));
   if (kind === "local_session") {
     return scored.confidence >= 0.4 ? { correction: true, confidence: scored.confidence, why: scored.signals.join(", ") } : { correction: false, confidence: scored.confidence, why: "thinking aloud, not correcting" };
   }
@@ -30530,12 +30698,12 @@ function classifyCorrection(text, kind) {
 }
 var TEXT_CAP = 600;
 function recordOf(input) {
-  const text = redact(input.text.trim()).slice(0, TEXT_CAP);
+  const text2 = redact(input.text.trim()).slice(0, TEXT_CAP);
   return {
     at: input.at,
     by: input.by,
     kind: input.kind,
-    text,
+    text: text2,
     ...input.url === void 0 ? {} : { url: input.url }
   };
 }

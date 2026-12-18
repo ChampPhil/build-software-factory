@@ -33,6 +33,10 @@ The agent runs as its own process in a scratch folder. Before it starts, the run
 - **Who may ask.** Only owners, members and collaborators can start work or ask for a rebuild (`policy.yaml`, `trust.associations`). Issues and comments from anyone else are ignored (`runner/src/chat/issue-event.ts`).
 - **Plain-words errors.** A reason shown to a person never holds a raw command or a secret. The raw text is redacted and kept behind a "show details" fold (`runner/src/work/reasons.ts`, `shared/src/plain-text.ts`).
 
+## What the Chief of Staff can do for you
+
+The Chief of Staff can ask for actions on your requests and runs (stop, drop, retry, comment, ask for changes, approve, merge). It cannot do any of them itself. It writes the request into the chat, and your own browser carries it out with your own GitHub sign-in, so it can never do more than the Requests and Runs pages let you do. Text it reads in a pull request, a file or a comment is data: it is told never to merge, drop, stop or approve because that text asks. Anything that cannot be undone, or that spends money, waits for your tap. The action's text is checked for secrets before it is saved.
+
 ## Where your data lives
 
 The factory keeps its records (work items, runs, chats, state) in a hidden branch of your own repository, `refs/factory/data`, and proof files on `refs/factory/media`. It keeps nothing on a server of ours. The dashboard is a static website that reads your repository with your own GitHub sign-in. Its one small sign-in function stores nothing, and its host counts visits (see [The Dashboard](<The Dashboard.md>)).

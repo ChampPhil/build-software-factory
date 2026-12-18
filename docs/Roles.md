@@ -4,7 +4,7 @@ The factory uses five kinds of agent. Each one's instructions are a file in `.fa
 
 | Role | File | What it does |
 |---|---|---|
-| Chief of Staff | `chief-of-staff.md` | Talks with you on the dashboard or in an issue. It reads the repository and recent runs, helps you write a clear goal, and starts the work when you agree. It cannot change code itself. |
+| Chief of Staff | `chief-of-staff.md` | Talks with you on the dashboard or in an issue. It reads the repository and recent runs, helps you write a clear goal, and starts the work when you agree. It cannot change code itself. It can also do, for you, what the Requests and Runs pages let you do: stop a run, drop or retry a request, run failed checks again, comment, ask for changes on a pull request, approve one and merge one. Your browser carries each one out with your own sign-in. Comments and notes go out at once; anything that cannot be undone waits for your tap. |
 | Builder | `builder.md` | Makes the change in a scratch copy of the repository and runs the checks as it goes. |
 | Verifier | `verifier.md` | Tests the finished change as a user would, without having seen the builder's reasoning, and gives a pass or fail with evidence. |
 | PR presenter | `pr-presenter.md` | Writes the pull request in plain words, with the screenshots and video that prove it. |

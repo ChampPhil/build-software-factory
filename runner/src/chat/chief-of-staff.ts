@@ -4,10 +4,14 @@ import { tmpdir } from "node:os";
 import { minimatch } from "minimatch";
 import YAML from "yaml";
 import {
+  describeOperation,
   formatSpecBlock,
   isStoppedStatus,
+  parseChatOperations,
   parseSlashCommand,
   type BillingMode,
+  type ChatOperation,
+  type StateDoc,
   type ChatAttachment,
   type ChatAttachmentKind,
   type ChatDoc,
@@ -412,7 +416,8 @@ interface ParsedChiefAction {
   readonly reply: string;
   readonly proposed_spec?: ProposedSpec;
   readonly launch?: { readonly pipeline: Pipeline; readonly title: string; readonly spec_markdown: string; readonly candidates?: 1 | 2 };
-  readonly steer?: { readonly run_id: string; readonly note: string };
+  /** What the chief asks to be done for the person. The person's own browser carries these out. */
+  readonly operations?: readonly ChatOperation[];
   readonly definition_edit?: { readonly summary: string; readonly edits: readonly DefinitionEditFile[]; readonly auto_apply?: boolean };
 }
 
@@ -460,8 +465,14 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
           },
         };
       }
+      if (action === "operate" && Array.isArray(obj["operations"])) {
+        const { operations, rejected } = parseChatOperations(obj["operations"]);
+        const unprepared = rejected.length > 0 ? `\n\n> I could not prepare: ${rejected.join("; ")}.` : "";
+        return { reply: `${reply}${unprepared}`.trim(), ...(operations.length > 0 ? { operations } : {}) };
+      }
       if (action === "steer_active_run" && typeof obj["run_id"] === "string" && typeof obj["note"] === "string") {
-        return { reply, steer: { run_id: obj["run_id"], note: obj["note"] } };
+        const { operations } = parseChatOperations([{ op: "steer", run_id: obj["run_id"], note: obj["note"] }]);
+        return { reply, ...(operations.length > 0 ? { operations } : {}) };
       }
       if (action === "edit_factory_definition" && typeof obj["summary"] === "string" && Array.isArray(obj["edits"])) {
         const edits: DefinitionEditFile[] = [];
@@ -487,6 +498,37 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
     } catch { /* plain markdown */ }
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
+}
+
+/**
+ * What the chief can act on, in a few short lines each: the open requests and the latest runs, with the ids an action
+ * needs. Kept small on purpose (a request's full text is not needed to stop it), so the chief can name the right one
+ * when a person says "stop the waitlist one" and ask which one when two fit.
+ */
+export function actionTargets(state: Pick<StateDoc, "open_items" | "recent_runs">): {
+  readonly requests: readonly Record<string, unknown>[];
+  readonly runs: readonly Record<string, unknown>[];
+} {
+  return {
+    requests: state.open_items.slice(0, 25).map((i) => ({
+      id: i.id, title: i.title, pipeline: i.pipeline, status: i.status,
+      ...(i.pr !== null ? { pr: i.pr } : {}), ...(i.issue !== null ? { issue: i.issue } : {}),
+      ...(i.waiting ? { waiting: i.waiting.slice(0, 160) } : {}), ...(i.blocked_reason ? { blocked: i.blocked_reason.slice(0, 160) } : {}),
+    })),
+    runs: state.recent_runs.slice(0, 15).map((r) => ({ id: r.id, request: r.work_item, title: r.title, outcome: r.outcome, ...(r.pr !== null ? { pr: r.pr } : {}) })),
+  };
+}
+
+/** Secrets are removed from everything an action carries before it is saved, because it ends up on GitHub. */
+export function redactOperation(op: ChatOperation, secrets: readonly string[]): ChatOperation {
+  const r = (v: string): string => redactValues(v, secrets);
+  switch (op.op) {
+    case "comment": case "request_changes": return { ...op, body: r(op.body) };
+    case "steer": return { ...op, note: r(op.note) };
+    case "approve_pr": return op.body === undefined ? op : { ...op, body: r(op.body) };
+    case "drop_request": return { ...op, why: r(op.why) };
+    default: return op;
+  }
 }
 
 /**
@@ -517,6 +559,9 @@ function formatTurnForHistory(t: ChatTurn, billingMode: BillingMode): string {
     const r = t.pipeline_result;
     const cost = billingMode === "api" ? `$${r.cost_usd.toFixed(2)}` : `Included (~$${r.cost_usd.toFixed(2)} est.)`;
     parts.push(`[Pipeline ${r.pipeline} (${r.work_item_id}) ${r.outcome}${r.pr ? `, PR #${r.pr}` : ""}, ${cost}: ${r.summary.slice(0, 400)}]`);
+  }
+  if (t.operations && t.operations.length > 0) {
+    parts.push(`[Actions you asked for: ${t.operations.map((o) => describeOperation(o)).join("; ")}]`);
   }
   if (t.proposed_definition_edit) {
     const d = t.proposed_definition_edit;
@@ -617,7 +662,7 @@ async function handleChatTurn(opts: {
     const prompt = [
       "## How money works here", billingNote(harness.billingMode), "",
       "## Current Factory State Summary",
-      "```json", JSON.stringify({ metrics: state.metrics, open_items: state.open_items.slice(0, 10), recent_runs: state.recent_runs.slice(0, 10) }, null, 2), "```",
+      "```json", JSON.stringify({ metrics: state.metrics, ...(() => { const t = actionTargets(state); return { open_requests: t.requests, recent_runs: t.runs }; })() }, null, 2), "```",
       ...(materializedFiles.length > 0 ? ["", "## Attached Files Available in $BSF_IN_DIR", ...materializedFiles] : []),
       "", `## Artifacts Output Directory`, `Write any files you want to deliver to the user (documents, images, videos, charts, data) into \`${artifactsDir}\` (\`$BSF_OUT_DIR/artifacts\`).`,
       "", "## Conversation", history,
@@ -684,6 +729,7 @@ async function handleChatTurn(opts: {
       ...(parsed.proposed_spec ? { proposed_spec: parsed.proposed_spec } : {}),
       ...(collected.records.length > 0 ? { artifacts: collected.records } : {}),
       ...(proposedDefEdit && !shouldAutoApplyDefEdit ? { proposed_definition_edit: proposedDefEdit } : {}),
+      ...(parsed.operations && parsed.operations.length > 0 ? { operations: parsed.operations.map((o) => redactOperation(o, secrets)) } : {}),
     };
 
     const nextChat: ChatDoc = {

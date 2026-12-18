@@ -123,7 +123,7 @@ function collectMediaFiles(
       if (hits.length > 0) continue;
     }
     const path = `runs/${runId}/media/attempt-${attempt}-${role}-${name}`;
-    records.push({ name, kind, path, role });
+    records.push({ name, kind, path, role, size: bytes.length });
     uploads.push({ path, bytes });
   }
   return { records, uploads };
