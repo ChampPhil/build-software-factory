@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { BillingMode, FactoryConfig, HarnessConfig, HarnessDriverId } from "@bsf/shared";
+import { compareVersions, type BillingMode, type FactoryConfig, HarnessConfig, HarnessDriverId } from "@bsf/shared";
+import { DEFAULT_HARNESS_TIMEOUT_MS } from "./common.js";
 import { antigravityDriver } from "./drivers/antigravity.js";
 import { claudeCodeDriver } from "./drivers/claude-code.js";
 import { codexDriver } from "./drivers/codex.js";
@@ -155,10 +156,18 @@ export function isHarnessBinaryInstalled(binaryName: string): boolean {
   }
 }
 
+/** True when the tool is on the machine but older than the oldest version its driver works with. */
+function isOlderThanMinimum(drv: HarnessDriver): boolean {
+  if (!drv.minVersion || !isHarnessBinaryInstalled(drv.binaryName)) return false;
+  const ver = spawnSync(drv.binaryName, ["--version"], { shell: process.platform === "win32", encoding: "utf8", timeout: 15_000 });
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(`${ver.stdout ?? ""}`);
+  return found ? compareVersions(found[0], drv.minVersion) < 0 : false;
+}
+
 export function ensureHarnessCli(factoryConfig?: Pick<FactoryConfig, "harness"> | null): { readonly driver: HarnessDriverId; readonly installed: boolean; readonly message: string } {
   const resolved = resolveHarness(factoryConfig);
   const drv = getHarnessDriver(resolved.driver);
-  if (isHarnessBinaryInstalled(drv.binaryName)) {
+  if (isHarnessBinaryInstalled(drv.binaryName) && !isOlderThanMinimum(drv)) {
     return { driver: drv.id, installed: true, message: `${drv.binaryName} CLI is already installed.` };
   }
   const res = spawnSync(drv.installCommand, { shell: true, stdio: "inherit", timeout: 180_000 });
@@ -183,7 +192,8 @@ export function ensureHarnessCli(factoryConfig?: Pick<FactoryConfig, "harness"> 
 
 export async function runHarnessSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
   const drv = getHarnessDriver(resolved.driver);
-  return drv.runSession(resolved, opts);
+  // Every tool gets a wall-clock limit, even when the caller names none.
+  return drv.runSession(resolved, { ...opts, timeoutMs: opts.timeoutMs ?? DEFAULT_HARNESS_TIMEOUT_MS });
 }
 
 export async function runOneShotText(resolved: ResolvedHarness, opts: OneShotTextOptions): Promise<string> {

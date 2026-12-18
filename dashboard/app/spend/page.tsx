@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useBudget, useFactoryState } from "@/lib/data";
 import { spendFromBudget } from "@/lib/spend";
 import { billingFromSettings, readSettings } from "@/lib/settings";
+import { hasNoDollarCap, NO_DOLLAR_CAP_NOTICE } from "@bsf/shared";
 import { day, dur, formatCost, outcomeName, outcomeTone, pipeName, plural, usd } from "@/lib/view";
 import type { DailyPoint } from "@/lib/types";
 import { useApp } from "@/components/app";
@@ -111,6 +112,7 @@ export default function Spend() {
           </p>
         </div>
       </section>
+      {hasNoDollarCap(heroBilling) && <p className="muted small">{NO_DOLLAR_CAP_NOTICE}</p>}
       {capApplies && monthly > 0 && monthSpent !== null && (
         <section className="budget-month">
           <h2 className="sect">This month</h2>

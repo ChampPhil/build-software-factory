@@ -27,7 +27,6 @@ const PROVIDER_WIRES: Readonly<Record<string, ProviderWire>> = {
   anthropic: { adapters: [anthropicAdapter], defaultBaseUrl: "https://api.anthropic.com/v1", key: { header: "x-api-key" }, catalog: [] },
   openai: { adapters: [openaiResponsesAdapter, openaiChatAdapter], defaultBaseUrl: "https://api.openai.com/v1", key: "bearer", catalog: ["openai"] },
   gemini: { adapters: [geminiAdapter], defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", key: { header: "x-goog-api-key" }, catalog: ["google"] },
-  vertex: { adapters: [geminiAdapter], defaultBaseUrl: "https://aiplatform.googleapis.com/v1/publishers/google", key: { header: "x-goog-api-key" }, catalog: ["google-vertex", "google"] },
   bedrock: { adapters: [bedrockConverseAdapter], defaultBaseUrl: null, key: "bearer", catalog: ["amazon-bedrock"] },
   openrouter: { adapters: chat, defaultBaseUrl: "https://openrouter.ai/api/v1", key: "bearer", catalog: ["openrouter"] },
   xai: { adapters: chat, defaultBaseUrl: "https://api.x.ai/v1", key: "bearer", catalog: ["xai"] },

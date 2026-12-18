@@ -40,7 +40,7 @@ Always pass **explicit non-interactive flags** so commands never hang waiting fo
   - Prefer a dedicated login (`CODEX_HOME=/tmp/bsf-codex codex login --device-auth`) so the user's laptop never collides with GitHub Actions; rotated refresh tokens are automatically written back to `FACTORY_HARNESS_AUTH` by the Factory App (`secrets: write`).
   - If `~/.codex/auth.json` (or `$CODEX_HOME/auth.json`) already exists, run `./.factory/bin/bsf connect --driver codex --auth subscription`.
 - **GitHub Copilot:**
-  - **Org repo with org-billed Copilot CLI enabled:** `./.factory/bin/bsf connect --driver copilot --auth github_token` (zero secrets — uses `GITHUB_TOKEN` + `copilot-requests: write`).
+  - **Org repo with org-billed Copilot CLI enabled:** `./.factory/bin/bsf connect --driver copilot --auth github_token` (zero secrets: it uses `GITHUB_TOKEN`, and the factory's workflows already grant `copilot-requests: write` to the jobs that run an agent). Needs a recent Copilot CLI (the runner installs the latest and re-installs one older than its minimum).
   - **Personal (non-org) repo:** Copilot CLI requires a fine-grained PAT with the **`Copilot Requests`** permission stored in `FACTORY_HARNESS_AUTH` (`./.factory/bin/bsf connect --driver copilot --auth github_token --api-key "<PAT>"` or via `gh secret set FACTORY_HARNESS_AUTH`).
 - **Antigravity (`agy`):**
   - **Self-hosted runner (Google AI Pro subscription, \$0 extra):**
@@ -52,6 +52,8 @@ Always pass **explicit non-interactive flags** so commands never hang waiting fo
     ```bash
     ./.factory/bin/bsf connect --driver antigravity --auth api_key --api-key "<KEY>"
     ```
+- **Azure (via OpenCode):** `./.factory/bin/bsf connect --provider azure --auth api_key --base-url "https://<resource>.openai.azure.com" --api-key "<KEY>"`. The runner gives OpenCode `AZURE_API_KEY` and takes `AZURE_RESOURCE_NAME` from the address.
+- **Vertex AI (via OpenCode):** signs in with a Google service account file, not an API key. Run `./.factory/bin/bsf connect --provider vertex --auth api_key` and give the path to the service account JSON file (or pass its contents with `--api-key`). The runner gives OpenCode a private copy as `GOOGLE_APPLICATION_CREDENTIALS` and sets `GOOGLE_CLOUD_PROJECT` from the file.
 - **Any of the 16 supported providers** (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `cerebras`, `bedrock`, `vertex`, `azure`, `custom`, etc. — no browser needed):
   ```bash
   ./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"
@@ -98,6 +100,7 @@ These require no further human input:
    ```
    *(Idempotent: leaves existing records untouched if already created.)*
 2. **Monthly budget (API-key plans only):**
+   - Tell the user plainly (`bsf connect` prints it): a subscription login cannot have a per-request dollar cap, so each run is stopped by its time limit and the plan's own limits apply.
    - Skip completely for flat-rate subscriptions (`claude-code` OAuth, `codex` ChatGPT subscription, `copilot` credits, `antigravity` self-hosted).
    - For API-key plans, set `budget.monthly_usd` in `.factory/definition/factory.yaml` to the cap the user approved.
 3. **Universal local learning hook (if approved):**

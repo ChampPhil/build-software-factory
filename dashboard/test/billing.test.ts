@@ -6,6 +6,7 @@ describe("the plan is read in one place", () => {
     expect(billingFromSettings("harness:\n  auth: subscription\n")).toBe("subscription");
     expect(billingFromSettings("harness:\n  driver: copilot\n")).toBe("credits");
     expect(billingFromSettings("harness:\n  driver: copilot\n  auth: api_key\n")).toBe("api_key");
+    expect(billingFromSettings("harness:\n  driver: antigravity\n  auth: self_hosted\n")).toBe("subscription");
     expect(billingFromSettings(null)).toBe("api_key");
   });
 });

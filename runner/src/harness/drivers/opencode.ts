@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
@@ -93,6 +93,45 @@ async function runOpenCodeWithProxy(resolved: ResolvedHarness, opts: HarnessRunO
   }
 }
 
+/** The first part of a web address's host name, such as `my-models` from `https://my-models.openai.azure.com`. */
+export function resourceNameFromBaseUrl(baseUrl: string): string | null {
+  try {
+    const host = new URL(baseUrl).hostname;
+    return host.split(".")[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Environment for the providers that sign in differently from a single API key. Pure, so it can be tested. */
+export function providerSignInEnv(
+  preset: ReturnType<typeof findProviderPreset>,
+  secret: string,
+  baseUrl: string | undefined,
+  homeDir: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!preset || !secret) return out;
+  if (preset.secretIsFile) {
+    mkdirSync(homeDir, { recursive: true });
+    const file = join(homeDir, ".bsf-google-credentials.json");
+    writeFileSync(file, secret, "utf8");
+    if (process.platform !== "win32") chmodSync(file, 0o600);
+    out[preset.envVar] = file;
+    try {
+      const project = (JSON.parse(secret) as Record<string, unknown>)["project_id"];
+      if (typeof project === "string" && project) out["GOOGLE_CLOUD_PROJECT"] = project;
+    } catch { /* the file is read by the tool; a bad one fails there with its own message */ }
+  } else {
+    out[preset.envVar] = secret;
+  }
+  if (preset.baseUrlNameEnvVar && baseUrl) {
+    const name = resourceNameFromBaseUrl(baseUrl);
+    if (name) out[preset.baseUrlNameEnvVar] = name;
+  }
+  return out;
+}
+
 export const opencodeDriver: HarnessDriver = {
   id: "opencode",
   binaryName: "opencode",
@@ -103,7 +142,8 @@ export const opencodeDriver: HarnessDriver = {
     if (resolved.auth === "api_key") return runOpenCodeWithProxy(resolved, opts);
     const envVar = preset?.envVar ?? "OPENAI_API_KEY";
     const allowEnv: Record<string, string> = { ...(opts.extraEnv ?? {}) };
-    if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
+    if (preset) Object.assign(allowEnv, providerSignInEnv(preset, resolved.authSecret, resolved.config.base_url, opts.homeDir));
+    else if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
 
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
@@ -118,7 +158,7 @@ export const opencodeDriver: HarnessDriver = {
 
     const providerKey = preset?.opencodePrefix ?? resolved.provider;
     const fileConfig = {
-      ...(resolved.config.base_url
+      ...(resolved.config.base_url && !preset?.baseUrlNameEnvVar
         ? {
             provider: {
               [providerKey]: {
@@ -151,6 +191,8 @@ export const opencodeDriver: HarnessDriver = {
       cwd: opts.workspaceDir,
       env,
       runOpts: opts,
+      // OpenCode reports the cost of every step, so the factory can stop it at the run's allowance.
+      ...(resolved.billingMode === "api" ? { budgetUsd: opts.budgetUsd } : {}),
       secrets: [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
     });
   },

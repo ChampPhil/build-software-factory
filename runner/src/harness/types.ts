@@ -43,6 +43,8 @@ export interface HarnessRunOutput {
    * Absent when no limit was hit.
    */
   readonly limit?: UsageLimit;
+  /** True when the factory stopped the tool because the run reached its dollar allowance. The stderr then says "Factory budget cap reached". */
+  readonly budgetStopped?: boolean;
 }
 
 export interface OneShotTextOptions {
@@ -71,6 +73,8 @@ export interface HarnessDriver {
   readonly id: HarnessDriverId;
   readonly binaryName: string;
   readonly installCommand: string;
+  /** The oldest version of the tool the driver works with. An older one found on the machine is installed again. */
+  readonly minVersion?: string;
   runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput>;
   runOneShot(resolved: ResolvedHarness, opts: OneShotTextOptions): Promise<string>;
 }
@@ -88,6 +92,16 @@ export interface ProviderPreset {
     readonly prose: string;
   };
   readonly requiresBaseUrl?: boolean;
+  /**
+   * The provider is addressed by a name taken from the first part of its web address (Azure: the resource name).
+   * The name is given to the tool in this variable instead of sending the address through a custom endpoint.
+   */
+  readonly baseUrlNameEnvVar?: string;
+  /**
+   * The saved secret is the contents of a credentials file (Google Cloud service account), not a single key.
+   * The tool is given a private copy of the file, and `envVar` names the variable that holds its path.
+   */
+  readonly secretIsFile?: boolean;
   readonly docsUrl: string;
 }
 

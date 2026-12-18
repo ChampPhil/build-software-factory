@@ -11,7 +11,7 @@ The factory does not estimate and hope. On an API key, every model request an ag
 | Anthropic Messages | Claude Code (and OpenCode's Anthropic provider) |
 | OpenAI Responses | Codex; OpenCode's OpenAI and Azure providers |
 | OpenAI Chat Completions | Copilot with your own key; OpenCode's OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras and custom OpenAI-compatible providers |
-| Gemini | Antigravity with a Gemini key; OpenCode's Vertex provider |
+| Gemini | Antigravity with a Gemini key |
 | AWS Bedrock Converse | OpenCode's Bedrock provider (a Bedrock API key) |
 
 When the allowance is spent, the server answers in the words that protocol's tool knows mean "out of money" (for OpenAI that is HTTP 429 `insufficient_quota`, which makes Codex stop after that one request instead of retrying). Calls the server cannot count, such as image or audio calls, are refused, not passed through.
@@ -20,7 +20,9 @@ When the allowance is spent, the server answers in the words that protocol's too
 
 Two kinds of cost cannot be seen from tokens, so they are switched off: Codex's web search is disabled in the config the factory writes.
 
-Providers the factory cannot count yet are refused on an API key with a plain message. That covers anything that is not in the table above (GitHub Copilot's own models run on credits, not on a key). Bedrock is counted with a Bedrock API key (a bearer token) and Vertex with an express-mode API key; AWS IAM keys and Google service-account logins are not supported, because the proxy does not sign requests yet. Nothing runs uncapped without saying so. A subscription (Claude, ChatGPT, Google AI Pro) or GitHub Copilot credits are not billed per request, so the dollar cap does not apply to them; those runs are limited by their time and attempts (`limits.step_time_budget_sec`, `limits.max_attempts`) and by the plan's own limits.
+Providers the factory cannot count yet are refused on an API key with a plain message. That covers anything that is not in the table above (GitHub Copilot's own models run on credits, not on a key). Bedrock is counted with a Bedrock API key (a bearer token). Vertex AI (a Google service account file) and Bedrock with AWS IAM keys would need the proxy to sign requests, which it does not do yet, so they are refused on an API key with a plain message. Nothing runs uncapped without saying so. A subscription (Claude, ChatGPT, Google AI Pro) or GitHub Copilot credits are not billed per request, so the dollar cap does not apply to them; those runs are limited by their time and attempts (`limits.step_time_budget_sec`, `limits.max_attempts`) and by the plan's own limits.
+
+Copilot on credits has its own limit, `harness.max_ai_credits` (50 by default, one AI credit is one cent), which the runner passes as `--max-ai-credits`. The runner also asks Copilot for its usage file (`--usage-output-file`) and records the credits it used as dollars. If the file is missing, the run is recorded at zero. Every coding tool is also stopped by a time limit: `limits.step_time_budget_sec` for each step, and one hour when a caller names none (`DEFAULT_HARNESS_TIMEOUT_MS`). As a second guard, any tool that reports a running cost is stopped by the runner once it reaches the run's allowance (`budgetUsd` in `spawnJsonlHarness`).
 
 - **Before a run**, the runner works out an allowance: what is left this month, and what is left for this item (`budgetAllowance` in `shared/src/spend.ts`). If almost nothing is left, the run stops before it starts and says so.
 - **During the run**, the live meter on the dashboard shows what has been spent.
@@ -31,6 +33,8 @@ Product work may keep going a little past the monthly budget, up to `budget.prod
 ## Subscriptions
 
 When the connected coding tool is a subscription (Claude Pro or Max, ChatGPT, Google AI Pro) or credits, no dollars are billed per request. The dashboard says "Included" and shows an estimate of what the run would have cost (for example "Included (~$0.32)"). Dollar limits never stop a run on a subscription.
+
+The factory says so where it matters: `bsf connect` prints it, and the dashboard shows it on the Spend page and on a run that is going. The words are: "This tool signs in with a subscription, so the factory can't stop it at a dollar amount. Each run is stopped by its time limit, and your plan's own limits apply." A subscription login cannot carry a per-request dollar cap, so the time limit and your plan's own limits are what hold the run.
 
 ## Actions minutes
 

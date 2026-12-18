@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import YAML from "yaml";
-import type { FactoryConfig, HarnessAuthMode, HarnessConfig, HarnessDriverId } from "@bsf/shared";
+import { hasNoDollarCap, NO_DOLLAR_CAP_NOTICE, type FactoryConfig, type HarnessAuthMode, HarnessConfig, HarnessDriverId } from "@bsf/shared";
 import { detectLocalHarnesses, primaryDetectedHarness } from "../harness/detect.js";
 import { defaultProviderForDriver, findProviderPreset, PROVIDER_PRESETS } from "../harness/providers.js";
-import { getHarnessDriver, isHarnessBinaryInstalled, resolveHarness, runOneShotText } from "../harness/index.js";
+import { billingModeForHarness, getHarnessDriver, isHarnessBinaryInstalled, resolveHarness, runOneShotText } from "../harness/index.js";
 import { loadFactoryConfig } from "../state/store.js";
 
 export interface ConnectOptions {
@@ -59,17 +59,6 @@ function writeHarnessToFactoryYaml(repoDir: string, harness: HarnessConfig, mode
   };
   if (models) doc["models"] = models;
   writeFileSync(path, YAML.stringify(doc), "utf8");
-}
-
-function enableCopilotPermissionInWorkflows(repoDir: string): void {
-  for (const wf of ["factory-work.yml", "factory-chat.yml", "factory-check.yml"]) {
-    const p = join(repoDir, ".github", "workflows", wf);
-    if (!existsSync(p)) continue;
-    const raw = readFileSync(p, "utf8");
-    if (raw.includes("copilot-requests:")) continue;
-    const updated = raw.replace(/^permissions:\r?\n(\s+contents:\s*read)/m, "permissions:\n$1\n  copilot-requests: write");
-    if (updated !== raw) writeFileSync(p, updated, "utf8");
-  }
 }
 
 function readLocalCodexAuthB64(home = homedir()): string | null {
@@ -254,7 +243,14 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
       secretValue = process.env[envVar] ?? "";
       if (!secretValue && rl) {
         stdout.write(`Get a key at: ${preset?.docsUrl ?? "your provider dashboard"}\n`);
-        secretValue = (await rl.question(`Paste your ${envVar}: `)).trim();
+        secretValue = (await rl.question(preset?.secretIsFile
+          ? `Path to your Google service account JSON file (${envVar}): `
+          : `Paste your ${envVar}: `)).trim();
+      }
+      // Google Cloud signs in with a file. The file's text is what gets saved as the secret.
+      if (preset?.secretIsFile && secretValue && !secretValue.startsWith("{")) {
+        if (!existsSync(secretValue)) throw new Error(`The file ${secretValue} does not exist. Give the path to your Google service account JSON file.`);
+        secretValue = readFileSync(secretValue, "utf8");
       }
     }
 
@@ -285,14 +281,13 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
     writeHarnessToFactoryYaml(opts.repoDir, harnessConfig, preset?.defaultModels);
 
     if (driver === "copilot") {
-      enableCopilotPermissionInWorkflows(opts.repoDir);
       const isOrg = isRepoOwnedByOrg(opts.repo, opts.repoDir);
       const copilotPat = secretValue || process.env["COPILOT_GITHUB_TOKEN"]?.trim() || "";
       if (copilotPat && !opts.skipSecretUpload) {
         setGitHubSecret("FACTORY_HARNESS_AUTH", copilotPat, opts.repo, opts.repoDir);
         stdout.write("Configured GitHub Copilot CLI with fine-grained PAT (COPILOT_GITHUB_TOKEN via FACTORY_HARNESS_AUTH).\n");
       } else if (isOrg === false) {
-        stdout.write("Configured GitHub Copilot CLI workflows. Note: on personal (non-org) repositories, Copilot CLI requires a fine-grained PAT with the `Copilot Requests` permission saved in FACTORY_HARNESS_AUTH (pass via --api-key or COPILOT_GITHUB_TOKEN).\n");
+        stdout.write("Configured GitHub Copilot CLI. Note: on personal (non-org) repositories, Copilot CLI requires a fine-grained PAT with the `Copilot Requests` permission saved in FACTORY_HARNESS_AUTH (pass via --api-key or COPILOT_GITHUB_TOKEN).\n");
       } else {
         stdout.write("Configured GitHub Copilot CLI (zero secrets needed on org repos with Copilot CLI org billing enabled — uses GITHUB_TOKEN with copilot-requests: write).\n");
       }
@@ -308,6 +303,8 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
         stdout.write("Tip: For zero-collision Codex cloud runs, mint a dedicated login with `CODEX_HOME=/tmp/bsf-codex codex login --device-auth` so your laptop never collides with GitHub Actions; rotated refresh tokens are written back automatically when the Factory App has `secrets: write`.\n");
       }
     }
+
+    if (hasNoDollarCap(billingModeForHarness(harnessConfig))) stdout.write(`${NO_DOLLAR_CAP_NOTICE}\n`);
 
     if (!opts.skipSmokeTest && (secretValue || auth === "github_token" || auth === "self_hosted")) {
       const drv = getHarnessDriver(driver);

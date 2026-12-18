@@ -56,11 +56,11 @@ A setup agent writes the recipe by reading your repo, then **proves it for real*
 |---|---|
 | **Claude Code** | Pro/Max subscription, or an API key |
 | **OpenAI Codex** | A ChatGPT subscription, or an API key |
-| **GitHub Copilot** | The built-in `GITHUB_TOKEN` in an organization that pays for Copilot, a fine-grained token, or your own OpenAI-style provider key |
+| **GitHub Copilot** | The built-in `GITHUB_TOKEN` in an organization that pays for Copilot (the agent jobs grant `copilot-requests: write`), a fine-grained token with the "Copilot Requests" permission, or your own OpenAI-style provider key |
 | **Google Antigravity** | Google AI Pro (self-hosted), or `GEMINI_API_KEY` |
 | **12 more providers** via OpenCode | OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Bedrock, Vertex, Azure, any OpenAI-compatible endpoint |
 
-On an API key, every one of these tools runs behind the same spending cap, and a model the factory has no price for is refused rather than run uncapped. On a subscription the dashboard says **Included** instead of showing dollars, and dollar limits never stop a run.
+On an API key, every one of these tools runs behind the same spending cap, and a model the factory has no price for is refused rather than run uncapped. On a subscription the dashboard says **Included** instead of showing dollars: a subscription login cannot carry a per-request dollar cap, so each run is stopped by its time limit and your plan's own limits apply. `bsf connect` and the dashboard say this plainly.
 
 ## Guardrails that compound
 

@@ -161,7 +161,8 @@ export const codexDriver: HarnessDriver = {
         "exec",
         "--json",
         "--model", opts.model,
-        "--ask-for-approval", "never",
+        // `codex exec` cannot answer a question, so approvals are turned off by config (the old `--ask-for-approval` flag is gone).
+        "-c", 'approval_policy="never"',
         "--sandbox", opts.readOnly ? "read-only" : "workspace-write",
         "-",
       ];
