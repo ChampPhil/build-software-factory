@@ -164,7 +164,7 @@ export class DataRefStore implements Loader {
     if (tree.truncated === true) {
       throw new Error(
         `${this.ref} has more entries than one tree listing returns. ` +
-          `Run the monthly rollup squash, or read a narrower prefix.`,
+          `Read a narrower prefix.`,
       );
     }
     return prefix === "" ? paths : paths.filter((p) => p.startsWith(prefix));

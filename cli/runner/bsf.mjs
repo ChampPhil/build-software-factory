@@ -18609,7 +18609,7 @@ function detectLocalHarnesses(opts = {}) {
         activeInEnv: true,
         cliInstalled: false,
         localAuthFound: false,
-        detail: "IDE/local harness without cloud subscription auth \u2014 use an API key from 16+ providers"
+        detail: "IDE/local harness without cloud subscription auth \u2014 use an API key from the 16 supported providers"
       });
     }
   }
@@ -22870,7 +22870,7 @@ var DataRefStore = class {
     const paths = tree.tree.filter((e) => e.type === "blob").map((e) => e.path);
     if (tree.truncated === true) {
       throw new Error(
-        `${this.ref} has more entries than one tree listing returns. Run the monthly rollup squash, or read a narrower prefix.`
+        `${this.ref} has more entries than one tree listing returns. Read a narrower prefix.`
       );
     }
     return prefix2 === "" ? paths : paths.filter((p) => p.startsWith(prefix2));
@@ -26742,12 +26742,15 @@ async function runConnectCommand(opts) {
 `);
       }
       if (!driver) {
-        stdout.write("\nChoose a provider for your Cloud Factory (16 supported):\n");
+        stdout.write(`
+Choose a provider for your Cloud Factory (${PROVIDER_PRESETS.length} supported):
+`);
         PROVIDER_PRESETS.forEach((p, idx) => {
           stdout.write(`  ${String(idx + 1).padStart(2, " ")}. ${p.label}
 `);
         });
-        const pickRaw = (await rl.question("\nEnter number (1-16) or provider id [1]: ")).trim();
+        const pickRaw = (await rl.question(`
+Enter number (1-${PROVIDER_PRESETS.length}) or provider id [1]: `)).trim();
         const pickNum = Number(pickRaw || "1");
         const preset2 = Number.isInteger(pickNum) && pickNum >= 1 && pickNum <= PROVIDER_PRESETS.length ? PROVIDER_PRESETS[pickNum - 1] : findProviderPreset(pickRaw) ?? PROVIDER_PRESETS[0];
         driver = preset2.defaultDriver;
