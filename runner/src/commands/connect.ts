@@ -187,11 +187,11 @@ export async function runConnectCommand(opts: ConnectOptions): Promise<void> {
       }
 
       if (!driver) {
-        stdout.write("\nChoose a provider for your Cloud Factory (16 supported):\n");
+        stdout.write(`\nChoose a provider for your Cloud Factory (${PROVIDER_PRESETS.length} supported):\n`);
         PROVIDER_PRESETS.forEach((p, idx) => {
           stdout.write(`  ${String(idx + 1).padStart(2, " ")}. ${p.label}\n`);
         });
-        const pickRaw = (await rl.question("\nEnter number (1-16) or provider id [1]: ")).trim();
+        const pickRaw = (await rl.question(`\nEnter number (1-${PROVIDER_PRESETS.length}) or provider id [1]: `)).trim();
         const pickNum = Number(pickRaw || "1");
         const preset = Number.isInteger(pickNum) && pickNum >= 1 && pickNum <= PROVIDER_PRESETS.length
           ? PROVIDER_PRESETS[pickNum - 1]!

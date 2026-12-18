@@ -73,6 +73,5 @@ A script runs the factory for real on a private test repository. It costs real m
 
 - `node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json` runs a request's whole life. It can carry on from a stopped run with `--resume`.
 
-`tests/live/setup/run.mjs` still drives the older setup workflows (`factory-setup.yml` and others) that the four workflows replaced, so do not rely on it.
 
 Slowness is a bug. When a run drags, find the bottleneck and fix it before you run it again. Reproduce a failure in a unit or integration test first, and re-run only the step that changed.

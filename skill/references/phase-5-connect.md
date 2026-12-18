@@ -52,7 +52,7 @@ Always pass **explicit non-interactive flags** so commands never hang waiting fo
     ```bash
     ./.factory/bin/bsf connect --driver antigravity --auth api_key --api-key "<KEY>"
     ```
-- **Any of the 16+ API-key providers** (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `cerebras`, `bedrock`, `vertex`, `azure`, `custom`, etc. — no browser needed):
+- **Any of the 16 supported providers** (`anthropic`, `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `cerebras`, `bedrock`, `vertex`, `azure`, `custom`, etc. — no browser needed):
   ```bash
   ./.factory/bin/bsf connect --provider <id> --auth api_key --api-key "<KEY>"
   ```

@@ -107,7 +107,7 @@ export function detectLocalHarnesses(opts: DetectEnv = {}): readonly DetectedHar
     });
   }
 
-  // 5. Unsupported / IDE-only harnesses (detected so we can cleanly route to 16+ API providers)
+  // 5. Unsupported / IDE-only harnesses (detected so we can cleanly route to the 16 supported API providers)
   const unsupportedChecks: ReadonlyArray<{ id: DetectedHarness["id"]; label: string; active: boolean }> = [
     { id: "cursor", label: "Cursor", active: Boolean(env["CURSOR_TRACE_ID"] || env["CURSOR_AGENT"] || (env["TERM_PROGRAM"] && /cursor/i.test(env["TERM_PROGRAM"]))) },
     { id: "windsurf", label: "Windsurf", active: Boolean(env["WINDSURF_SESSION"] || (env["TERM_PROGRAM"] && /windsurf/i.test(env["TERM_PROGRAM"]))) },
@@ -124,7 +124,7 @@ export function detectLocalHarnesses(opts: DetectEnv = {}): readonly DetectedHar
         activeInEnv: true,
         cliInstalled: false,
         localAuthFound: false,
-        detail: "IDE/local harness without cloud subscription auth — use an API key from 16+ providers",
+        detail: "IDE/local harness without cloud subscription auth — use an API key from the 16 supported providers",
       });
     }
   }

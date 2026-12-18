@@ -51,7 +51,7 @@ When the user asks about or initiates a fresh factory setup, your first message 
 > - **Automatic merge conflict resolution.** When the main branch moves under an open factory pull request, the factory rebuilds that change on the latest code and updates the same pull request, so you are not left untangling the conflict.
 > - **A free factory engineer dashboard.** https://buildsoftwarefactory.com is where you chat with your Chief of Staff, watch what the factory is doing, check spend, and change its settings. It is free.
 >
-> The factory connects directly to the coding harness you already use (Claude Code, Codex, GitHub Copilot, or Antigravity) using your existing subscription — or any of 16+ API-key providers — with zero lock-in.
+> The factory connects directly to the coding harness you already use (Claude Code, Codex, GitHub Copilot, or Antigravity) using your existing subscription — or any of 16 supported providers — with zero lock-in.
 >
 > Would you like to set up your autonomous software factory?
 
@@ -67,7 +67,7 @@ Do not add a word after that final question. Wait for them to say yes.
 
 ### Stage B — ONE Upfront Human Interaction (Minutes 1–2, While User Is at Keyboard)
 1. In **one** short plain-English message (using your native question tool if available), explain that setup takes about 30–60 minutes total with only ~2 minutes of input right now and the rest running automatically, and ask **every** decision up front:
-   - **Coding harness:** detected native harness (`claude-code`, `codex`, `copilot`, `antigravity` with self-hosted vs `GEMINI_API_KEY` choice) or any of the 16+ API-key providers.
+   - **Coding harness:** detected native harness (`claude-code`, `codex`, `copilot`, `antigravity` with self-hosted vs `GEMINI_API_KEY` choice) or any of the 16 supported providers.
    - **Local learning hook:** yes/no.
    - **Test-only secrets (only if `.env*` found):** show grouped variable **names only** (never values), confirm which are safe test-mode keys and which to exclude (e.g., paid or production keys).
    - **GitHub App (only if missing):** let them know the 1-click creator will open right after they reply.
