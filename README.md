@@ -17,8 +17,8 @@ You talk to a **Chief of Staff** in a chat. When the goal is clear, you press **
 ```mermaid
 flowchart LR
   A[You chat<br/>with the Chief of Staff] --> B[Builder<br/>writes the change]
-  B --> C[Guardrails<br/>static · formal · runtime · prose]
-  C --> D[Blind Verifier<br/>uses the finished app]
+  B --> C[Guardrails<br/>static · formal · prose]
+  C --> D[Blind Verifier<br/>uses the app, proves runtime rules]
   D -->|fails| B
   D -->|passes| E[PR Presenter<br/>plain words + proof]
   E --> F[Pull request<br/>Factory-Clear ✓]
