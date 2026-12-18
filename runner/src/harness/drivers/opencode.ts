@@ -2,14 +2,95 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { assertNoSecretIn, assertProxyOnlyEnv, meteredProviderRoute, startMeteredProxy, withProxyAccounting, withoutLiveFeed } from "../metered.js";
 import { findProviderPreset } from "../providers.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
 function formatOpenCodeModel(providerId: string, model: string): string {
-  if (model.includes("/")) return model;
   const preset = findProviderPreset(providerId);
   const prefix = preset?.opencodePrefix ?? providerId;
-  return `${prefix}/${model}`;
+  // A model id may itself contain a slash (OpenRouter's "anthropic/claude-...", Together's "Qwen/..."), so only a
+  // name that already starts with this provider's own id is left alone.
+  return model.startsWith(`${prefix}/`) ? model : `${prefix}/${model}`;
+}
+
+/** What the provider's service sees as the model: the name without OpenCode's "<provider>/" in front. */
+function bareModel(providerId: string, model: string): string {
+  const prefix = findProviderPreset(providerId)?.opencodePrefix ?? providerId;
+  return model.startsWith(`${prefix}/`) ? model.slice(prefix.length + 1) : model;
+}
+
+/**
+ * The config an API-key run gets: the provider's address is the factory's proxy, the key is the proxy's token (read
+ * from the environment, never written down), and the small model that names sessions is the same priced model, so
+ * its calls are counted too.
+ */
+export function opencodeProxyConfig(opts: {
+  readonly providerKey: string;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly custom: boolean;
+  readonly extra: Record<string, unknown>;
+}): Record<string, unknown> {
+  return {
+    $schema: "https://opencode.ai/config.json",
+    provider: {
+      [opts.providerKey]: {
+        ...(opts.custom ? { npm: "@ai-sdk/openai-compatible", name: opts.providerKey, models: { [opts.model]: { name: opts.model } } } : {}),
+        options: { baseURL: opts.baseUrl, apiKey: "{env:BSF_PROXY_TOKEN}" },
+      },
+    },
+    small_model: `${opts.providerKey}/${opts.model}`,
+    ...opts.extra,
+  };
+}
+
+async function runOpenCodeWithProxy(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
+  const preset = findProviderPreset(resolved.provider);
+  const providerKey = preset?.opencodePrefix ?? resolved.provider;
+  const model = bareModel(resolved.provider, opts.model);
+  const provided = meteredProviderRoute(resolved.provider, resolved.authSecret, {
+    prefix: `/p/${providerKey}`,
+    model,
+    ...(resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {}),
+  });
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  try {
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const config = opencodeProxyConfig({
+      providerKey,
+      baseUrl: `${proxy.urlFor(provided.route.prefix)}${provided.clientPath}`,
+      model,
+      custom: resolved.provider === "custom-openai",
+      // The long-prompt file lives outside the workspace, so allow exactly that folder.
+      extra: argPrompt === combinedPrompt ? {} : { permission: { external_directory: { [`${opts.outDir}/**`]: "allow" } } },
+    });
+    const text = `${JSON.stringify(config, null, 2)}\n`;
+    assertNoSecretIn("the OpenCode config", text, [resolved.authSecret]);
+    const cfgDir = join(opts.homeDir, ".config", "opencode");
+    mkdirSync(cfgDir, { recursive: true });
+    writeFileSync(join(cfgDir, "opencode.json"), text, "utf8");
+
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: { ...(opts.extraEnv ?? {}), BSF_PROXY_TOKEN: proxy.token },
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])]);
+
+    const out = await spawnJsonlHarness({
+      bin: "opencode",
+      args: ["run", "--format", "json", "--model", formatOpenCodeModel(resolved.provider, opts.model), argPrompt],
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      secrets: [resolved.authSecret, proxy.token, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+  }
 }
 
 export const opencodeDriver: HarnessDriver = {
@@ -19,6 +100,7 @@ export const opencodeDriver: HarnessDriver = {
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
     const preset = findProviderPreset(resolved.provider);
+    if (resolved.auth === "api_key") return runOpenCodeWithProxy(resolved, opts);
     const envVar = preset?.envVar ?? "OPENAI_API_KEY";
     const allowEnv: Record<string, string> = { ...(opts.extraEnv ?? {}) };
     if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;

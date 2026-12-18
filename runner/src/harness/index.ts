@@ -29,7 +29,8 @@ export function getHarnessDriver(id: HarnessDriverId): HarnessDriver {
 }
 
 export function billingModeForHarness(config: HarnessConfig): BillingMode {
-  if (config.driver === "copilot" || config.auth === "github_token") return "credits";
+  // Copilot with the owner's own provider key is billed by that provider, in dollars, like any other API-key run.
+  if ((config.driver === "copilot" && config.auth !== "api_key") || config.auth === "github_token") return "credits";
   if (config.auth === "subscription" || config.auth === "self_hosted") return "subscription";
   return "api";
 }
@@ -72,6 +73,8 @@ export function resolveHarness(
       authSecret = (env["CLAUDE_CODE_OAUTH_TOKEN"] ?? env["ANTHROPIC_API_KEY"] ?? "").trim();
     } else if (driver === "codex") {
       authSecret = (env["CODEX_AUTH_B64"] ?? env["OPENAI_API_KEY"] ?? "").trim();
+    } else if (driver === "copilot" && configured.auth === "api_key") {
+      authSecret = preset ? (env[preset.envVar] ?? "").trim() : "";
     } else if (driver === "copilot") {
       authSecret = (env["GITHUB_TOKEN"] ?? env["GH_TOKEN"] ?? "").trim();
     } else if (driver === "antigravity") {

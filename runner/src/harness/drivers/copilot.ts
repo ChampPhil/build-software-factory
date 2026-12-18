@@ -2,8 +2,65 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boundPromptForArgv, buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { assertProxyOnlyEnv, meteredProviderRoute, startMeteredProxy, withProxyAccounting, withoutLiveFeed } from "../metered.js";
+import { findProviderPreset } from "../providers.js";
 import { genericLimit, parseCopilotLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
+
+/**
+ * Copilot with the owner's own provider key (bring your own key). The CLI is pointed at the factory's proxy as an
+ * OpenAI-style provider, told to stay offline, and given no GitHub token at all: it never talks to GitHub, and the
+ * real key stays in the proxy.
+ */
+async function runCopilotWithOwnKey(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
+  const providerKey = findProviderPreset(resolved.provider)?.opencodePrefix ?? resolved.provider;
+  const provided = meteredProviderRoute(resolved.provider, resolved.authSecret, {
+    prefix: `/p/${providerKey}`,
+    model: opts.model,
+    ...(resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {}),
+  });
+  // Copilot's bring-your-own-key mode speaks the OpenAI chat protocol; providers that do not are refused up front.
+  if (!provided.route.adapters.some((a) => a.id === "openai-chat")) {
+    throw new Error(`GitHub Copilot can only use an OpenAI-style provider key, and "${resolved.provider}" is not one. Choose openai, openrouter, xai, deepseek, mistral, groq, together, fireworks, cerebras, azure or custom-openai.`);
+  }
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  try {
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: {
+        ...(opts.extraEnv ?? {}),
+        COPILOT_PROVIDER_BASE_URL: `${proxy.urlFor(provided.route.prefix)}${provided.clientPath}`,
+        COPILOT_PROVIDER_API_KEY: proxy.token,
+        COPILOT_PROVIDER_TYPE: "openai",
+        COPILOT_MODEL: opts.model,
+        COPILOT_OFFLINE: "true",
+      },
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])]);
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const out = await spawnJsonlHarness({
+      bin: "copilot",
+      args: [
+        "-p", argPrompt,
+        ...(argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir]),
+        "--model", opts.model,
+        "--output-format", "json",
+        "--silent",
+        ...(opts.readOnly ? [] : ["--allow-all-tools"]),
+      ],
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
+      secrets: [resolved.authSecret, proxy.token, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+  }
+}
 
 export const copilotDriver: HarnessDriver = {
   id: "copilot",
@@ -11,6 +68,7 @@ export const copilotDriver: HarnessDriver = {
   installCommand: "npm install -g @github/copilot",
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
+    if (resolved.auth === "api_key") return runCopilotWithOwnKey(resolved, opts);
     // Personal repos use a fine-grained PAT in FACTORY_HARNESS_AUTH (mapped to COPILOT_GITHUB_TOKEN);
     // org repos with org-billed Copilot CLI enabled use the built-in GITHUB_TOKEN.
     const patToken = resolved.authSecret.trim();

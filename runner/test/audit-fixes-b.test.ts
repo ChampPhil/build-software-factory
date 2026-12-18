@@ -489,8 +489,9 @@ describe("fix 19: harness processes are safe to start and to feed", () => {
     shim(name);
     const dir = mkdtempSync(join(root, "ws-"));
     const huge = `${INJECTION}\n${"y".repeat(200_000)}`;
-    const resolved = resolveHarness({ harness: { driver: driver.id, auth: "api_key" } }, {}, "test-key-000000");
-    const res = await driver.runSession(resolved, { ...runOpts(dir), prompt: huge });
+    // An API-key run only starts on a model the factory can price, so the tool is given an OpenAI provider and model.
+    const resolved = resolveHarness({ harness: { driver: driver.id, auth: "api_key", provider: "openai" } }, {}, "test-key-000000");
+    const res = await driver.runSession(resolved, { ...runOpts(dir), prompt: huge, model: "gpt-4.1" });
     expect(res.exitCode).toBe(0);
     const argv = JSON.parse(readFileSync(process.env["PROBE_OUT"]!, "utf8")) as string[];
     expect(Math.max(...argv.map((a) => a.length))).toBeLessThan(2_000);

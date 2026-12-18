@@ -273,7 +273,8 @@ describe("fix 1: no coding tool gets a prompt too big for one command-line argum
     const prompt = "A".repeat(200 * 1024);
     const resolved = { driver: id, auth: "api_key", provider: "openai", billingMode: "api", authSecret: "k-test-value", label: id, config: { driver: id, auth: "api_key" } } as unknown as ResolvedHarness;
     const res = await driver.runSession(resolved, {
-      role: "builder", model: "m", prompt, workspaceDir: dir, homeDir: join(dir, "home"), outDir: join(dir, "out"), budgetUsd: 1, timeoutMs: 20_000,
+      // An API-key run only starts on a model the factory can price.
+      role: "builder", model: "gpt-4.1", prompt, workspaceDir: dir, homeDir: join(dir, "home"), outDir: join(dir, "out"), budgetUsd: 1, timeoutMs: 20_000,
     });
     expect(res.exitCode).toBe(0);
     const argv = JSON.parse(readFileSync(join(dir, "argv.json"), "utf8")) as string[];

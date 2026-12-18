@@ -10428,9 +10428,9 @@ var require_stringifyNumber = __commonJS({
     function stringifyNumber({ format: format2, minFractionDigits, tag, value }) {
       if (typeof value === "bigint")
         return String(value);
-      const num = typeof value === "number" ? value : Number(value);
-      if (!isFinite(num))
-        return isNaN(num) ? ".nan" : num < 0 ? "-.inf" : ".inf";
+      const num2 = typeof value === "number" ? value : Number(value);
+      if (!isFinite(num2))
+        return isNaN(num2) ? ".nan" : num2 < 0 ? "-.inf" : ".inf";
       let n = Object.is(value, -0) ? "-0" : JSON.stringify(value);
       if (!format2 && minFractionDigits && (!tag || tag === "tag:yaml.org,2002:float") && /^-?\d/.test(n) && !n.includes("e")) {
         let i = n.indexOf(".");
@@ -10470,8 +10470,8 @@ var require_float = __commonJS({
       test: /^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -10910,8 +10910,8 @@ var require_float2 = __commonJS({
       test: /^[-+]?(?:[0-9][0-9_]*)?(?:\.[0-9_]*)?[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str.replace(/_/g, "")),
       stringify(node) {
-        const num = Number(node.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node);
+        const num2 = Number(node.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node);
       }
     };
     var float = {
@@ -11113,23 +11113,23 @@ var require_timestamp = __commonJS({
     function parseSexagesimal(str, asBigInt) {
       const sign = str[0];
       const parts = sign === "-" || sign === "+" ? str.substring(1) : str;
-      const num = (n) => asBigInt ? BigInt(n) : Number(n);
-      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num(60) + num(p), num(0));
-      return sign === "-" ? num(-1) * res : res;
+      const num2 = (n) => asBigInt ? BigInt(n) : Number(n);
+      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num2(60) + num2(p), num2(0));
+      return sign === "-" ? num2(-1) * res : res;
     }
     function stringifySexagesimal(node) {
       let { value } = node;
-      let num = (n) => n;
+      let num2 = (n) => n;
       if (typeof value === "bigint")
-        num = (n) => BigInt(n);
+        num2 = (n) => BigInt(n);
       else if (isNaN(value) || !isFinite(value))
         return stringifyNumber.stringifyNumber(node);
       let sign = "";
       if (value < 0) {
         sign = "-";
-        value *= num(-1);
+        value *= num2(-1);
       }
-      const _60 = num(60);
+      const _60 = num2(60);
       const parts = [value % _60];
       if (value < 60) {
         parts.unshift(0);
@@ -16407,7 +16407,7 @@ import { homedir as homedir2 } from "node:os";
 import { delimiter, join as join12 } from "node:path";
 
 // src/harness/drivers/antigravity.ts
-import { mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync4 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join5 } from "node:path";
 
@@ -16911,21 +16911,2545 @@ function classifyHarnessError(driver, text, opts = {}) {
   return null;
 }
 
+// src/proxy/llm-proxy.ts
+import { createServer } from "node:http";
+import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+import { writeFileSync as writeFileSync3 } from "node:fs";
+import { brotliDecompressSync, gunzipSync, gzipSync as gzipSync2, inflateSync } from "node:zlib";
+import * as zlib from "node:zlib";
+
+// src/lib/model-prices.generated.ts
+var MODEL_CATALOG = {
+  "openai": {
+    "gpt-4.1": { "input": 2, "output": 8, "cacheRead": 0.5 },
+    "gpt-4.1-mini": { "input": 0.4, "output": 1.6, "cacheRead": 0.1 },
+    "gpt-4o": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "gpt-4o-2024-08-06": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "gpt-4o-2024-11-20": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "gpt-4o-mini": { "input": 0.15, "output": 0.6, "cacheRead": 0.075 },
+    "gpt-5.1": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5.2": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "gpt-5.2-pro": { "input": 21, "output": 168 },
+    "gpt-5.3-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "gpt-5.4": { "input": 2.5, "output": 15, "cacheRead": 0.25, "over": 272e3, "long": { "input": 5, "output": 22.5, "cacheRead": 0.5 } },
+    "gpt-5.4-mini": { "input": 0.75, "output": 4.5, "cacheRead": 0.075 },
+    "gpt-5.4-nano": { "input": 0.2, "output": 1.25, "cacheRead": 0.02 },
+    "gpt-5.4-pro": { "input": 30, "output": 180, "over": 272e3, "long": { "input": 60, "output": 270 } },
+    "gpt-5.5": { "input": 5, "output": 30, "cacheRead": 0.5, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1 } },
+    "gpt-5.5-pro": { "input": 30, "output": 180, "over": 272e3, "long": { "input": 60, "output": 270 } },
+    "gpt-5.6": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "gpt-5.6-luna": { "input": 0.2, "output": 1.2, "cacheRead": 0.02, "cacheWrite": 0.25, "over": 272e3, "long": { "input": 0.4, "output": 1.8, "cacheRead": 0.04, "cacheWrite": 0.5 } },
+    "gpt-5.6-sol": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "gpt-5.6-terra": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 18, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "gpt-6-astra": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2, "cacheWrite": 25 } },
+    "gpt-6-astra-healthcare": { "input": 10, "output": 50, "cacheRead": 1, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2 } },
+    "gpt-6-luna": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "gpt-6-luna-healthcare": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "gpt-6-sol": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "gpt-6.1-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "gpt-6.1-sol-healthcare": { "input": 2, "output": 10, "cacheRead": 0.1, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2 } },
+    "gpt-6.1-terra": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "gpt-6.1-terra-healthcare": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "gpt-6.2-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-6.2-astra-healthcare": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-6.2-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "gpt-6.2-sol-healthcare": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "gpt-6.3-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-6.3-astra-healthcare": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-daybreak-blue-latest": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "gpt-daybreak-red-latest": { "input": 12.5, "output": 75, "cacheRead": 1.25, "cacheWrite": 15.625 },
+    "text-embedding-3-large": { "input": 0.13, "output": 0 },
+    "text-embedding-3-small": { "input": 0.02, "output": 0 },
+    "text-embedding-ada-002": { "input": 0.1, "output": 0 }
+  },
+  "google": {
+    "deep-research-max-preview-04-2026": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "deep-research-preview-04-2026": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemini-2.5-flash": { "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+    "gemini-2.5-flash-image": { "input": 0.3, "output": 2.5 },
+    "gemini-2.5-flash-lite": { "input": 0.1, "output": 0.4, "cacheRead": 0.01 },
+    "gemini-2.5-flash-preview-tts": { "input": 0.5, "output": 10 },
+    "gemini-2.5-pro": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-2.5-pro-preview-tts": { "input": 1, "output": 20 },
+    "gemini-3-flash-preview": { "input": 0.5, "output": 3, "cacheRead": 0.05 },
+    "gemini-3-pro-image": { "input": 2, "output": 12 },
+    "gemini-3.1-flash-image": { "input": 0.5, "output": 3 },
+    "gemini-3.1-flash-lite": { "input": 0.25, "output": 1.5, "cacheRead": 0.025 },
+    "gemini-3.1-flash-lite-image": { "input": 0.25, "output": 1.5 },
+    "gemini-3.1-flash-live-preview": { "input": 0.75, "output": 4.5 },
+    "gemini-3.1-flash-tts-preview": { "input": 1, "output": 20 },
+    "gemini-3.1-pro-preview": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemini-3.1-pro-preview-customtools": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemini-3.5-flash": { "input": 1.5, "output": 9, "cacheRead": 0.15 },
+    "gemini-3.5-flash-lite": { "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+    "gemini-3.5-live-translate-preview": { "input": 3.5, "output": 21 },
+    "gemini-3.6-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-3.7-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-3.8-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-4-argon": { "input": 4, "output": 20, "cacheRead": 0.2 },
+    "gemini-4-carbon": { "input": 4, "output": 20, "cacheRead": 0.2 },
+    "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+    "gemini-4-neon": { "input": 3, "output": 15, "cacheRead": 0.15 },
+    "gemini-embedding-001": { "input": 0.15, "output": 0 },
+    "gemini-embedding-2": { "input": 0.2, "output": 0 },
+    "gemini-flash-latest": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-flash-lite-latest": { "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+    "gemini-pro-latest": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemma-4-26b-a4b-it": { "input": 0, "output": 0 },
+    "gemma-4-31b-it": { "input": 0, "output": 0 }
+  },
+  "google-vertex": {
+    "claude-fable-5-1@default": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
+    "claude-fable-5-2@default": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+    "claude-fable-5@default": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
+    "claude-haiku-4-5@20251001": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25 },
+    "claude-haiku-5-5@default": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 1e5, "long": { "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 } },
+    "claude-opus-4-1@20250805": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "claude-opus-4-5@20251101": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4-6@default": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4-7@default": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4-8@default": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4@20250514": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "claude-opus-5-5@default": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "claude-opus-5@default": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-sonnet-4-6@default": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "claude-sonnet-4@20250514": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "claude-sonnet-5-5@default": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+    "claude-sonnet-5@default": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+    "codestral-2": { "input": 0.3, "output": 0.9 },
+    "deepseek-ai/deepseek-v4.1-flash-1017-maas": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "deepseek-ai/deepseek-v4.1-flash-maas": { "input": 0.3, "output": 1.2, "cacheRead": 0.03 },
+    "gemini-2.5-flash-image": { "input": 0.3, "output": 2.5 },
+    "gemini-2.5-flash-tts": { "input": 0.5, "output": 10 },
+    "gemini-2.5-pro-tts": { "input": 1, "output": 20 },
+    "gemini-3-flash-preview": { "input": 0.5, "output": 3, "cacheRead": 0.05 },
+    "gemini-3-pro-image": { "input": 2, "output": 12, "cacheRead": 0.2 },
+    "gemini-3.1-flash-image": { "input": 0.5, "output": 3, "cacheRead": 0.05 },
+    "gemini-3.1-flash-lite": { "input": 0.25, "output": 1.5, "cacheRead": 0.025 },
+    "gemini-3.1-flash-lite-image": { "input": 0.25, "output": 1.5, "cacheRead": 0.025 },
+    "gemini-3.1-pro-preview": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemini-3.1-pro-preview-customtools": { "input": 2, "output": 12, "cacheRead": 0.2, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "gemini-3.5-flash": { "input": 1.5, "output": 9, "cacheRead": 0.15 },
+    "gemini-3.5-flash-lite": { "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+    "gemini-3.6-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-3.7-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-3.8-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+    "gemini-4-argon": { "input": 4, "output": 20, "cacheRead": 0.2 },
+    "gemini-4-carbon": { "input": 4, "output": 20, "cacheRead": 0.2 },
+    "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+    "gemini-4-neon": { "input": 3, "output": 15, "cacheRead": 0.15 },
+    "gemini-embedding-001": { "input": 0.15, "output": 0 },
+    "gemini-nano-banana-2.1": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "google/gemma-4-26b-a4b-it-maas": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "meta/llama-4-maverick-17b-128e-instruct-maas": { "input": 0.35, "output": 1.15 },
+    "meta/llama-4-scout-17b-16e-instruct-maas": { "input": 0.25, "output": 0.7 },
+    "mistral-medium-3": { "input": 0.4, "output": 2 },
+    "mistral-small-2503": { "input": 0.1, "output": 0.3 },
+    "openai/gpt-oss-120b-maas": { "input": 0.09, "output": 0.36 },
+    "xai/grok-4.20-non-reasoning": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "xai/grok-4.20-reasoning": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "xai/grok-4.3": { "input": 1.25, "output": 2.5, "cacheRead": 0.2 },
+    "xai/grok-4.6": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "xai/grok-4.7": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "zai-org/glm-5.2-maas": { "input": 1.4, "output": 4.4, "cacheRead": 0.14 }
+  },
+  "azure": {
+    "claude-fable-5": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
+    "claude-fable-5-1": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
+    "claude-fable-5-2": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+    "claude-haiku-4-5": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25 },
+    "claude-haiku-5-5": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 1e5, "long": { "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 } },
+    "claude-opus-4-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4-6": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 2e5, "long": { "input": 10, "output": 37.5, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "claude-opus-4-7": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-4-8": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 2e5, "long": { "input": 10, "output": 37.5, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "claude-opus-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-opus-5-5": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "claude-sonnet-4-6": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "claude-sonnet-5": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+    "claude-sonnet-5-5": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+    "codestral-2501": { "input": 0.3, "output": 0.9 },
+    "cohere-command-a": { "input": 2.5, "output": 10 },
+    "cohere-embed-v-4-0": { "input": 0.12, "output": 0 },
+    "cohere-embed-v3-english": { "input": 0.1, "output": 0 },
+    "cohere-embed-v3-multilingual": { "input": 0.1, "output": 0 },
+    "deepseek-v3.2": { "input": 0.58, "output": 1.68 },
+    "deepseek-v3.2-speciale": { "input": 0.58, "output": 1.68 },
+    "deepseek-v4-flash": { "input": 0.19, "output": 0.51, "cacheRead": 0.028 },
+    "deepseek-v4-flash-0731": { "input": 0.44, "output": 1.32, "cacheRead": 0.014 },
+    "deepseek-v4-pro": { "input": 1.74, "output": 3.48, "cacheRead": 0.145 },
+    "deepseek-v4.1-flash": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "deepseek-v4.1-flash-1017": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "fw-deepseek-v4.1-flash": { "input": 0.375, "output": 1.5, "cacheRead": 8e-3 },
+    "fw-glm-5.3": { "input": 1.75, "output": 5.5, "cacheRead": 0.325 },
+    "fw-glm-5.3-flash": { "input": 0.188, "output": 0.625, "cacheRead": 0.038 },
+    "fw-kimi-k3": { "input": 3, "output": 15, "cacheRead": 0.3 },
+    "fw-kimi-k3.1-pro": { "input": 2.5, "output": 12.5, "cacheRead": 0.25 },
+    "fw-nemotron-3-ultra-nvfp4": { "input": 0.66, "output": 2.64, "cacheRead": 0.13 },
+    "fw-nemotron-lightning-3.5-30b-a3b": { "input": 0.06, "output": 0.22, "cacheRead": 0.01 },
+    "gpt-3.5-turbo-0125": { "input": 0.5, "output": 1.5 },
+    "gpt-3.5-turbo-1106": { "input": 1, "output": 2 },
+    "gpt-3.5-turbo-instruct": { "input": 1.5, "output": 2 },
+    "gpt-4-turbo": { "input": 10, "output": 30 },
+    "gpt-4-turbo-vision": { "input": 10, "output": 30 },
+    "gpt-4.1": { "input": 2, "output": 8, "cacheRead": 0.5 },
+    "gpt-4.1-mini": { "input": 0.4, "output": 1.6, "cacheRead": 0.1 },
+    "gpt-4.1-nano": { "input": 0.1, "output": 0.4, "cacheRead": 0.025 },
+    "gpt-4o": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "gpt-4o-mini": { "input": 0.15, "output": 0.6, "cacheRead": 0.075 },
+    "gpt-5": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5-codex": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5-mini": { "input": 0.25, "output": 2, "cacheRead": 0.025 },
+    "gpt-5-nano": { "input": 0.05, "output": 0.4, "cacheRead": 5e-3 },
+    "gpt-5-pro": { "input": 15, "output": 120 },
+    "gpt-5.1": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5.1-codex": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5.1-codex-max": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "gpt-5.1-codex-mini": { "input": 0.25, "output": 2, "cacheRead": 0.025 },
+    "gpt-5.2": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "gpt-5.2-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "gpt-5.3-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "gpt-5.4": { "input": 2.5, "output": 15, "cacheRead": 0.25, "over": 272e3, "long": { "input": 5, "output": 22.5, "cacheRead": 0.5 } },
+    "gpt-5.4-mini": { "input": 0.75, "output": 4.5, "cacheRead": 0.075 },
+    "gpt-5.4-nano": { "input": 0.2, "output": 1.25, "cacheRead": 0.02 },
+    "gpt-5.4-pro": { "input": 30, "output": 180, "over": 272e3, "long": { "input": 60, "output": 270 } },
+    "gpt-5.5": { "input": 5, "output": 30, "cacheRead": 0.5, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1 } },
+    "gpt-5.6-luna": { "input": 0.2, "output": 1.2, "cacheRead": 0.02, "cacheWrite": 0.25, "over": 272e3, "long": { "input": 0.4, "output": 1.8, "cacheRead": 0.04, "cacheWrite": 0.5 } },
+    "gpt-5.6-sol": { "input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite": 5, "over": 272e3, "long": { "input": 8, "output": 30, "cacheRead": 0.8, "cacheWrite": 10 } },
+    "gpt-5.6-terra": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 18, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "gpt-6-astra": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2, "cacheWrite": 25 } },
+    "gpt-6-luna": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "gpt-6-sol": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "gpt-6.1-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "gpt-6.1-terra": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "gpt-6.2-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-6.2-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "gpt-6.3-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "gpt-chat-latest": { "input": 5, "output": 30, "cacheRead": 0.5 },
+    "gpt-image-1.5": { "input": 5, "output": 10, "cacheRead": 1.25 },
+    "gpt-oss-120b": { "input": 0.15, "output": 0.6 },
+    "grok-4-1-fast-non-reasoning": { "input": 0.2, "output": 0.5, "cacheRead": 0.05 },
+    "grok-4-1-fast-reasoning": { "input": 0.2, "output": 0.5, "cacheRead": 0.05 },
+    "grok-4-20-non-reasoning": { "input": 1.25, "output": 2.5 },
+    "grok-4-20-reasoning": { "input": 1.25, "output": 2.5 },
+    "grok-4.3": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "grok-4.6": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "grok-4.7": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "kimi-k2.5": { "input": 0.6, "output": 3, "cacheRead": 0.1 },
+    "kimi-k2.6": { "input": 0.95, "output": 4, "cacheRead": 0.16 },
+    "kimi-k2.7-code": { "input": 0.95, "output": 4, "cacheRead": 0.19 },
+    "kimi-k3.1-pro": { "input": 2.3, "output": 11.5, "cacheRead": 0.23 },
+    "llama-3.3-70b-instruct": { "input": 0.71, "output": 0.71 },
+    "llama-4-maverick-17b-128e-instruct-fp8": { "input": 0.25, "output": 1 },
+    "llama-4-scout-17b-16e-instruct": { "input": 0.2, "output": 0.78 },
+    "mistral-large-3": { "input": 0.5, "output": 1.5 },
+    "mistral-large-4-latest": { "input": 0.7, "output": 2.1, "cacheRead": 0.07 },
+    "mistral-medium-3-5": { "input": 1.5, "output": 7.5 },
+    "mistral-small-2503": { "input": 0.1, "output": 0.3 },
+    "model-router": { "input": 0.14, "output": 0 },
+    "phi-4": { "input": 0.125, "output": 0.5 },
+    "phi-4-mini": { "input": 0.075, "output": 0.3 },
+    "phi-4-mini-reasoning": { "input": 0.075, "output": 0.3 },
+    "phi-4-multimodal": { "input": 0.08, "output": 0.32 },
+    "phi-4-reasoning": { "input": 0.125, "output": 0.5 },
+    "text-embedding-3-large": { "input": 0.13, "output": 0 },
+    "text-embedding-3-small": { "input": 0.02, "output": 0 },
+    "text-embedding-ada-002": { "input": 0.1, "output": 0 }
+  },
+  "openrouter": {
+    "aion-labs/aion-2.0": { "input": 0.8, "output": 1.6, "cacheRead": 0.2 },
+    "aion-labs/aion-3.0": { "input": 3, "output": 6, "cacheRead": 0.75 },
+    "aion-labs/aion-3.0-mini": { "input": 0.7, "output": 1.4, "cacheRead": 0.18 },
+    "aion-labs/aion-3.5": { "input": 3, "output": 6, "cacheRead": 0.75 },
+    "aion-labs/aion-3.5-mini": { "input": 0.7, "output": 1.4, "cacheRead": 0.18 },
+    "aion-labs/aion-rp-llama-3.1-8b": { "input": 0.8, "output": 1.6 },
+    "amazon/ergo-1.0": { "input": 1, "output": 3, "cacheRead": 0.03 },
+    "amazon/ergo-1.0:tee": { "input": 0.6375, "output": 1.9875, "cacheRead": 0.021356 },
+    "amazon/nova-2-lite-v1": { "input": 0.33, "output": 2.75 },
+    "amazon/nova-lite-v1": { "input": 0.06, "output": 0.24 },
+    "amazon/nova-micro-v1": { "input": 0.035, "output": 0.14 },
+    "amazon/nova-pro-v1": { "input": 0.8, "output": 3.2 },
+    "anthropic/claude-fable-5": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
+    "anthropic/claude-fable-5.1": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
+    "anthropic/claude-fable-5.2": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+    "anthropic/claude-haiku-4.5": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25 },
+    "anthropic/claude-haiku-5.5": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 1e5, "long": { "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 } },
+    "anthropic/claude-opus-4.1": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "anthropic/claude-opus-4.5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "anthropic/claude-opus-4.6": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "anthropic/claude-opus-4.7": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "anthropic/claude-opus-4.8": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "anthropic/claude-opus-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "anthropic/claude-opus-5.5": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "anthropic/claude-sonnet-4.5": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75, "over": 2e5, "long": { "input": 6, "output": 22.5, "cacheRead": 0.6, "cacheWrite": 7.5 } },
+    "anthropic/claude-sonnet-4.6": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "anthropic/claude-sonnet-5": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+    "anthropic/claude-sonnet-5.5": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+    "baidu/ernie-5.5-flash-preview": { "input": 0.28, "output": 1.13, "cacheRead": 0.028 },
+    "baidu/ernie-light-dt-1.0-intl": { "input": 1.13, "output": 3.94, "cacheRead": 0.113 },
+    "bytedance-seed/seed-2-1-turbo": { "input": 0.5, "output": 2.5 },
+    "bytedance-seed/seed-2.0-lite": { "input": 0.25, "output": 2, "over": 128e3, "long": { "input": 0.5, "output": 4 } },
+    "bytedance-seed/seed-2.0-mini": { "input": 0.1, "output": 0.4, "over": 128e3, "long": { "input": 0.2, "output": 0.8 } },
+    "bytedance/ui-tars-1.5-7b": { "input": 0.1, "output": 0.2, "cacheRead": 0.1 },
+    "cognitivecomputations/dolphin-mistral-24b-venice-edition": { "input": 0.2, "output": 0.9 },
+    "cohere/command-a": { "input": 2.5, "output": 10 },
+    "cohere/command-a-plus": { "input": 0.3, "output": 1.5, "cacheRead": 0.15 },
+    "cohere/command-r-08-2024": { "input": 0.15, "output": 0.6 },
+    "cohere/command-r-plus-08-2024": { "input": 2.5, "output": 10 },
+    "cohere/command-r7b-12-2024": { "input": 0.0375, "output": 0.15 },
+    "deepseek/deepseek-chat": { "input": 0.32, "output": 0.89 },
+    "deepseek/deepseek-chat-v3-0324": { "input": 0.25, "output": 1 },
+    "deepseek/deepseek-chat-v3.1": { "input": 0.25, "output": 0.95, "cacheRead": 0.13 },
+    "deepseek/deepseek-r1-0528": { "input": 0.5, "output": 2.15, "cacheRead": 0.35 },
+    "deepseek/deepseek-v3.1-terminus": { "input": 0.27, "output": 1 },
+    "deepseek/deepseek-v3.2": { "input": 0.26, "output": 0.38, "cacheRead": 0.13 },
+    "deepseek/deepseek-v3.2-exp": { "input": 0.27, "output": 0.41 },
+    "deepseek/deepseek-v4-flash": { "input": 0.09, "output": 0.18, "cacheRead": 0.018 },
+    "deepseek/deepseek-v4-flash-0731": { "input": 0.06, "output": 0.18, "cacheRead": 0.015 },
+    "deepseek/deepseek-v4-flash-vision-exp": { "input": 0.2156, "output": 0.6468, "cacheRead": 686e-5 },
+    "deepseek/deepseek-v4-pro": { "input": 0.888188, "output": 1.5082, "cacheRead": 0.2 },
+    "deepseek/deepseek-v4-pro-0813": { "input": 0.66, "output": 1.98, "cacheRead": 0.022 },
+    "deepseek/deepseek-v4.1-flash": { "input": 0.05, "output": 0.48, "cacheRead": 0.018 },
+    "deepseek/deepseek-v4.1-flash-1017": { "input": 0.1, "output": 0.4, "cacheRead": 2e-3 },
+    "deepseek/deepseek-v4.1-flash-1017:tee": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "deepseek/deepseek-v4.1-flash-1214": { "input": 0.034, "output": 0.46, "cacheRead": 9e-3 },
+    "elorian/glimpse": { "input": 0.6, "output": 3, "cacheRead": 0.06 },
+    "fireworks/ember-1": { "input": 3, "output": 15, "cacheRead": 0.3 },
+    "google/gemini-2.5-flash-image": { "input": 0.3, "output": 2.5, "cacheRead": 0.03, "cacheWrite": 0.083333 },
+    "google/gemini-2.5-flash-lite": { "input": 0.1, "output": 0.4, "cacheRead": 0.01, "cacheWrite": 0.083333 },
+    "google/gemini-2.5-pro-preview": { "input": 1.25, "output": 10, "cacheRead": 0.125, "cacheWrite": 0.375, "over": 2e5, "long": { "input": 2.5, "output": 15, "cacheRead": 0.25 } },
+    "google/gemini-3-flash-preview": { "input": 0.5, "output": 3, "cacheRead": 0.05, "cacheWrite": 0.083333 },
+    "google/gemini-3-pro-image": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "google/gemini-3-pro-image-preview": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "google/gemini-3.1-flash-image": { "input": 0.5, "output": 3 },
+    "google/gemini-3.1-flash-image-preview": { "input": 0.5, "output": 3 },
+    "google/gemini-3.1-flash-lite": { "input": 0.25, "output": 1.5, "cacheRead": 0.025, "cacheWrite": 0.083333 },
+    "google/gemini-3.1-flash-lite-image": { "input": 0.25, "output": 1.5 },
+    "google/gemini-3.1-flash-lite-preview": { "input": 0.25, "output": 1.5, "cacheRead": 0.025, "cacheWrite": 0.083333 },
+    "google/gemini-3.1-pro-preview": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 0.375, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "google/gemini-3.1-pro-preview-customtools": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 0.375, "over": 2e5, "long": { "input": 4, "output": 18, "cacheRead": 0.4 } },
+    "google/gemini-3.5-flash": { "input": 1.5, "output": 9, "cacheRead": 0.15, "cacheWrite": 0.083333 },
+    "google/gemini-3.5-flash-lite": { "input": 0.3, "output": 2.5, "cacheRead": 0.03, "cacheWrite": 0.083333 },
+    "google/gemini-3.6-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075, "cacheWrite": 0.041667 },
+    "google/gemini-3.7-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075, "cacheWrite": 0.041667 },
+    "google/gemini-3.8-flash": { "input": 0.75, "output": 3.75, "cacheRead": 0.075, "cacheWrite": 0.041667 },
+    "google/gemini-4-argon": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "google/gemini-4-carbon": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "google/gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "cacheWrite": 0.083333 },
+    "google/gemini-4-neon": { "input": 3, "output": 15, "cacheRead": 0.15, "cacheWrite": 0.083333 },
+    "google/gemini-nano-banana-2.1": { "input": 1.5, "output": 7.5 },
+    "google/gemini-nano-banana-3": { "input": 1.5, "output": 7.5 },
+    "google/gemini-omni-1.1-flash": { "input": 1.5, "output": 9 },
+    "google/gemini-omni-1.2-flash": { "input": 1.5, "output": 9 },
+    "google/gemma-2-27b-it": { "input": 0.65, "output": 0.65 },
+    "google/gemma-3-12b-it": { "input": 0.05, "output": 0.15 },
+    "google/gemma-3-27b-it": { "input": 0.08, "output": 0.16 },
+    "google/gemma-3-4b-it": { "input": 0.05, "output": 0.1 },
+    "google/gemma-4-26b-a4b-it": { "input": 0.0765, "output": 0.2295, "cacheRead": 0.03825 },
+    "google/gemma-4-26b-a4b-it:free": { "input": 0, "output": 0 },
+    "google/gemma-4-26b-a4b-it:tee": { "input": 0.032, "output": 0.117, "cacheRead": 864e-5 },
+    "google/gemma-4-31b-it": { "input": 0.2, "output": 0.4 },
+    "google/gemma-4-31b-it:free": { "input": 0, "output": 0 },
+    "google/gemma-4-31b-it:tee": { "input": 0.096, "output": 0.296, "cacheRead": 0.05664 },
+    "google/lyria-3-clip-preview": { "input": 0, "output": 0 },
+    "google/lyria-3-pro-preview": { "input": 0, "output": 0 },
+    "google/lyria-4": { "input": 0, "output": 0 },
+    "gryphe/mythomax-l2-13b": { "input": 0.08, "output": 0.11 },
+    "ibm-granite/granite-4.2-8b": { "input": 0.06, "output": 0.15, "cacheRead": 0.015 },
+    "inclusionai/ling-3.0-flash": { "input": 0.021, "output": 0.063, "cacheRead": 42e-4 },
+    "inclusionai/ling-3.1-flash": { "input": 0.075, "output": 0.225, "cacheRead": 0.015 },
+    "inclusionai/ling-3.2-air": { "input": 0.5, "output": 1, "cacheRead": 0.05 },
+    "inclusionai/ling-3.2-flash": { "input": 0.3, "output": 0.9, "cacheRead": 0.06 },
+    "inclusionai/lingsante-3.1-air-vl": { "input": 0.12, "output": 0.36, "cacheRead": 0.024 },
+    "inference-net/schematron-v2-small": { "input": 0.05, "output": 0.23, "cacheRead": 0.05 },
+    "inference-net/schematron-v2-turbo": { "input": 0.03, "output": 0.15, "cacheRead": 0.03 },
+    "juice/juice-1": { "input": 3.2, "output": 17.6 },
+    "kt/midm-k-3.0-pro": { "input": 0.2, "output": 0.8, "cacheRead": 0.04 },
+    "liquid/lfm-2.5-24b-a2b": { "input": 0.05, "output": 0.7, "cacheRead": 0.025 },
+    "liquid/lfm-3-1.7b": { "input": 0.08, "output": 0.2, "cacheRead": 0.02 },
+    "liquid/lfm-3-1.7b:free": { "input": 0, "output": 0 },
+    "meta-llama/llama-3.1-70b-instruct": { "input": 0.72, "output": 0.72 },
+    "meta-llama/llama-3.1-8b-instruct": { "input": 0.05, "output": 0.08, "cacheRead": 0.025 },
+    "meta-llama/llama-3.2-3b-instruct": { "input": 0.05, "output": 0.33 },
+    "meta-llama/llama-3.3-70b-instruct": { "input": 0.59, "output": 0.79, "cacheRead": 0.295 },
+    "meta-llama/llama-4-maverick": { "input": 0.35, "output": 1, "cacheRead": 0.17 },
+    "meta-llama/llama-4-scout": { "input": 0.1, "output": 0.3 },
+    "meta-llama/llama-guard-4-12b": { "input": 0.18, "output": 0.18 },
+    "meta/muse-ember": { "input": 0.1, "output": 0.5, "cacheRead": 4e-3 },
+    "meta/muse-ember-1.1": { "input": 0.07, "output": 0.35, "cacheRead": 2e-3 },
+    "meta/muse-glimmer-30b": { "input": 0.13, "output": 0.9, "cacheRead": 0.02 },
+    "meta/muse-spark-1.1": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "meta/muse-spark-1.2": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "meta/muse-spark-1.3": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "meta/muse-spark-open": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "meta/muse-wonder": { "input": 4, "output": 20, "cacheRead": 0.2 },
+    "microsoft/phi-4": { "input": 0.07, "output": 0.14 },
+    "minimax/minimax-m2.5": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "minimax/minimax-m2.7": { "input": 0.6, "output": 1.8 },
+    "minimax/minimax-m3": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "minimax/minimax-m3.1-flash": { "input": 0.075, "output": 0.3, "cacheRead": 75e-4 },
+    "minimax/minimax-m4": { "input": 0.8, "output": 3.1, "cacheRead": 0.05 },
+    "mistralai/codestral-2508": { "input": 0.3, "output": 0.9, "cacheRead": 0.03 },
+    "mistralai/ministral-14b-2512": { "input": 0.2, "output": 0.2, "cacheRead": 0.02 },
+    "mistralai/ministral-3b-2512": { "input": 0.1, "output": 0.1, "cacheRead": 0.01 },
+    "mistralai/ministral-8b-2512": { "input": 0.15, "output": 0.15, "cacheRead": 0.015 },
+    "mistralai/mistral-5-flash": { "input": 0.105, "output": 0.3, "cacheRead": 0.0125 },
+    "mistralai/mistral-5-nano": { "input": 0.0525, "output": 0.15, "cacheRead": 625e-5 },
+    "mistralai/mistral-large-2512": { "input": 0.5, "output": 1.5, "cacheRead": 0.05 },
+    "mistralai/mistral-large-4-0": { "input": 0.7, "output": 2.1, "cacheRead": 0.07 },
+    "mistralai/mistral-medium-3-5": { "input": 1.5, "output": 7.5 },
+    "mistralai/mistral-nemo": { "input": 0.029, "output": 0.03 },
+    "mistralai/mistral-small-24b-instruct-2501": { "input": 0.05, "output": 0.08 },
+    "mistralai/mistral-small-2603": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "mistralai/mistral-small-3.1-24b-instruct": { "input": 0.351, "output": 0.555 },
+    "mistralai/mistral-small-3.2-24b-instruct": { "input": 0.075, "output": 0.2 },
+    "mistralai/pixtral-large-2502": { "input": 2, "output": 6 },
+    "mistralai/voxtral-small-24b-2507": { "input": 0.1, "output": 0.3, "cacheRead": 0.01 },
+    "moonshotai/kimi-k2.5": { "input": 0.5, "output": 2.5, "cacheRead": 0.15 },
+    "moonshotai/kimi-k2.6": { "input": 0.65, "output": 3.41, "cacheRead": 0.15 },
+    "moonshotai/kimi-k2.7-code": { "input": 0.63, "output": 3.5, "cacheRead": 0.15 },
+    "moonshotai/kimi-k3": { "input": 0.192, "output": 15.9, "cacheRead": 0.182 },
+    "moonshotai/kimi-k3.1-pro": { "input": 0.207, "output": 8.1, "cacheRead": 0.155 },
+    "morph/morph-v3-fast": { "input": 0.8, "output": 1.2 },
+    "morph/morph-v3-large": { "input": 0.9, "output": 1.9 },
+    "motif-technologies/motif-3": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "nousresearch/hermes-4-405b": { "input": 1, "output": 3, "cacheRead": 0.2 },
+    "nvidia/nemotron-3-nano-30b-a3b": { "input": 0.06, "output": 0.24, "cacheRead": 0.012 },
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": { "input": 0, "output": 0 },
+    "nvidia/nemotron-3-super-120b-a12b": { "input": 0.075, "output": 0.4 },
+    "nvidia/nemotron-3-ultra-550b-a55b": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "nvidia/nemotron-3-ultra-550b-a55b:free": { "input": 0, "output": 0 },
+    "nvidia/nemotron-3.5-lightning": { "input": 0.03, "output": 0.15, "cacheRead": 6e-3 },
+    "nvidia/nemotron-3.5-lightning:free": { "input": 0, "output": 0 },
+    "nvidia/nemotron-3.5-super-vl": { "input": 0.15, "output": 0.47, "cacheRead": 0.02 },
+    "nvidia/nemotron-3.5-super-vl:free": { "input": 0, "output": 0 },
+    "openai/gpt-4.1": { "input": 2, "output": 8, "cacheRead": 0.5 },
+    "openai/gpt-4.1-mini": { "input": 0.4, "output": 1.6, "cacheRead": 0.1 },
+    "openai/gpt-4.1-nano": { "input": 0.1, "output": 0.4, "cacheRead": 0.03 },
+    "openai/gpt-4o": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "openai/gpt-4o-2024-05-13": { "input": 5, "output": 15 },
+    "openai/gpt-4o-2024-08-06": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "openai/gpt-4o-2024-11-20": { "input": 2.5, "output": 10, "cacheRead": 1.25 },
+    "openai/gpt-4o-mini": { "input": 0.15, "output": 0.6, "cacheRead": 0.075 },
+    "openai/gpt-4o-mini-2024-07-18": { "input": 0.15, "output": 0.6, "cacheRead": 0.075 },
+    "openai/gpt-5": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "openai/gpt-5-mini": { "input": 0.25, "output": 2, "cacheRead": 0.03 },
+    "openai/gpt-5-nano": { "input": 0.05, "output": 0.4, "cacheRead": 0.01 },
+    "openai/gpt-5.1": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "openai/gpt-5.1-codex": { "input": 1.25, "output": 10, "cacheRead": 0.13 },
+    "openai/gpt-5.1-codex-max": { "input": 1.25, "output": 10, "cacheRead": 0.125 },
+    "openai/gpt-5.1-codex-mini": { "input": 0.25, "output": 2, "cacheRead": 0.03 },
+    "openai/gpt-5.2": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "openai/gpt-5.2-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "openai/gpt-5.2-pro": { "input": 21, "output": 168 },
+    "openai/gpt-5.3-codex": { "input": 1.75, "output": 14, "cacheRead": 0.175 },
+    "openai/gpt-5.4": { "input": 2.5, "output": 15, "cacheRead": 0.25, "over": 272e3, "long": { "input": 5, "output": 22.5, "cacheRead": 0.5 } },
+    "openai/gpt-5.4-image-2": { "input": 8, "output": 15, "cacheRead": 2 },
+    "openai/gpt-5.4-mini": { "input": 0.75, "output": 4.5, "cacheRead": 0.075 },
+    "openai/gpt-5.4-nano": { "input": 0.2, "output": 1.25, "cacheRead": 0.02 },
+    "openai/gpt-5.4-pro": { "input": 30, "output": 180, "over": 272e3, "long": { "input": 60, "output": 270 } },
+    "openai/gpt-5.5": { "input": 5, "output": 30, "cacheRead": 0.5, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1 } },
+    "openai/gpt-5.5-pro": { "input": 30, "output": 180, "over": 272e3, "long": { "input": 60, "output": 270 } },
+    "openai/gpt-5.6-luna": { "input": 0.2, "output": 1.2, "cacheRead": 0.02, "cacheWrite": 0.25, "over": 272e3, "long": { "input": 0.4, "output": 1.8, "cacheRead": 0.04, "cacheWrite": 0.5 } },
+    "openai/gpt-5.6-luna-pro": { "input": 0.2, "output": 1.2, "cacheRead": 0.02, "cacheWrite": 0.25, "over": 272e3, "long": { "input": 0.4, "output": 1.8, "cacheRead": 0.04, "cacheWrite": 0.5 } },
+    "openai/gpt-5.6-sol": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "openai/gpt-5.6-sol-pro": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "openai/gpt-5.6-terra": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 18, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "openai/gpt-5.6-terra-pro": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 18, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "openai/gpt-6-astra": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2, "cacheWrite": 25 } },
+    "openai/gpt-6-astra-pro": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2, "cacheWrite": 25 } },
+    "openai/gpt-6-luna": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "openai/gpt-6-luna-pro": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "openai/gpt-6-sol": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "openai/gpt-6-sol-pro": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "openai/gpt-6.1-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "openai/gpt-6.1-sol-pro": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "openai/gpt-6.1-terra": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "openai/gpt-6.1-terra-pro": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "openai/gpt-6.2-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "openai/gpt-6.2-astra-pro": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "openai/gpt-6.2-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "openai/gpt-6.2-sol-pro": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "openai/gpt-6.3-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "openai/gpt-audio": { "input": 2.5, "output": 10 },
+    "openai/gpt-audio-mini": { "input": 0.6, "output": 2.4 },
+    "openai/gpt-chat-latest": { "input": 5, "output": 30, "cacheRead": 0.5 },
+    "openai/gpt-oss-120b": { "input": 0.09, "output": 0.36 },
+    "openai/gpt-oss-20b": { "input": 0.03, "output": 0.13, "cacheRead": 0.03 },
+    "openai/gpt-oss-safeguard-20b": { "input": 0.17, "output": 0.36, "cacheRead": 0.09 },
+    "openrouter/free": { "input": 0, "output": 0 },
+    "particle-ai/particle-1": { "input": 0.07, "output": 0.5, "cacheRead": 0.03 },
+    "perceptron/perceptron-mk1": { "input": 0.15, "output": 1.5 },
+    "perceptron/perceptron-mk1.5": { "input": 0.15, "output": 1.5 },
+    "perplexity/sonar": { "input": 1, "output": 1 },
+    "perplexity/sonar-deep-research": { "input": 2, "output": 8 },
+    "perplexity/sonar-pro": { "input": 3, "output": 15 },
+    "perplexity/sonar-pro-search": { "input": 3, "output": 15 },
+    "perplexity/sonar-reasoning-pro": { "input": 2, "output": 8 },
+    "prism-ml/ternary-bonsai-2-27b": { "input": 0.075, "output": 0.5, "cacheRead": 0.0375 },
+    "prism-ml/ternary-bonsai-2-9b": { "input": 0.08, "output": 0.13, "cacheRead": 0.04 },
+    "qwen/qwen-2.5-72b-instruct": { "input": 0.36, "output": 0.4 },
+    "qwen/qwen-2.5-coder-32b-instruct": { "input": 0.66, "output": 1 },
+    "qwen/qwen-plus": { "input": 0.26, "output": 0.78, "cacheRead": 0.052, "cacheWrite": 0.325, "over": 256e3, "long": { "input": 0.78, "output": 2.34, "cacheRead": 0.156, "cacheWrite": 0.975 } },
+    "qwen/qwen2.5-vl-72b-instruct": { "input": 0.8, "output": 1, "cacheRead": 0.4 },
+    "qwen/qwen3-14b": { "input": 0.12, "output": 0.24 },
+    "qwen/qwen3-235b-a22b-2507": { "input": 0.09, "output": 0.55 },
+    "qwen/qwen3-30b-a3b": { "input": 0.12, "output": 0.5 },
+    "qwen/qwen3-30b-a3b-instruct-2507": { "input": 0.1, "output": 0.3, "cacheRead": 0.1 },
+    "qwen/qwen3-32b": { "input": 0.08, "output": 0.28 },
+    "qwen/qwen3-coder": { "input": 0.3, "output": 1, "cacheRead": 0.1 },
+    "qwen/qwen3-coder-30b-a3b-instruct": { "input": 0.15, "output": 0.6 },
+    "qwen/qwen3-coder-flash": { "input": 0.195, "output": 0.975, "cacheRead": 0.039, "cacheWrite": 0.24375, "over": 32e3, "long": { "input": 0.325, "output": 1.625, "cacheRead": 0.065, "cacheWrite": 0.40625 } },
+    "qwen/qwen3-coder-next": { "input": 0.12, "output": 0.8, "cacheRead": 0.07 },
+    "qwen/qwen3-next-80b-a3b-instruct": { "input": 0.1, "output": 1.1, "cacheRead": 0.07 },
+    "qwen/qwen3-vl-235b-a22b-instruct": { "input": 0.21, "output": 1.9, "cacheRead": 0.1 },
+    "qwen/qwen3-vl-30b-a3b-instruct": { "input": 0.15, "output": 0.6 },
+    "qwen/qwen3-vl-8b-instruct": { "input": 0.25, "output": 0.75, "cacheRead": 0.12 },
+    "qwen/qwen3.5-122b-a10b": { "input": 0.26, "output": 2.08 },
+    "qwen/qwen3.5-27b": { "input": 0.26, "output": 2.6 },
+    "qwen/qwen3.5-27b:tee": { "input": 0.18, "output": 1.5, "cacheRead": 0.045 },
+    "qwen/qwen3.5-35b-a3b": { "input": 0.065, "output": 0.75, "cacheRead": 0.0325 },
+    "qwen/qwen3.5-397b-a17b": { "input": 0.45, "output": 3, "cacheRead": 0.22 },
+    "qwen/qwen3.5-9b": { "input": 0.085, "output": 0.125, "cacheRead": 0.0765 },
+    "qwen/qwen3.5-flash-02-23": { "input": 0.065, "output": 0.26 },
+    "qwen/qwen3.5-plus-02-15": { "input": 0.26, "output": 1.56, "over": 256e3, "long": { "input": 0.325, "output": 1.95 } },
+    "qwen/qwen3.5-plus-20260420": { "input": 0.3, "output": 1.8, "cacheWrite": 0.375, "over": 256e3, "long": { "input": 0.375, "output": 2.25, "cacheWrite": 0.46875 } },
+    "qwen/qwen3.6-27b": { "input": 0.32, "output": 3.2 },
+    "qwen/qwen3.6-27b:tee": { "input": 0.249, "output": 2.43, "cacheRead": 0.09462 },
+    "qwen/qwen3.6-35b-a3b": { "input": 0.12, "output": 0.9, "cacheRead": 0.108 },
+    "qwen/qwen3.6-flash": { "input": 0.1875, "output": 1.125, "cacheWrite": 0.234375, "over": 256e3, "long": { "input": 0.75, "output": 3, "cacheWrite": 0.9375 } },
+    "qwen/qwen3.6-plus": { "input": 0.325, "output": 1.95, "cacheWrite": 0.40625, "over": 256e3, "long": { "input": 1.3, "output": 3.9, "cacheWrite": 1.625 } },
+    "qwen/qwen3.7-flash": { "input": 0.03, "output": 0.13, "cacheRead": 6e-3, "cacheWrite": 0.038, "over": 32e3, "long": { "input": 0.1, "output": 0.4, "cacheRead": 0.02, "cacheWrite": 0.125 } },
+    "qwen/qwen3.7-max": { "input": 1.475, "output": 4.425, "cacheRead": 0.295, "cacheWrite": 1.84375 },
+    "qwen/qwen3.7-plus": { "input": 0.32, "output": 1.28, "cacheRead": 0.064, "cacheWrite": 0.4, "over": 256e3, "long": { "input": 0.96, "output": 3.84, "cacheRead": 0.192, "cacheWrite": 1.2 } },
+    "qwen/qwen3.8-2.4t-a95b": { "input": 2, "output": 6, "cacheRead": 0.25 },
+    "qwen/qwen3.8-27b": { "input": 0.45, "output": 3, "cacheRead": 0.1 },
+    "qwen/qwen3.8-27b:tee": { "input": 0.06, "output": 1.25, "cacheRead": 0.01632 },
+    "qwen/qwen3.8-flash": { "input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2 },
+    "qwen/qwen3.8-max-0902": { "input": 2, "output": 6, "cacheRead": 0.25, "cacheWrite": 2.5 },
+    "qwen/qwen3.8-max-prime": { "input": 4, "output": 12, "cacheRead": 0.5 },
+    "qwen/qwen3.8-omni-flash": { "input": 0.15, "output": 0.47, "cacheRead": 0.016 },
+    "qwen/qwen4-35b-a3b": { "input": 0.02, "output": 0.15 },
+    "qwen/qwen4-35b-a3b:tee": { "input": 0.029, "output": 0.175, "cacheRead": 145e-5 },
+    "qwen/qwen4-max": { "input": 1.425, "output": 4.275, "cacheRead": 0.07125, "cacheWrite": 1.78125 },
+    "radixark/daisyrose-27b": { "input": 0.2, "output": 2.5, "cacheRead": 0.05 },
+    "recursive/flint-v1.1:free": { "input": 0, "output": 0 },
+    "reflection/beam-1.0-501b-a23b": { "input": 0.125, "output": 0.4, "cacheRead": 0.015 },
+    "rekaai/reka-edge": { "input": 0.1, "output": 0.1 },
+    "rekaai/reka-flash-3": { "input": 0.1, "output": 0.2 },
+    "relace/relace-apply-3": { "input": 0.85, "output": 1.25 },
+    "relace/relace-search": { "input": 1, "output": 3 },
+    "ricursiveai/ripple-65b-preview": { "input": 0.2, "output": 0.6, "cacheRead": 0.02 },
+    "sakana/fugu-max": { "input": 2, "output": 6, "cacheRead": 0.25 },
+    "sakana/fugu-ultra": { "input": 5, "output": 30, "cacheRead": 0.5, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1 } },
+    "sakana/fugu-ultra-v2": { "input": 5, "output": 30, "cacheRead": 0.5, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1 } },
+    "sakana/sakana-namazu": { "input": 1.9, "output": 6, "cacheRead": 0.3 },
+    "sao10k/l3-lunaris-8b": { "input": 0.04, "output": 0.05 },
+    "scaledown/extract": { "input": 0.04, "output": 0 },
+    "scaledown/summarize": { "input": 0.04, "output": 0 },
+    "scaledown/toolcall-fast:free": { "input": 0, "output": 0 },
+    "scaledown/toolcall:free": { "input": 0, "output": 0 },
+    "stepfun/step-3.7-flash": { "input": 0.2, "output": 1.15, "cacheRead": 0.04 },
+    "stepfun/step-5": { "input": 1, "output": 2.7, "cacheRead": 0.1 },
+    "tencent/hy-mt2-1.8b": { "input": 0.044, "output": 0.177 },
+    "tencent/hy-mt2-30b-a3b": { "input": 0.074, "output": 0.295 },
+    "tencent/hy-mt2-7b": { "input": 0.074, "output": 0.295 },
+    "tencent/hy4": { "input": 0.417, "output": 1.2505, "cacheRead": 0.021 },
+    "tencent/hy4-flash": { "input": 0.07, "output": 0.281, "cacheRead": 3e-3 },
+    "thedrummer/cydonia-24b-v4.1": { "input": 0.3, "output": 0.5, "cacheRead": 0.15 },
+    "thedrummer/skyfall-36b-v2": { "input": 0.55, "output": 0.8, "cacheRead": 0.25 },
+    "thedrummer/unslopnemo-12b": { "input": 0.4, "output": 0.4 },
+    "thinkingmachines/inkling": { "input": 1.2, "output": 5, "cacheRead": 0.27 },
+    "thinkingmachines/inkling-2-mini": { "input": 0.06, "output": 0.24, "cacheRead": 0.012 },
+    "thinkingmachines/inkling-2-mini:tee": { "input": 0.0241, "output": 0.0965, "cacheRead": 0.011399 },
+    "thinkingmachines/inkling-2-small": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
+    "thinkingmachines/inkling-small": { "input": 0.45, "output": 1.2, "cacheRead": 0.1 },
+    "tngtech/deepseek-r1t2-chimera": { "input": 1, "output": 2.625, "cacheRead": 0.02 },
+    "upstage/solar-mini-4-5": { "input": 0.03, "output": 0.12, "cacheRead": 3e-3 },
+    "upstage/solar-pro-4-contributor": { "input": 0.09, "output": 0.36, "cacheRead": 0.018 },
+    "upstage/solar-pro4": { "input": 0.15, "output": 0.6, "cacheRead": 0.03 },
+    "writer/palmyra-x5": { "input": 0.6, "output": 6 },
+    "x-ai/grok-4.20": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "x-ai/grok-4.20-multi-agent": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "x-ai/grok-4.3": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "x-ai/grok-4.5": { "input": 2, "output": 6, "cacheRead": 0.3, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 0.6 } },
+    "x-ai/grok-4.6": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "x-ai/grok-4.7": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "xiaomi/mimo-v2.6-flash": { "input": 0.14, "output": 0.28, "cacheRead": 28e-4 },
+    "xiaomi/mimo-v2.6-flash-mopd": { "input": 0.5, "output": 1, "cacheRead": 0.05 },
+    "xiaomi/mimo-v2.6-pro": { "input": 0.435, "output": 0.87, "cacheRead": 36e-4 },
+    "xiaomi/mimo-v2.6-pro-ultraspeed": { "input": 4.35, "output": 8.7, "cacheRead": 0.036 },
+    "z-ai/glm-4.5": { "input": 0.6, "output": 2.2, "cacheRead": 0.11 },
+    "z-ai/glm-4.5-air": { "input": 0.2, "output": 1.1, "cacheRead": 0.03 },
+    "z-ai/glm-4.5v": { "input": 0.6, "output": 1.8, "cacheRead": 0.11 },
+    "z-ai/glm-4.6": { "input": 0.5, "output": 2, "cacheRead": 0.1 },
+    "z-ai/glm-4.6v": { "input": 0.3, "output": 0.9, "cacheRead": 0.05 },
+    "z-ai/glm-4.7": { "input": 0.6, "output": 2.2, "cacheRead": 0.11 },
+    "z-ai/glm-4.7-flash": { "input": 0.0605, "output": 0.4 },
+    "z-ai/glm-5": { "input": 1, "output": 3.2, "cacheRead": 0.2 },
+    "z-ai/glm-5-turbo": { "input": 1.2, "output": 4, "cacheRead": 0.24 },
+    "z-ai/glm-5.1": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
+    "z-ai/glm-5.1:tee": { "input": 0.94, "output": 2.95, "cacheRead": 0.17014 },
+    "z-ai/glm-5.2": { "input": 0.62, "output": 2.42, "cacheRead": 0.14 },
+    "z-ai/glm-5.3": { "input": 0.0697, "output": 1.4, "cacheRead": 0.0689 },
+    "z-ai/glm-5.3-flash": { "input": 0.042, "output": 0.184, "cacheRead": 0.041 },
+    "z-ai/glm-5.3-flash:tee": { "input": 0.08, "output": 0.5, "cacheRead": 0.012 },
+    "z-ai/glm-5.3-flashx": { "input": 0.37, "output": 1.25, "cacheRead": 0.075 },
+    "z-ai/glm-5.3-flashx-legal": { "input": 0.37, "output": 1.25, "cacheRead": 0.075 },
+    "z-ai/glm-5.3-prime": { "input": 1.68, "output": 5.28, "cacheRead": 0.336 },
+    "z-ai/glm-5.3:free": { "input": 0, "output": 0 },
+    "z-ai/glm-5.4": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
+    "z-ai/glm-5v-turbo": { "input": 1.2, "output": 4, "cacheRead": 0.24 },
+    "~anthropic/claude-fable-latest": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+    "~anthropic/claude-haiku-latest": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 1e5, "long": { "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 } },
+    "~anthropic/claude-opus-latest": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "~anthropic/claude-sonnet-latest": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+    "~deepseek/deepseek-flash-latest": { "input": 0.034, "output": 0.46, "cacheRead": 9e-3 },
+    "~deepseek/deepseek-flash-latest:tee": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "~deepseek/deepseek-pro-latest": { "input": 0.66, "output": 1.98, "cacheRead": 0.022 },
+    "~deepseek/deepseek-v4-flash-latest": { "input": 0.06, "output": 0.18, "cacheRead": 0.015 },
+    "~google/gemini-carbon-latest": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "~google/gemini-flash-latest": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "cacheWrite": 0.083333 },
+    "~google/gemini-hydrogen-latest": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "cacheWrite": 0.083333 },
+    "~google/gemini-neon-latest": { "input": 3, "output": 15, "cacheRead": 0.15, "cacheWrite": 0.083333 },
+    "~google/gemini-pro-latest": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+    "~moonshotai/kimi-latest": { "input": 0.192, "output": 15.9, "cacheRead": 0.182 },
+    "~moonshotai/kimi-pro-latest": { "input": 0.207, "output": 8.1, "cacheRead": 0.155 },
+    "~openai/gpt-astra-latest": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "~openai/gpt-luna-latest": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "~openai/gpt-mini-latest": { "input": 0.75, "output": 4.5, "cacheRead": 0.075 },
+    "~openai/gpt-sol-latest": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "~openai/gpt-terra-latest": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "~x-ai/grok-latest": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "~z-ai/glm-flash-latest": { "input": 0.042, "output": 0.184, "cacheRead": 0.041 },
+    "~z-ai/glm-flash-latest:tee": { "input": 0.08, "output": 0.5, "cacheRead": 0.012 },
+    "~z-ai/glm-latest": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 }
+  },
+  "xai": {
+    "grok-4.20-0309-non-reasoning": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "grok-4.20-0309-reasoning": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "grok-4.20-multi-agent-0309": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "grok-4.3": { "input": 1.25, "output": 2.5, "cacheRead": 0.2, "over": 2e5, "long": { "input": 2.5, "output": 5, "cacheRead": 0.4 } },
+    "grok-4.5": { "input": 2, "output": 6, "cacheRead": 0.3, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 0.6 } },
+    "grok-4.6": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } },
+    "grok-4.7": { "input": 2, "output": 6, "cacheRead": 0.5, "over": 2e5, "long": { "input": 4, "output": 12, "cacheRead": 1 } }
+  },
+  "deepseek": {
+    "deepseek-flash": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "deepseek-v4-flash": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "deepseek-v4-flash-vision-exp": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "deepseek-v4-pro": { "input": 0.66, "output": 1.98, "cacheRead": 0.022 }
+  },
+  "mistral": {
+    "codestral-2508": { "input": 0.3, "output": 0.9, "cacheRead": 0.03 },
+    "codestral-latest": { "input": 0.3, "output": 0.9, "cacheRead": 0.03 },
+    "deepseek-v4-1-flash-1017": { "input": 0.3, "output": 1.2, "cacheRead": 7e-3 },
+    "magistral-medium-latest": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "ministral-14b-2512": { "input": 0.2, "output": 0.2, "cacheRead": 0.02 },
+    "ministral-14b-latest": { "input": 0.2, "output": 0.2, "cacheRead": 0.02 },
+    "ministral-3b-2512": { "input": 0.1, "output": 0.1, "cacheRead": 0.01 },
+    "ministral-3b-latest": { "input": 0.1, "output": 0.1, "cacheRead": 0.01 },
+    "ministral-8b-2512": { "input": 0.15, "output": 0.15, "cacheRead": 0.015 },
+    "ministral-8b-latest": { "input": 0.15, "output": 0.15, "cacheRead": 0.015 },
+    "mistral-embed": { "input": 0.1, "output": 0, "cacheRead": 0.01 },
+    "mistral-large-2512": { "input": 0.5, "output": 1.5, "cacheRead": 0.05 },
+    "mistral-large-4": { "input": 0.7, "output": 2.1, "cacheRead": 0.07 },
+    "mistral-large-latest": { "input": 0.7, "output": 2.1, "cacheRead": 0.07 },
+    "mistral-medium-2604": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "mistral-medium-latest": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "mistral-small-2603": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "mistral-small-latest": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "voxtral-small-2507": { "input": 0.1, "output": 0.3, "cacheRead": 0.01 },
+    "voxtral-small-latest": { "input": 0.1, "output": 0.3, "cacheRead": 0.01 },
+    "zai-glm-5-3": { "input": 1.4, "output": 4.4, "cacheRead": 0.14 },
+    "zai-glm-5-3-flash": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
+    "zai-glm-5-4": { "input": 1.4, "output": 4.4, "cacheRead": 0.18 }
+  },
+  "groq": {
+    "allam-2-7b": { "input": 0, "output": 0 },
+    "llama-3.1-8b-instant": { "input": 0.05, "output": 0.08 },
+    "llama-3.3-70b-versatile": { "input": 0.59, "output": 0.79 },
+    "meta-llama/llama-prompt-guard-2-22m": { "input": 0.03, "output": 0.03 },
+    "meta-llama/llama-prompt-guard-2-86m": { "input": 0.04, "output": 0.04 },
+    "openai/gpt-oss-120b": { "input": 0.33, "output": 0.71, "cacheRead": 0.17 },
+    "openai/gpt-oss-20b": { "input": 0.17, "output": 0.36, "cacheRead": 0.09 },
+    "openai/gpt-oss-safeguard-20b": { "input": 0.17, "output": 0.36, "cacheRead": 0.09 },
+    "qwen/qwen3.8-27b": { "input": 0.8, "output": 4 }
+  },
+  "togetherai": {
+    "MiniMaxAI/MiniMax-M3.1-Flash": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "Qwen/Qwen3.5-9B": { "input": 0.17, "output": 0.25 },
+    "deepseek-ai/DeepSeek-V4.1-Flash": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast": { "input": 0.6, "output": 2.4, "cacheRead": 0.012 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot": { "input": 0.2, "output": 0.8, "cacheRead": 4e-3 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": { "input": 0.24, "output": 0.96, "cacheRead": 48e-4 },
+    "elorian-labs/glimpse-1.0": { "input": 0.6, "output": 3, "cacheRead": 0.06 },
+    "meta-models/Muse-Glimmer-30B": { "input": 0.35, "output": 1.5, "cacheRead": 0.04 },
+    "meta-models/Muse-Spark-Open-816B-A42B": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "moonshotai/Kimi-K3": { "input": 3, "output": 15, "cacheRead": 0.3 },
+    "moonshotai/Kimi-K3.1-Pro": { "input": 2, "output": 10, "cacheRead": 0.2 },
+    "nvidia/NVIDIA-Nemotron-3.5-Super-VL": { "input": 0.15, "output": 0.5, "cacheRead": 0.02 },
+    "reflection/Beam-1.0-501B-A23B": { "input": 0.4, "output": 1.2, "cacheRead": 0.04 },
+    "ricursive-ai/Ripple-65B-Preview": { "input": 0.2, "output": 0.6, "cacheRead": 0.02 },
+    "stepfun-ai/Step-5": { "input": 1, "output": 2.7, "cacheRead": 0.1 },
+    "tencent/Hy4": { "input": 0.834, "output": 2.501, "cacheRead": 0.042 },
+    "thinkingmachines/Inkling-2-Small": { "input": 0.3, "output": 1, "cacheRead": 0.03 },
+    "zai-org/GLM-5.2": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
+    "zai-org/GLM-5.3": { "input": 1.26, "output": 3.96, "cacheRead": 0.234 },
+    "zai-org/GLM-5.3-Flash": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 }
+  },
+  "fireworks-ai": {
+    "accounts/fireworks/models/deepseek-v4p1-flash": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "accounts/fireworks/models/deepseek-v4p1-flash-1017": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "accounts/fireworks/models/deepseek-v4p1-flash-1214": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "accounts/fireworks/models/ember-1": { "input": 3, "output": 15, "cacheRead": 0.3 },
+    "accounts/fireworks/models/glm-5p3": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
+    "accounts/fireworks/models/glm-5p3-flash": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
+    "accounts/fireworks/models/hy4-flash": { "input": 0.07, "output": 0.281, "cacheRead": 3e-3 },
+    "accounts/fireworks/models/inkling-2-mini": { "input": 0.15, "output": 0.5, "cacheRead": 0.015 },
+    "accounts/fireworks/models/inkling-2-small": { "input": 0.3, "output": 1, "cacheRead": 0.03 },
+    "accounts/fireworks/models/kimi-k3": { "input": 3, "output": 15, "cacheRead": 0.3 },
+    "accounts/fireworks/models/kimi-k3p1-pro": { "input": 2, "output": 10, "cacheRead": 0.2 },
+    "accounts/fireworks/models/minimax-m3": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "accounts/fireworks/models/minimax-m3p1-flash": { "input": 0.15, "output": 0.6, "cacheRead": 0.015 },
+    "accounts/fireworks/models/minimax-m4": { "input": 0.8, "output": 3.1, "cacheRead": 0.05 },
+    "accounts/fireworks/models/muse-spark-open": { "input": 1.25, "output": 4.25, "cacheRead": 0.15 },
+    "accounts/fireworks/models/nemotron-3-ultra-nvfp4": { "input": 0.6, "output": 2.4, "cacheRead": 0.12 },
+    "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b": { "input": 0.05, "output": 0.2, "cacheRead": 0.01 },
+    "accounts/fireworks/models/qwen3p8-2p4t-a95b": { "input": 2, "output": 6, "cacheRead": 0.25 },
+    "accounts/fireworks/models/qwen3p8-max": { "input": 2, "output": 6, "cacheRead": 0.25 },
+    "accounts/fireworks/models/qwen4-max": { "input": 1.5, "output": 4.5, "cacheRead": 0.075 },
+    "accounts/fireworks/models/ultramarine-1-flash-us": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
+    "accounts/fireworks/routers/deepseek-flash-latest": { "input": 0.3, "output": 1.2, "cacheRead": 6e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex-spot": { "input": 0.075, "output": 0.3, "cacheRead": 15e-4 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-spot": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast": { "input": 1.2, "output": 4.8, "cacheRead": 0.024 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-us": { "input": 0.45, "output": 1.8, "cacheRead": 9e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1017-us-spot": { "input": 0.225, "output": 0.9, "cacheRead": 45e-4 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex": { "input": 0.075, "output": 0.6, "cacheRead": 0 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot": { "input": 0.075, "output": 0.3, "cacheRead": 15e-4 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast": { "input": 0.375, "output": 1.5, "cacheRead": 75e-4 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us": { "input": 0.1875, "output": 0.75, "cacheRead": 375e-5 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot": { "input": 0.09375, "output": 0.375, "cacheRead": 1875e-6 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-spot": { "input": 0.15, "output": 0.6, "cacheRead": 3e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-us": { "input": 0.45, "output": 1.8, "cacheRead": 9e-3 },
+    "accounts/fireworks/routers/deepseek-v4p1-flash-us-spot": { "input": 0.225, "output": 0.9, "cacheRead": 45e-4 },
+    "accounts/fireworks/routers/ember-1-spot": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "accounts/fireworks/routers/glm-5p3-fast": { "input": 2.1, "output": 6.6, "cacheRead": 0.39 },
+    "accounts/fireworks/routers/glm-5p3-flash-flex": { "input": 0.075, "output": 0.25, "cacheRead": 0.015 },
+    "accounts/fireworks/routers/glm-5p3-flash-flex-spot": { "input": 0.0375, "output": 0.125, "cacheRead": 75e-4 },
+    "accounts/fireworks/routers/glm-5p3-flash-spot": { "input": 0.075, "output": 0.25, "cacheRead": 0.015 },
+    "accounts/fireworks/routers/glm-5p3-flash-us": { "input": 0.225, "output": 0.75, "cacheRead": 0.045 },
+    "accounts/fireworks/routers/glm-5p3-flash-us-spot": { "input": 0.1125, "output": 0.375, "cacheRead": 0.0225 },
+    "accounts/fireworks/routers/glm-5p3-flex": { "input": 0.7, "output": 2.2, "cacheRead": 0.13 },
+    "accounts/fireworks/routers/glm-5p3-flex-spot": { "input": 0.35, "output": 1.1, "cacheRead": 0.065 },
+    "accounts/fireworks/routers/glm-5p3-spot": { "input": 0.7, "output": 2.2, "cacheRead": 0.13 },
+    "accounts/fireworks/routers/glm-5p3-us": { "input": 2.1, "output": 6.6, "cacheRead": 0.39 },
+    "accounts/fireworks/routers/glm-5p3-us-spot": { "input": 1.05, "output": 3.3, "cacheRead": 0.195 },
+    "accounts/fireworks/routers/glm-fast-latest": { "input": 2.1, "output": 6.6, "cacheRead": 0.39 },
+    "accounts/fireworks/routers/glm-flash-latest": { "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
+    "accounts/fireworks/routers/glm-latest": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
+    "accounts/fireworks/routers/hy4-flash-spot": { "input": 0.035, "output": 0.1405, "cacheRead": 15e-4 },
+    "accounts/fireworks/routers/inkling-2-mini-spot": { "input": 0.075, "output": 0.25, "cacheRead": 75e-4 },
+    "accounts/fireworks/routers/kimi-fast-latest": { "input": 4.5, "output": 22.5, "cacheRead": 0.45 },
+    "accounts/fireworks/routers/kimi-k3-fast": { "input": 4.5, "output": 22.5, "cacheRead": 0.45 },
+    "accounts/fireworks/routers/kimi-k3-spot": { "input": 1.5, "output": 7.5, "cacheRead": 0.15 },
+    "accounts/fireworks/routers/kimi-k3-us": { "input": 4.5, "output": 22.5, "cacheRead": 0.45 },
+    "accounts/fireworks/routers/kimi-k3-us-spot": { "input": 2.25, "output": 11.25, "cacheRead": 0.225 },
+    "accounts/fireworks/routers/kimi-k3p1-pro-spot": { "input": 1, "output": 5, "cacheRead": 0.1 },
+    "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast": { "input": 5, "output": 25, "cacheRead": 0.5 },
+    "accounts/fireworks/routers/kimi-k3p1-pro-us": { "input": 2.5, "output": 12.5, "cacheRead": 0.25 },
+    "accounts/fireworks/routers/kimi-k3p1-pro-us-spot": { "input": 1.25, "output": 6.25, "cacheRead": 0.125 },
+    "accounts/fireworks/routers/kimi-latest": { "input": 2, "output": 10, "cacheRead": 0.2 },
+    "accounts/fireworks/routers/minimax-latest": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "accounts/fireworks/routers/muse-spark-open-spot": { "input": 0.625, "output": 2.125, "cacheRead": 0.075 },
+    "accounts/fireworks/routers/nemotron-3-ultra-nvfp4-spot": { "input": 0.3, "output": 1.2, "cacheRead": 0.06 },
+    "accounts/fireworks/routers/nemotron-lightning-3p5-30b-a3b-spot": { "input": 0.025, "output": 0.1, "cacheRead": 5e-3 },
+    "accounts/fireworks/routers/qwen-max-latest": { "input": 2, "output": 6, "cacheRead": 0.25 },
+    "accounts/fireworks/routers/qwen4-max-spot": { "input": 0.75, "output": 2.25, "cacheRead": 0.0375 }
+  },
+  "cerebras": {
+    "gpt-oss-120b": { "input": 0.35, "output": 0.75, "cacheRead": 0.35 },
+    "inkling-2-small": { "input": 0.19, "output": 1.5, "cacheRead": 0.19 },
+    "qwen-3.8-27b": { "input": 0.99, "output": 1.49, "cacheRead": 0.99 }
+  },
+  "amazon-bedrock": {
+    "amazon.nova-2-lite-v1:0": { "input": 0.33, "output": 2.75, "cacheRead": 0.0825, "cacheWrite": 0 },
+    "amazon.nova-lite-v1:0": { "input": 0.06, "output": 0.24, "cacheRead": 0.015, "cacheWrite": 0 },
+    "amazon.nova-micro-v1:0": { "input": 0.035, "output": 0.14, "cacheRead": 875e-5, "cacheWrite": 0 },
+    "amazon.nova-pro-v1:0": { "input": 0.8, "output": 3.2, "cacheRead": 0.2, "cacheWrite": 0 },
+    "anthropic.claude-fable-5": { "input": 11, "output": 55, "cacheRead": 1.1, "cacheWrite": 13.75 },
+    "anthropic.claude-fable-5-1": { "input": 11, "output": 55, "cacheRead": 0.275, "cacheWrite": 13.75 },
+    "anthropic.claude-fable-5-2": { "input": 8.8, "output": 44, "cacheRead": 0.22, "cacheWrite": 11 },
+    "anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "anthropic.claude-opus-4-1-20250805-v1:0": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "anthropic.claude-opus-4-5-20251101-v1:0": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "anthropic.claude-opus-4-6-v1": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "anthropic.claude-opus-4-7": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "anthropic.claude-opus-4-8": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "anthropic.claude-opus-5": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "anthropic.claude-opus-5-5": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "anthropic.claude-sonnet-5": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75 },
+    "anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "apac.amazon.nova-lite-v1:0": { "input": 0.063, "output": 0.252, "cacheRead": 0.01575, "cacheWrite": 0.063 },
+    "apac.amazon.nova-micro-v1:0": { "input": 0.037, "output": 0.148, "cacheRead": 925e-5, "cacheWrite": 0.037 },
+    "apac.amazon.nova-pro-v1:0": { "input": 0.84, "output": 3.36, "cacheRead": 0.21, "cacheWrite": 0.84 },
+    "au.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "au.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "au.anthropic.claude-opus-4-6-v1": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "au.anthropic.claude-opus-4-7": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "au.anthropic.claude-opus-4-8": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "au.anthropic.claude-opus-5": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "au.anthropic.claude-opus-5-5": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "au.anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "au.anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "au.anthropic.claude-sonnet-5": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75 },
+    "au.anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "ca.amazon.nova-lite-v1:0": { "input": 0.064, "output": 0.256, "cacheRead": 0.016, "cacheWrite": 0.064 },
+    "ca.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "ca.anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "deepseek.r1-v1:0": { "input": 1.35, "output": 5.4 },
+    "deepseek.v3-v1:0": { "input": 0.58, "output": 1.68 },
+    "deepseek.v3.2": { "input": 0.62, "output": 1.85 },
+    "eu.amazon.nova-2-lite-v1:0": { "input": 0.374, "output": 3.157, "cacheRead": 0.0935, "cacheWrite": 0.374 },
+    "eu.amazon.nova-lite-v1:0": { "input": 0.069, "output": 0.276, "cacheRead": 0.01725, "cacheWrite": 0.069 },
+    "eu.amazon.nova-micro-v1:0": { "input": 0.04, "output": 0.16, "cacheRead": 0.01, "cacheWrite": 0.04 },
+    "eu.amazon.nova-pro-v1:0": { "input": 0.92, "output": 3.68, "cacheRead": 0.23, "cacheWrite": 0.92 },
+    "eu.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "eu.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "eu.anthropic.claude-opus-4-5-20251101-v1:0": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "eu.anthropic.claude-opus-4-6-v1": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "eu.anthropic.claude-opus-4-7": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "eu.anthropic.claude-opus-4-8": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "eu.anthropic.claude-opus-5": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "eu.anthropic.claude-opus-5-5": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "eu.anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "eu.anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "eu.anthropic.claude-sonnet-5": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75 },
+    "eu.anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "eu.mistral.pixtral-large-2502-v1:0": { "input": 2, "output": 6 },
+    "global.amazon.ergo-1.0": { "input": 1, "output": 3, "cacheRead": 0.03, "cacheWrite": 1.25 },
+    "global.amazon.nova-2-lite-v1:0": { "input": 0.3, "output": 2.5, "cacheRead": 0.075, "cacheWrite": 0 },
+    "global.anthropic.claude-fable-5": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
+    "global.anthropic.claude-fable-5-1": { "input": 10, "output": 50, "cacheRead": 0.25, "cacheWrite": 12.5 },
+    "global.anthropic.claude-fable-5-2": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 },
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25 },
+    "global.anthropic.claude-haiku-5-5": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 1e5, "long": { "input": 0.5, "output": 2.5, "cacheRead": 0.05, "cacheWrite": 0.625 } },
+    "global.anthropic.claude-opus-4-5-20251101-v1:0": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "global.anthropic.claude-opus-4-6-v1": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "global.anthropic.claude-opus-4-7": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "global.anthropic.claude-opus-4-8": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "global.anthropic.claude-opus-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "global.anthropic.claude-opus-5-5": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "global.anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "global.anthropic.claude-sonnet-4-6": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "global.anthropic.claude-sonnet-5": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+    "global.anthropic.claude-sonnet-5-5": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+    "global.moonshotai.kimi-k3": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "global.moonshotai.kimi-k3.1": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 },
+    "global.openai.gpt-5.6-luna": { "input": 0.2, "output": 1.2, "cacheRead": 0.02, "cacheWrite": 0.25, "over": 272e3, "long": { "input": 0.4, "output": 1.8, "cacheRead": 0.04, "cacheWrite": 0.5 } },
+    "global.openai.gpt-5.6-sol": { "input": 5, "output": 30, "cacheRead": 0.5, "cacheWrite": 6.25, "over": 272e3, "long": { "input": 10, "output": 45, "cacheRead": 1, "cacheWrite": 12.5 } },
+    "global.openai.gpt-5.6-terra": { "input": 2, "output": 12, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 18, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "global.openai.gpt-6-astra": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "over": 272e3, "long": { "input": 20, "output": 75, "cacheRead": 2, "cacheWrite": 25 } },
+    "global.openai.gpt-6-luna": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125, "over": 272e3, "long": { "input": 0.2, "output": 0.75, "cacheRead": 0.02, "cacheWrite": 0.25 } },
+    "global.openai.gpt-6-sol": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.4, "cacheWrite": 5 } },
+    "global.openai.gpt-6.1-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "global.openai.gpt-6.1-terra": { "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25, "over": 272e3, "long": { "input": 2, "output": 7.5, "cacheRead": 0.1, "cacheWrite": 2.5 } },
+    "global.openai.gpt-6.2-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "global.openai.gpt-6.2-sol": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "over": 272e3, "long": { "input": 4, "output": 15, "cacheRead": 0.2, "cacheWrite": 5 } },
+    "global.openai.gpt-6.3-astra": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "over": 272e3, "long": { "input": 16, "output": 60, "cacheRead": 0.8, "cacheWrite": 20 } },
+    "global.xai.grok-4.6": { "input": 2, "output": 6, "cacheRead": 0.5 },
+    "global.xai.grok-4.7": { "input": 2, "output": 6, "cacheRead": 0.5 },
+    "global.zai.glm-5.3": { "input": 1.68, "output": 5.28, "cacheRead": 0.312, "cacheWrite": 2.1 },
+    "global.zai.glm-5.4": { "input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 1.75 },
+    "google.gemma-3-12b-it": { "input": 0.09, "output": 0.29 },
+    "google.gemma-3-27b-it": { "input": 0.23, "output": 0.38 },
+    "google.gemma-3-4b-it": { "input": 0.04, "output": 0.08 },
+    "google.gemma-4-26b-a4b": { "input": 0.13, "output": 0.4 },
+    "google.gemma-4-31b": { "input": 0.14, "output": 0.4 },
+    "google.gemma-4-e2b": { "input": 0.04, "output": 0.08 },
+    "in.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "in.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "in.anthropic.claude-opus-5": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "in.anthropic.claude-sonnet-5": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75 },
+    "in.moonshotai.kimi-k3": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "in.moonshotai.kimi-k3.1": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "in.openai.gpt-5.6-luna": { "input": 0.22, "output": 1.32, "cacheRead": 0.022, "cacheWrite": 0.275, "over": 272e3, "long": { "input": 0.44, "output": 1.98, "cacheRead": 0.044, "cacheWrite": 0.55 } },
+    "in.openai.gpt-5.6-terra": { "input": 2.2, "output": 13.2, "cacheRead": 0.22, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 19.8, "cacheRead": 0.44, "cacheWrite": 5.5 } },
+    "jp.amazon.nova-2-lite-v1:0": { "input": 0.396, "output": 3.311, "cacheRead": 0.099, "cacheWrite": 0.396 },
+    "jp.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "jp.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "jp.anthropic.claude-opus-4-7": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "jp.anthropic.claude-opus-4-8": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "jp.anthropic.claude-opus-5-5": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "jp.anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "jp.anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "jp.anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "meta.llama3-1-70b-instruct-v1:0": { "input": 0.72, "output": 0.72 },
+    "meta.llama3-1-8b-instruct-v1:0": { "input": 0.22, "output": 0.22 },
+    "meta.llama3-3-70b-instruct-v1:0": { "input": 0.72, "output": 0.72 },
+    "meta.llama4-maverick-17b-instruct-v1:0": { "input": 0.24, "output": 0.97 },
+    "meta.llama4-scout-17b-instruct-v1:0": { "input": 0.17, "output": 0.66 },
+    "minimax.minimax-m2": { "input": 0.3, "output": 1.2 },
+    "minimax.minimax-m2.1": { "input": 0.3, "output": 1.2 },
+    "minimax.minimax-m2.5": { "input": 0.3, "output": 1.2 },
+    "mistral.devstral-2-123b": { "input": 0.4, "output": 2 },
+    "mistral.magistral-small-2509": { "input": 0.5, "output": 1.5 },
+    "mistral.ministral-3-14b-instruct": { "input": 0.2, "output": 0.2 },
+    "mistral.ministral-3-3b-instruct": { "input": 0.1, "output": 0.1 },
+    "mistral.ministral-3-8b-instruct": { "input": 0.15, "output": 0.15 },
+    "mistral.mistral-large-3-675b-instruct": { "input": 0.5, "output": 1.5 },
+    "mistral.pixtral-large-2502-v1:0": { "input": 2, "output": 6 },
+    "mistral.voxtral-mini-3b-2507": { "input": 0.04, "output": 0.04 },
+    "mistral.voxtral-small-24b-2507": { "input": 0.1, "output": 0.3 },
+    "moonshot.kimi-k2-thinking": { "input": 0.6, "output": 2.5 },
+    "moonshotai.kimi-k2.5": { "input": 0.6, "output": 3 },
+    "nvidia.nemotron-nano-12b-v2": { "input": 0.2, "output": 0.6 },
+    "nvidia.nemotron-nano-3-30b": { "input": 0.06, "output": 0.24 },
+    "nvidia.nemotron-nano-9b-v2": { "input": 0.06, "output": 0.23 },
+    "nvidia.nemotron-super-3-120b": { "input": 0.15, "output": 0.65 },
+    "openai.gpt-5.4": { "input": 2.75, "output": 16.5, "cacheRead": 0.275 },
+    "openai.gpt-5.5": { "input": 5.5, "output": 33, "cacheRead": 0.55 },
+    "openai.gpt-5.6-luna": { "input": 0.22, "output": 1.32, "cacheRead": 0.022, "cacheWrite": 0.275, "over": 272e3, "long": { "input": 0.44, "output": 1.98, "cacheRead": 0.044, "cacheWrite": 0.55 } },
+    "openai.gpt-5.6-sol": { "input": 5.5, "output": 33, "cacheRead": 0.55, "cacheWrite": 6.875, "over": 272e3, "long": { "input": 11, "output": 49.5, "cacheRead": 1.1, "cacheWrite": 13.75 } },
+    "openai.gpt-5.6-terra": { "input": 2.2, "output": 13.2, "cacheRead": 0.22, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 19.8, "cacheRead": 0.44, "cacheWrite": 5.5 } },
+    "openai.gpt-6-astra": { "input": 11, "output": 55, "cacheRead": 1.1, "cacheWrite": 13.75, "over": 272e3, "long": { "input": 22, "output": 82.5, "cacheRead": 2.2, "cacheWrite": 27.5 } },
+    "openai.gpt-6-luna": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 272e3, "long": { "input": 0.22, "output": 0.825, "cacheRead": 0.022, "cacheWrite": 0.275 } },
+    "openai.gpt-6-sol": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.44, "cacheWrite": 5.5 } },
+    "openai.gpt-6.1-sol": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.22, "cacheWrite": 5.5 } },
+    "openai.gpt-6.1-terra": { "input": 1.1, "output": 5.5, "cacheRead": 0.055, "cacheWrite": 1.375, "over": 272e3, "long": { "input": 2.2, "output": 8.25, "cacheRead": 0.11, "cacheWrite": 2.75 } },
+    "openai.gpt-6.2-astra": { "input": 8.8, "output": 44, "cacheRead": 0.44, "cacheWrite": 11, "over": 272e3, "long": { "input": 17.6, "output": 66, "cacheRead": 0.88, "cacheWrite": 22 } },
+    "openai.gpt-6.2-sol": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.22, "cacheWrite": 5.5 } },
+    "openai.gpt-6.3-astra": { "input": 8.8, "output": 44, "cacheRead": 0.44, "cacheWrite": 11, "over": 272e3, "long": { "input": 17.6, "output": 66, "cacheRead": 0.88, "cacheWrite": 22 } },
+    "openai.gpt-oss-120b": { "input": 0.15, "output": 0.6 },
+    "openai.gpt-oss-120b-1:0": { "input": 0.15, "output": 0.6 },
+    "openai.gpt-oss-20b": { "input": 0.07, "output": 0.3 },
+    "openai.gpt-oss-20b-1:0": { "input": 0.07, "output": 0.3 },
+    "openai.gpt-oss-safeguard-120b": { "input": 0.15, "output": 0.6 },
+    "openai.gpt-oss-safeguard-20b": { "input": 0.07, "output": 0.2 },
+    "qwen.qwen3-235b-a22b-2507-v1:0": { "input": 0.22, "output": 0.88 },
+    "qwen.qwen3-32b-v1:0": { "input": 0.15, "output": 0.6 },
+    "qwen.qwen3-coder-30b-a3b-v1:0": { "input": 0.15, "output": 0.6 },
+    "qwen.qwen3-coder-480b-a35b-v1:0": { "input": 0.45, "output": 1.8 },
+    "qwen.qwen3-coder-next": { "input": 0.5, "output": 1.2 },
+    "qwen.qwen3-next-80b-a3b": { "input": 0.15, "output": 1.2 },
+    "qwen.qwen3-vl-235b-a22b": { "input": 0.53, "output": 2.66 },
+    "us-gov.openai.gpt-oss-120b-1:0": { "input": 0.18, "output": 0.72 },
+    "us-gov.openai.gpt-oss-20b-1:0": { "input": 0.084, "output": 0.36 },
+    "us.amazon.ergo-1.0": { "input": 1.1, "output": 3.3, "cacheRead": 0.033, "cacheWrite": 1.375 },
+    "us.amazon.nova-2-lite-v1:0": { "input": 0.33, "output": 2.75, "cacheRead": 0.0825, "cacheWrite": 0 },
+    "us.amazon.nova-lite-v1:0": { "input": 0.06, "output": 0.24, "cacheRead": 0.015, "cacheWrite": 0 },
+    "us.amazon.nova-micro-v1:0": { "input": 0.035, "output": 0.14, "cacheRead": 875e-5, "cacheWrite": 0 },
+    "us.amazon.nova-pro-v1:0": { "input": 0.8, "output": 3.2, "cacheRead": 0.2, "cacheWrite": 0 },
+    "us.anthropic.claude-fable-5": { "input": 11, "output": 55, "cacheRead": 1.1, "cacheWrite": 13.75 },
+    "us.anthropic.claude-fable-5-1": { "input": 11, "output": 55, "cacheRead": 0.275, "cacheWrite": 13.75 },
+    "us.anthropic.claude-fable-5-2": { "input": 8.8, "output": 44, "cacheRead": 0.22, "cacheWrite": 11 },
+    "us.anthropic.claude-haiku-4-5-20251001-v1:0": { "input": 1.1, "output": 5.5, "cacheRead": 0.11, "cacheWrite": 1.375 },
+    "us.anthropic.claude-haiku-5-5": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 1e5, "long": { "input": 0.55, "output": 2.75, "cacheRead": 0.055, "cacheWrite": 0.6875 } },
+    "us.anthropic.claude-opus-4-1-20250805-v1:0": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "us.anthropic.claude-opus-4-5-20251101-v1:0": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "us.anthropic.claude-opus-4-6-v1": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "us.anthropic.claude-opus-4-7": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "us.anthropic.claude-opus-4-8": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "us.anthropic.claude-opus-5": { "input": 5.5, "output": 27.5, "cacheRead": 0.55, "cacheWrite": 6.875 },
+    "us.anthropic.claude-opus-5-5": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "us.anthropic.claude-sonnet-4-5-20250929-v1:0": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "us.anthropic.claude-sonnet-4-6": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "us.anthropic.claude-sonnet-5": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75 },
+    "us.anthropic.claude-sonnet-5-5": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75 },
+    "us.deepseek.r1-v1:0": { "input": 1.35, "output": 5.4 },
+    "us.meta.llama3-1-70b-instruct-v1:0": { "input": 0.72, "output": 0.72 },
+    "us.meta.llama3-1-8b-instruct-v1:0": { "input": 0.22, "output": 0.22 },
+    "us.meta.llama3-3-70b-instruct-v1:0": { "input": 0.72, "output": 0.72 },
+    "us.meta.llama4-maverick-17b-instruct-v1:0": { "input": 0.24, "output": 0.97 },
+    "us.meta.llama4-scout-17b-instruct-v1:0": { "input": 0.17, "output": 0.66 },
+    "us.mistral.pixtral-large-2502-v1:0": { "input": 2, "output": 6 },
+    "us.moonshotai.kimi-k3": { "input": 3.3, "output": 16.5, "cacheRead": 0.33, "cacheWrite": 4.125 },
+    "us.moonshotai.kimi-k3.1": { "input": 4.4, "output": 22, "cacheRead": 0.22, "cacheWrite": 5.5 },
+    "us.openai.gpt-5.4": { "input": 2.75, "output": 16.5, "cacheRead": 0.275 },
+    "us.openai.gpt-5.5": { "input": 5.5, "output": 33, "cacheRead": 0.55 },
+    "us.openai.gpt-5.6-luna": { "input": 0.22, "output": 1.32, "cacheRead": 0.022, "cacheWrite": 0.275, "over": 272e3, "long": { "input": 0.44, "output": 1.98, "cacheRead": 0.044, "cacheWrite": 0.55 } },
+    "us.openai.gpt-5.6-sol": { "input": 5.5, "output": 33, "cacheRead": 0.55, "cacheWrite": 6.875, "over": 272e3, "long": { "input": 11, "output": 49.5, "cacheRead": 1.1, "cacheWrite": 13.75 } },
+    "us.openai.gpt-5.6-terra": { "input": 2.2, "output": 13.2, "cacheRead": 0.22, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 19.8, "cacheRead": 0.44, "cacheWrite": 5.5 } },
+    "us.openai.gpt-6-astra": { "input": 11, "output": 55, "cacheRead": 1.1, "cacheWrite": 13.75, "over": 272e3, "long": { "input": 22, "output": 82.5, "cacheRead": 2.2, "cacheWrite": 27.5 } },
+    "us.openai.gpt-6-luna": { "input": 0.11, "output": 0.55, "cacheRead": 0.011, "cacheWrite": 0.1375, "over": 272e3, "long": { "input": 0.22, "output": 0.825, "cacheRead": 0.022, "cacheWrite": 0.275 } },
+    "us.openai.gpt-6-sol": { "input": 2.2, "output": 11, "cacheRead": 0.22, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.44, "cacheWrite": 5.5 } },
+    "us.openai.gpt-6.1-sol": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.22, "cacheWrite": 5.5 } },
+    "us.openai.gpt-6.1-terra": { "input": 1.1, "output": 5.5, "cacheRead": 0.055, "cacheWrite": 1.375, "over": 272e3, "long": { "input": 2.2, "output": 8.25, "cacheRead": 0.11, "cacheWrite": 2.75 } },
+    "us.openai.gpt-6.2-astra": { "input": 8.8, "output": 44, "cacheRead": 0.44, "cacheWrite": 11, "over": 272e3, "long": { "input": 17.6, "output": 66, "cacheRead": 0.88, "cacheWrite": 22 } },
+    "us.openai.gpt-6.2-sol": { "input": 2.2, "output": 11, "cacheRead": 0.11, "cacheWrite": 2.75, "over": 272e3, "long": { "input": 4.4, "output": 16.5, "cacheRead": 0.22, "cacheWrite": 5.5 } },
+    "us.openai.gpt-6.3-astra": { "input": 8.8, "output": 44, "cacheRead": 0.44, "cacheWrite": 11, "over": 272e3, "long": { "input": 17.6, "output": 66, "cacheRead": 0.88, "cacheWrite": 22 } },
+    "us.writer.palmyra-x4-v1:0": { "input": 2.5, "output": 10 },
+    "us.writer.palmyra-x5-v1:0": { "input": 0.6, "output": 6 },
+    "us.xai.grok-4.6": { "input": 2.2, "output": 6.6, "cacheRead": 0.55 },
+    "us.xai.grok-4.7": { "input": 2.2, "output": 6.6, "cacheRead": 0.55 },
+    "us.zai.glm-5.3": { "input": 1.848, "output": 5.808, "cacheRead": 0.3432, "cacheWrite": 2.31 },
+    "us.zai.glm-5.4": { "input": 1.54, "output": 4.84, "cacheRead": 0.286, "cacheWrite": 1.925 },
+    "writer.palmyra-vision-7b": { "input": 0.15, "output": 0.6 },
+    "writer.palmyra-x4-v1:0": { "input": 2.5, "output": 10 },
+    "writer.palmyra-x5-v1:0": { "input": 0.6, "output": 6 },
+    "xai.grok-4.3": { "input": 1.25, "output": 2.5, "cacheRead": 0.2 },
+    "xai.grok-4.6": { "input": 2.2, "output": 6.6, "cacheRead": 0.55 },
+    "zai.glm-4.7": { "input": 0.6, "output": 2.2 },
+    "zai.glm-4.7-flash": { "input": 0.07, "output": 0.4 },
+    "zai.glm-5": { "input": 1, "output": 3.2 }
+  }
+};
+
+// src/lib/prices.ts
+var rates = (input, cacheWrite5m, cacheWrite1h, cacheRead, output) => ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
+var LIMITS = { contextTokens: 1e6, maxOutputTokens: 128e3 };
+var PRICES = {
+  "claude-opus-5-5": { ...rates(4, 5, 8, 0.2, 20), ...LIMITS },
+  "claude-sonnet-5-5": { ...rates(2, 2.5, 4, 0.1, 10), ...LIMITS },
+  "claude-haiku-5-5": { ...rates(0.1, 0.125, 0.2, 0.01, 0.5), longOver: 1e5, long: rates(0.5, 0.625, 1, 0.05, 2.5), ...LIMITS },
+  "claude-opus-5": { ...rates(5, 6.25, 10, 0.5, 25), ...LIMITS },
+  "claude-sonnet-5": { ...rates(2, 2.5, 4, 0.2, 10), ...LIMITS }
+};
+function priceRequest(model, u) {
+  const p = PRICES[model];
+  if (p === void 0) return null;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
+  const r = p.long !== void 0 && p.longOver !== void 0 && prompt > p.longOver ? p.long : p;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1e6;
+}
+function catalogEntry(provider, model) {
+  const models = MODEL_CATALOG[provider];
+  if (models === void 0) return null;
+  const bare = model.replace(/^models\//, "");
+  const candidates = [bare, bare.replace(/:latest$/, ""), bare.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "")];
+  for (const c of candidates) {
+    const hit = Object.hasOwn(models, c) ? models[c] : void 0;
+    if (hit !== void 0) return hit;
+  }
+  return null;
+}
+function isCatalogModelPriced(provider, model) {
+  return catalogEntry(provider, model) !== null;
+}
+function priceCatalogRequest(provider, model, u) {
+  const p = catalogEntry(provider, model);
+  if (p === null) return null;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite;
+  const r = p.long !== void 0 && p.over !== void 0 && prompt > p.over ? p.long : p;
+  const cacheRead = r.cacheRead ?? r.input;
+  const cacheWrite = r.cacheWrite ?? r.input;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + (u.cacheWrite + (u.cacheWrite1h ?? 0)) * cacheWrite) / 1e6;
+}
+
+// src/proxy/llm-proxy.ts
+var MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
+var CONSERVATIVE_CLAUDE_MODEL = "claude-opus-5";
+function truncateUtf8(text, maxBytes) {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return text;
+  return `${buf.subarray(0, maxBytes).toString("utf8")}
+...[truncated ${buf.length - maxBytes} bytes]`;
+}
+function redactUnknown(val, secrets) {
+  if (typeof val === "string") return redactValues(truncateUtf8(val, MAX_TOOL_OUTPUT_BYTES), secrets);
+  if (Array.isArray(val)) return val.map((v) => redactUnknown(v, secrets));
+  if (val !== null && typeof val === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) out[k] = redactUnknown(v, secrets);
+    return out;
+  }
+  return val;
+}
+function decodeRequestBody(body, encodingHeader) {
+  const encodings = (encodingHeader ?? "").split(",").map((e) => e.trim().toLowerCase()).filter((e) => e !== "" && e !== "identity");
+  let out = body;
+  for (const enc of encodings.reverse()) {
+    try {
+      if (enc === "gzip" || enc === "x-gzip") out = gunzipSync(out);
+      else if (enc === "deflate") out = inflateSync(out);
+      else if (enc === "br") out = brotliDecompressSync(out);
+      else if (enc === "zstd") {
+        const z = zlib.zstdDecompressSync;
+        if (z === void 0) return null;
+        out = z(out);
+      } else return null;
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+function startLlmProxy(opts) {
+  return startProxy(opts);
+}
+async function startProxy(opts) {
+  const token = `bsf-tok-${randomBytes2(16).toString("hex")}`;
+  const bindHost = opts.bindHost ?? "127.0.0.1";
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const metered = opts.billingMode !== "subscription";
+  const secrets = [...opts.secrets ?? [], ...opts.routes.flatMap((r) => r.auth.secrets), token].filter((s) => s.length >= 6);
+  const routes = [...opts.routes].sort((a, b) => b.prefix.length - a.prefix.length);
+  let spent = opts.initialSpentUsd ?? 0;
+  let turnCount = 0;
+  let refusedCount = 0;
+  const events = [];
+  const pendingSteers = [];
+  const seenSteerIds = /* @__PURE__ */ new Set();
+  const deliveredNotes = [];
+  const emitLive = (kind, rawText, tool) => {
+    const text = redactValues(rawText, secrets).slice(0, 600);
+    opts.onLiveEvent?.({ at: (/* @__PURE__ */ new Date()).toISOString(), kind, text, ...tool ? { tool } : {} }, spent);
+  };
+  const writeBudgetFile = () => {
+    if (!opts.budgetFile) return;
+    const pct = opts.budgetUsd > 0 ? Math.min(100, Math.round(spent / opts.budgetUsd * 100)) : 100;
+    try {
+      writeFileSync3(opts.budgetFile, `Spent $${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)} limit (${pct}%)
+`, "utf8");
+    } catch {
+    }
+  };
+  writeBudgetFile();
+  let pollTimer;
+  const refreshSteers = async () => {
+    if (!opts.pollSteer) return;
+    try {
+      for (const n of await opts.pollSteer()) {
+        if (!seenSteerIds.has(n.id)) {
+          seenSteerIds.add(n.id);
+          pendingSteers.push(n);
+        }
+      }
+    } catch {
+    }
+  };
+  if (opts.pollSteer) {
+    pollTimer = setInterval(() => void refreshSteers(), 4e3);
+    pollTimer.unref();
+  }
+  const context = () => {
+    const turn = turnCount;
+    return {
+      omitThinking: opts.omitThinking === true,
+      turn,
+      record: (ev) => {
+        events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn, role: opts.role, ...ev });
+      },
+      live: emitLive,
+      redact: (text) => redactValues(truncateUtf8(text, MAX_TOOL_OUTPUT_BYTES), secrets),
+      redactUnknown: (v) => redactUnknown(v, secrets),
+      refreshSteers,
+      takeSteers: () => pendingSteers.splice(0, pendingSteers.length),
+      steerDelivered: async (note) => {
+        deliveredNotes.push(note.note);
+        await opts.onSteerDelivered?.(note);
+      }
+    };
+  };
+  const priceOf = (route, models, u) => {
+    for (const m of models) {
+      if (m === "") continue;
+      const cost = route.pricing === "anthropic" ? priceRequest(m, u) : priceCatalogProviders(route.pricing, m, u);
+      if (cost !== null) return cost;
+    }
+    return route.pricing === "anthropic" ? priceRequest(CONSERVATIVE_CLAUDE_MODEL, u) : null;
+  };
+  const isPriced = (route, model) => route.pricing === "anthropic" || route.pricing.some((p) => isCatalogModelPriced(p, model));
+  const recordUsage = (route, models, u) => {
+    const cost = priceOf(route, models, u) ?? 0;
+    if (cost > 0 || u.tokensIn > 0 || u.tokensOut > 0) {
+      spent = Math.round((spent + cost) * 1e6) / 1e6;
+      events.push({
+        at: (/* @__PURE__ */ new Date()).toISOString(),
+        turn: turnCount,
+        role: opts.role,
+        kind: "usage",
+        tokens_in: u.tokensIn,
+        tokens_out: u.tokensOut,
+        cache_read: u.cacheRead,
+        cache_write: u.cacheWrite,
+        cost_usd: cost
+      });
+      writeBudgetFile();
+    }
+  };
+  const send2 = (res, adapter, kind, message) => {
+    if (kind !== "unauthorized") refusedCount++;
+    const e = adapter.error(kind, message);
+    res.writeHead(e.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(e.body));
+  };
+  const handleRequest = async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://proxy.local");
+    const route = routes.find((r) => r.prefix === "" || url.pathname === r.prefix || url.pathname.startsWith(`${r.prefix}/`));
+    if (!route) {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "Unknown path." } }));
+      return;
+    }
+    const pathname = route.prefix === "" ? url.pathname : url.pathname.slice(route.prefix.length) || "/";
+    const method = req.method ?? "GET";
+    const fallbackAdapter = route.adapters[0];
+    const supplied = [
+      req.headers["x-api-key"],
+      req.headers["x-goog-api-key"],
+      req.headers["api-key"],
+      typeof req.headers["authorization"] === "string" ? req.headers["authorization"].replace(/^Bearer\s+/i, "") : void 0,
+      url.searchParams.get("key") ?? void 0
+    ].filter((v) => typeof v === "string" && v !== "");
+    const wanted = Buffer.from(token);
+    if (!supplied.some((s) => {
+      const b = Buffer.from(s);
+      return b.length === wanted.length && timingSafeEqual(b, wanted);
+    })) {
+      send2(res, fallbackAdapter, "unauthorized", "Invalid proxy token.");
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const decoded = decodeRequestBody(Buffer.concat(chunks), typeof req.headers["content-encoding"] === "string" ? req.headers["content-encoding"] : void 0);
+    let adapter;
+    let callKind = null;
+    for (const a of route.adapters) {
+      callKind = a.classify(method, pathname);
+      if (callKind !== null) {
+        adapter = a;
+        break;
+      }
+    }
+    if (!adapter || callKind === null) {
+      send2(res, fallbackAdapter, "unsupported", `The factory only allows this agent to make the model calls it can count, and ${method} ${pathname} is not one of them.`);
+      return;
+    }
+    if (decoded === null) {
+      send2(res, adapter, "unsupported", "The factory could not read how this request was compressed.");
+      return;
+    }
+    const rawBody = decoded;
+    const isMetered = callKind === "metered";
+    if (isMetered && metered && opts.budgetUsd - spent <= 0.01) {
+      emitLive("error", `Factory budget cap reached ($${spent.toFixed(2)} / $${opts.budgetUsd.toFixed(2)}).`);
+      send2(res, adapter, "budget", `Factory budget cap reached ($${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)}).`);
+      return;
+    }
+    let forwardBody = rawBody;
+    let forwardSearch = url.search;
+    let modelName = "";
+    let isStreaming = false;
+    if (isMetered && (rawBody.length > 0 || adapter.modelFromPath)) {
+      turnCount++;
+      const ctx2 = context();
+      const prepared = await adapter.prepare(rawBody, ctx2, { pathname, search: url.search });
+      modelName = adapter.modelFromPath?.(pathname) ?? prepared.model;
+      isStreaming = prepared.streaming;
+      forwardBody = prepared.body;
+      if (prepared.search !== void 0) forwardSearch = prepared.search;
+      if (metered && route.pricing !== "anthropic" && (modelName === "" || !isPriced(route, modelName))) {
+        const what = modelName === "" ? "the model for this call could not be read" : `the model "${modelName}" has no price in the factory's price list`;
+        emitLive("error", `Refused a call: ${what}.`);
+        send2(res, adapter, "unpriced", `The factory refused this call because ${what}, so it cannot keep the run under its budget. Pick a model from the price list in .factory/definition/factory.yaml.`);
+        return;
+      }
+    }
+    const outHeaders = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v === void 0) continue;
+      const lower = k.toLowerCase();
+      if (["host", "content-length", "content-encoding", "accept-encoding", "x-api-key", "x-goog-api-key", "api-key", "authorization", "connection", "upgrade"].includes(lower)) continue;
+      outHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
+    }
+    const search = new URLSearchParams(forwardSearch);
+    search.delete("key");
+    const query = search.toString();
+    const target = new URL(`${route.upstreamBaseUrl.replace(/\/+$/, "")}${pathname}${query ? `?${query}` : ""}`);
+    await route.auth.apply(outHeaders, target);
+    const hasBody = method !== "GET" && method !== "HEAD";
+    const call = () => fetchImpl(target.toString(), { method, headers: outHeaders, ...hasBody ? { body: new Uint8Array(forwardBody) } : {} });
+    let upRes;
+    try {
+      upRes = await call();
+      if (upRes.status === 401 && route.auth.refreshAfter401 && await route.auth.refreshAfter401(outHeaders)) upRes = await call();
+    } catch (err) {
+      send2(res, adapter, "upstream", `The factory could not reach the model service: ${redactValues(String(err), secrets)}`);
+      return;
+    }
+    const respHeaders = {};
+    upRes.headers.forEach((v, k) => {
+      const lower = k.toLowerCase();
+      if (lower === "transfer-encoding" || lower === "content-encoding" || lower === "content-length") return;
+      respHeaders[k] = v;
+    });
+    res.writeHead(upRes.status, respHeaders);
+    if (!upRes.body) {
+      res.end();
+      return;
+    }
+    if (!isMetered || !upRes.ok) {
+      res.end(Buffer.from(await upRes.arrayBuffer()));
+      return;
+    }
+    const ctx = context();
+    const contentType = upRes.headers.get("content-type") ?? "";
+    let observed = {};
+    const reqBytes = forwardBody.length;
+    let respBytes = 0;
+    if (isStreaming && adapter.isStreamResponse(contentType)) {
+      const observer = adapter.stream(modelName, ctx);
+      const reader = upRes.body.getReader();
+      try {
+        for (; ; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            respBytes += value.length;
+            res.write(value);
+            observer.push(Buffer.from(value));
+          }
+        }
+      } catch {
+      } finally {
+        observed = observer.end();
+        res.end();
+      }
+    } else {
+      const buf = Buffer.from(await upRes.arrayBuffer());
+      respBytes = buf.length;
+      res.end(buf);
+      try {
+        observed = adapter.json(buf, modelName, ctx);
+      } catch {
+      }
+    }
+    const usage = observed.usage ?? { tokensIn: Math.ceil(reqBytes / 3), tokensOut: Math.ceil(respBytes / 3), cacheRead: 0, cacheWrite: 0 };
+    recordUsage(route, [modelName, observed.model ?? ""], usage);
+  };
+  const server = createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(502, { "content-type": "application/json" });
+        res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: redactValues(String(err), secrets) } }));
+      } else {
+        res.end();
+      }
+    });
+  });
+  server.on("upgrade", (_req, socket) => {
+    const body = "Websockets are not available here; use plain HTTPS.\n";
+    socket.end(`HTTP/1.1 400 Bad Request\r
+content-type: text/plain\r
+content-length: ${Buffer.byteLength(body)}\r
+connection: close\r
+\r
+${body}`);
+  });
+  await new Promise((resolve4, reject) => {
+    server.once("error", reject);
+    server.listen(0, bindHost, () => resolve4());
+  });
+  const addr = server.address();
+  const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+  const base = `http://${bindHost}:${port}`;
+  return {
+    url: base,
+    port,
+    token,
+    urlFor: (prefix2) => `${base}${prefix2}`,
+    spentUsd: () => spent,
+    turns: () => turnCount,
+    refused: () => refusedCount,
+    deliveredSteers: () => [...deliveredNotes],
+    trajectory: () => [...events],
+    exportTrajectoryGz: () => {
+      const jsonl = events.map((e) => JSON.stringify(e)).join("\n") + (events.length > 0 ? "\n" : "");
+      return gzipSync2(Buffer.from(jsonl, "utf8"), { level: 9 });
+    },
+    close: async () => {
+      if (pollTimer) clearInterval(pollTimer);
+      server.closeAllConnections();
+      await new Promise((resolve4) => server.close(() => resolve4()));
+    }
+  };
+}
+function priceCatalogProviders(providers, model, u) {
+  for (const p of providers) {
+    const cost = priceCatalogRequest(p, model, u);
+    if (cost !== null) return cost;
+  }
+  return null;
+}
+
+// src/proxy/sse.ts
+var SseParser = class {
+  constructor(onEvent) {
+    this.onEvent = onEvent;
+  }
+  onEvent;
+  buf = "";
+  decoder = new TextDecoder();
+  push(chunk) {
+    this.buf += this.decoder.decode(chunk, { stream: true });
+    const parts = this.buf.split(/\r?\n\r?\n/);
+    this.buf = parts.pop() ?? "";
+    for (const p of parts) this.emit(p);
+  }
+  end() {
+    if (this.buf.trim() !== "") this.emit(this.buf);
+    this.buf = "";
+  }
+  emit(raw) {
+    let event;
+    const data = [];
+    for (const line of raw.split(/\r?\n/)) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (data.length > 0) this.onEvent(data.join("\n"), event);
+  }
+};
+function parseJson(text) {
+  try {
+    const v = JSON.parse(text);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
+var rec = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+function summarizeTool(name, input) {
+  if (input !== null && typeof input === "object") {
+    const r = input;
+    const detail = typeof r["command"] === "string" && r["command"] || typeof r["cmd"] === "string" && r["cmd"] || typeof r["file_path"] === "string" && r["file_path"] || typeof r["filePath"] === "string" && r["filePath"] || typeof r["path"] === "string" && r["path"] || typeof r["pattern"] === "string" && r["pattern"] || typeof r["query"] === "string" && r["query"] || typeof r["title"] === "string" && r["title"] || "";
+    if (detail) return `${name}: ${detail.slice(0, 120)}`;
+  }
+  return name;
+}
+function parseArgs(text) {
+  if (text.trim() === "") return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+// src/proxy/adapters/anthropic.ts
+function usageFrom(u) {
+  return { tokensIn: num(u["input_tokens"]), tokensOut: num(u["output_tokens"]), cacheRead: num(u["cache_read_input_tokens"]), cacheWrite: num(u["cache_creation_input_tokens"]) };
+}
+var anthropicAdapter = {
+  id: "anthropic",
+  classify(method, pathname) {
+    return method === "POST" && /^(\/v1)?\/messages$/.test(pathname) ? "metered" : "free";
+  },
+  async prepare(rawBody, ctx) {
+    let forwardBody = rawBody;
+    let model = "";
+    let streaming = false;
+    if (rawBody.length === 0) return { model, streaming, body: forwardBody };
+    await ctx.refreshSteers();
+    try {
+      const parsed = JSON.parse(rawBody.toString("utf8"));
+      model = typeof parsed.model === "string" ? parsed.model : "";
+      streaming = parsed.stream === true;
+      if (!ctx.omitThinking && parsed.thinking !== void 0 && parsed.thinking !== null && typeof parsed.thinking === "object" && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && (parsed.thinking.display === void 0 || parsed.thinking.display === "omitted")) {
+        parsed.thinking.display = "summarized";
+        forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
+      }
+      const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
+      const last = msgs[msgs.length - 1];
+      if (last && last.role === "user" && Array.isArray(last.content)) {
+        const hasToolResult = last.content.some((b) => b.type === "tool_result");
+        for (const block of last.content) {
+          if (block.type === "tool_result") {
+            const rawContent = typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? "");
+            ctx.record({ kind: "tool_result", text: ctx.redact(rawContent), is_error: block.is_error === true });
+          }
+        }
+        if (hasToolResult) {
+          const batch = ctx.takeSteers();
+          for (const s of batch) {
+            last.content.push({ type: "text", text: `[Live note from repo owner while you are working]: ${s.note}` });
+            ctx.record({ kind: "steer", text: ctx.redact(s.note) });
+            ctx.live("steer", `Owner note delivered: ${s.note}`);
+            await ctx.steerDelivered(s);
+          }
+          if (batch.length > 0) forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
+        }
+      }
+    } catch {
+    }
+    return { model, streaming, body: forwardBody };
+  },
+  error(kind, message) {
+    const status = { unauthorized: 401, budget: 429, unpriced: 400, unsupported: 403, upstream: 502 }[kind];
+    const type = { unauthorized: "authentication_error", budget: "rate_limit_error", unpriced: "invalid_request_error", unsupported: "permission_error", upstream: "api_error" }[kind];
+    return { status, body: { type: "error", error: { type, message } } };
+  },
+  isStreamResponse: (contentType) => contentType.includes("text/event-stream"),
+  json(body, requestModel, ctx) {
+    const json = parseJson(body.toString("utf8"));
+    if (!json) return {};
+    const usage = json["usage"] ? usageFrom(rec(json["usage"])) : void 0;
+    const content = Array.isArray(json["content"]) ? json["content"] : [];
+    for (const block of content) {
+      if (block.type === "thinking" && typeof block.thinking === "string") {
+        if (block.thinking.trim() !== "" && !ctx.omitThinking) {
+          ctx.record({ kind: "thinking", text: ctx.redact(block.thinking) });
+          ctx.live("thinking", block.thinking);
+        }
+      } else if (block.type === "text" && typeof block.text === "string") {
+        ctx.record({ kind: "text", text: ctx.redact(block.text) });
+        ctx.live("text", block.text);
+      } else if (block.type === "tool_use" && typeof block.name === "string") {
+        ctx.record({ kind: "tool_use", tool: block.name, input: ctx.redactUnknown(block.input) });
+        ctx.live("tool", summarizeTool(block.name, block.input), block.name);
+      }
+    }
+    return { model: typeof json["model"] === "string" ? json["model"] : requestModel, ...usage ? { usage } : {} };
+  },
+  stream(requestModel, ctx) {
+    let model = requestModel;
+    let usage;
+    const blocks = /* @__PURE__ */ new Map();
+    const parser = new SseParser((payload) => {
+      if (payload === "[DONE]") return;
+      const ev = parseJson(payload);
+      if (!ev) return;
+      const evType = ev["type"];
+      if (evType === "message_start") {
+        const msg = rec(ev["message"]);
+        if (typeof msg["model"] === "string") model = msg["model"];
+        if (msg["usage"]) usage = usageFrom(rec(msg["usage"]));
+      } else if (evType === "content_block_start") {
+        const idx = num(ev["index"]);
+        const cb = rec(ev["content_block"]);
+        if (typeof cb["type"] === "string") blocks.set(idx, { type: cb["type"], ...typeof cb["name"] === "string" ? { name: cb["name"] } : {}, text: "", inputJson: "" });
+      } else if (evType === "content_block_delta") {
+        const b = blocks.get(num(ev["index"]));
+        const delta = rec(ev["delta"]);
+        if (!b) return;
+        if (delta["type"] === "text_delta" && typeof delta["text"] === "string") {
+          b.text += delta["text"];
+          ctx.live("text", b.text);
+        } else if (delta["type"] === "thinking_delta" && typeof delta["thinking"] === "string") {
+          b.text += delta["thinking"];
+          if (b.text.trim() !== "" && !ctx.omitThinking) ctx.live("thinking", b.text);
+        } else if (delta["type"] === "input_json_delta" && typeof delta["partial_json"] === "string") {
+          b.inputJson += delta["partial_json"];
+        }
+      } else if (evType === "content_block_stop") {
+        const b = blocks.get(num(ev["index"]));
+        if (!b) return;
+        if (b.type === "thinking") {
+          if (b.text.trim() !== "" && !ctx.omitThinking) {
+            ctx.record({ kind: "thinking", text: ctx.redact(b.text) });
+            ctx.live("thinking", b.text);
+          }
+        } else if (b.type === "text") {
+          ctx.record({ kind: "text", text: ctx.redact(b.text) });
+        } else if (b.type === "tool_use" && b.name) {
+          let parsedInput = b.inputJson;
+          try {
+            parsedInput = b.inputJson ? JSON.parse(b.inputJson) : {};
+          } catch {
+          }
+          ctx.record({ kind: "tool_use", tool: b.name, input: ctx.redactUnknown(parsedInput) });
+          ctx.live("tool", summarizeTool(b.name, parsedInput), b.name);
+        }
+      } else if (evType === "message_delta") {
+        const u = rec(ev["usage"]);
+        if (typeof u["output_tokens"] === "number") usage = { tokensIn: 0, cacheRead: 0, cacheWrite: 0, ...usage, tokensOut: u["output_tokens"] };
+      }
+    });
+    return {
+      push: (chunk) => parser.push(chunk),
+      end: () => {
+        parser.end();
+        return { model, ...usage ? { usage } : {} };
+      }
+    };
+  }
+};
+
+// src/proxy/adapters/bedrock.ts
+function converseUsage(u) {
+  return { tokensIn: num(u["inputTokens"]), tokensOut: num(u["outputTokens"]), cacheRead: num(u["cacheReadInputTokens"]), cacheWrite: num(u["cacheWriteInputTokens"]) };
+}
+var EventStreamDecoder = class {
+  constructor(onFrame) {
+    this.onFrame = onFrame;
+  }
+  onFrame;
+  buf = Buffer.alloc(0);
+  push(chunk) {
+    this.buf = this.buf.length === 0 ? chunk : Buffer.concat([this.buf, chunk]);
+    for (; ; ) {
+      if (this.buf.length < 12) return;
+      const total = this.buf.readUInt32BE(0);
+      const headersLen = this.buf.readUInt32BE(4);
+      if (total < 16 || headersLen + 16 > total) {
+        this.buf = Buffer.alloc(0);
+        return;
+      }
+      if (this.buf.length < total) return;
+      const headers = {};
+      let off = 12;
+      const end = 12 + headersLen;
+      while (off < end) {
+        const nameLen = this.buf.readUInt8(off);
+        const name = this.buf.toString("utf8", off + 1, off + 1 + nameLen);
+        off += 1 + nameLen;
+        const type = this.buf.readUInt8(off);
+        off += 1;
+        if (type === 7 || type === 6) {
+          const len = this.buf.readUInt16BE(off);
+          const value = this.buf.toString(type === 7 ? "utf8" : "hex", off + 2, off + 2 + len);
+          off += 2 + len;
+          headers[name] = value;
+        } else {
+          const sizes = { 0: 0, 1: 0, 2: 1, 3: 2, 4: 4, 5: 8, 8: 8, 9: 16 };
+          off += sizes[type] ?? 0;
+        }
+      }
+      this.onFrame({ headers, payload: this.buf.subarray(end, total - 4) });
+      this.buf = this.buf.subarray(total);
+    }
+  }
+};
+var CALL = /^\/model\/([^/]+)\/(converse|converse-stream)$/;
+function noteMessage(message, ctx) {
+  for (const block of Array.isArray(message["content"]) ? message["content"] : []) {
+    const b = rec(block);
+    if (typeof b["text"] === "string" && b["text"].trim() !== "") {
+      ctx.record({ kind: "text", text: ctx.redact(b["text"]) });
+      ctx.live("text", b["text"]);
+    } else if (b["toolUse"] && typeof b["toolUse"] === "object") {
+      const t = rec(b["toolUse"]);
+      if (typeof t["name"] === "string") {
+        ctx.record({ kind: "tool_use", tool: t["name"], input: ctx.redactUnknown(t["input"]) });
+        ctx.live("tool", summarizeTool(t["name"], t["input"]), t["name"]);
+      }
+    }
+  }
+}
+var bedrockConverseAdapter = {
+  id: "bedrock-converse",
+  classify(method, pathname) {
+    return method === "POST" && CALL.test(pathname) ? "metered" : null;
+  },
+  modelFromPath(pathname) {
+    const m = CALL.exec(pathname);
+    return m?.[1] ? decodeURIComponent(m[1]) : null;
+  },
+  async prepare(body, ctx, info) {
+    const m = CALL.exec(info.pathname);
+    const model = m?.[1] ? decodeURIComponent(m[1]) : "";
+    const parsed = parseJson(body.toString("utf8"));
+    const messages = parsed && Array.isArray(parsed["messages"]) ? parsed["messages"] : [];
+    const last = rec(messages[messages.length - 1]);
+    for (const block of Array.isArray(last["content"]) ? last["content"] : []) {
+      const r = rec(rec(block)["toolResult"]);
+      if (Object.keys(r).length > 0) ctx.record({ kind: "tool_result", text: ctx.redact(JSON.stringify(r["content"] ?? "")), is_error: r["status"] === "error" });
+    }
+    return { model, streaming: m?.[2] === "converse-stream", body };
+  },
+  error(kind, message) {
+    const status = { unauthorized: 403, budget: 429, unpriced: 400, unsupported: 403, upstream: 502 }[kind];
+    return { status, body: { message } };
+  },
+  isStreamResponse: (contentType) => contentType.includes("eventstream"),
+  json(body, requestModel, ctx) {
+    const json = parseJson(body.toString("utf8"));
+    if (!json) return {};
+    noteMessage(rec(rec(json["output"])["message"]), ctx);
+    return { model: requestModel, ...json["usage"] ? { usage: converseUsage(rec(json["usage"])) } : {} };
+  },
+  stream(requestModel, ctx) {
+    let usage;
+    const blocks = /* @__PURE__ */ new Map();
+    const flush = (idx) => {
+      const b = blocks.get(idx);
+      if (!b) return;
+      blocks.delete(idx);
+      if (b.kind === "text" && b.text.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(b.text) });
+      else if (b.kind === "thinking" && b.text.trim() !== "" && !ctx.omitThinking) ctx.record({ kind: "thinking", text: ctx.redact(b.text) });
+      else if (b.kind === "tool" && b.name) {
+        const input = parseArgs(b.text);
+        ctx.record({ kind: "tool_use", tool: b.name, input: ctx.redactUnknown(input) });
+        ctx.live("tool", summarizeTool(b.name, input), b.name);
+      }
+    };
+    const decoder = new EventStreamDecoder((frame) => {
+      const type = frame.headers[":event-type"];
+      const data = parseJson(frame.payload.toString("utf8")) ?? {};
+      if (type === "metadata") {
+        if (data["usage"]) usage = converseUsage(rec(data["usage"]));
+      } else if (type === "contentBlockStart") {
+        const tool = rec(rec(data["start"])["toolUse"]);
+        blocks.set(num(data["contentBlockIndex"]), { kind: typeof tool["name"] === "string" ? "tool" : "text", name: typeof tool["name"] === "string" ? tool["name"] : "", text: "" });
+      } else if (type === "contentBlockDelta") {
+        const idx = num(data["contentBlockIndex"]);
+        const delta = rec(data["delta"]);
+        const b = blocks.get(idx) ?? { kind: "text", name: "", text: "" };
+        blocks.set(idx, b);
+        if (typeof delta["text"] === "string") {
+          b.text += delta["text"];
+          ctx.live("text", b.text);
+        } else if (rec(delta["toolUse"])["input"] !== void 0) {
+          b.text += String(rec(delta["toolUse"])["input"]);
+        } else if (typeof rec(delta["reasoningContent"])["text"] === "string") {
+          b.kind = "thinking";
+          b.text += String(rec(delta["reasoningContent"])["text"]);
+          if (!ctx.omitThinking && b.text.trim() !== "") ctx.live("thinking", b.text);
+        }
+      } else if (type === "contentBlockStop") {
+        flush(num(data["contentBlockIndex"]));
+      }
+    });
+    return {
+      push: (c) => decoder.push(c),
+      end: () => {
+        for (const idx of [...blocks.keys()]) flush(idx);
+        return { model: requestModel, ...usage ? { usage } : {} };
+      }
+    };
+  }
+};
+
+// src/proxy/adapters/gemini.ts
+function geminiUsage(u) {
+  const cached = num(u["cachedContentTokenCount"]);
+  return {
+    tokensIn: Math.max(0, num(u["promptTokenCount"]) - cached) + num(u["toolUsePromptTokenCount"]),
+    tokensOut: num(u["candidatesTokenCount"]) + num(u["thoughtsTokenCount"]),
+    cacheRead: cached,
+    cacheWrite: 0
+  };
+}
+var MODEL_CALL = /\/models\/([^/:]+):(stream)?[gG]enerateContent$/;
+function noteParts(parts, ctx, thinkingAcc) {
+  for (const part of Array.isArray(parts) ? parts : []) {
+    const p = rec(part);
+    if (typeof p["text"] === "string" && p["text"] !== "") {
+      if (p["thought"] === true) {
+        if (ctx.omitThinking) continue;
+        if (thinkingAcc) thinkingAcc.text += p["text"];
+        ctx.record({ kind: "thinking", text: ctx.redact(p["text"]) });
+        ctx.live("thinking", thinkingAcc ? thinkingAcc.text : p["text"]);
+      } else {
+        ctx.record({ kind: "text", text: ctx.redact(p["text"]) });
+        ctx.live("text", p["text"]);
+      }
+    } else if (p["functionCall"] && typeof p["functionCall"] === "object") {
+      const call = rec(p["functionCall"]);
+      if (typeof call["name"] === "string") {
+        ctx.record({ kind: "tool_use", tool: call["name"], input: ctx.redactUnknown(call["args"]) });
+        ctx.live("tool", summarizeTool(call["name"], call["args"]), call["name"]);
+      }
+    }
+  }
+}
+function noteCandidates(chunk, ctx, thinkingAcc) {
+  for (const cand of Array.isArray(chunk["candidates"]) ? chunk["candidates"] : []) noteParts(rec(rec(cand)["content"])["parts"], ctx, thinkingAcc);
+}
+var geminiAdapter = {
+  id: "gemini",
+  classify(method, pathname) {
+    if (method === "POST" && MODEL_CALL.test(pathname)) return "metered";
+    if (method === "POST" && /\/models\/[^/:]+:countTokens$/.test(pathname)) return "free";
+    if (method === "GET" && /\/models(\/[^/]*)?$/.test(pathname)) return "free";
+    return null;
+  },
+  modelFromPath(pathname) {
+    const m = MODEL_CALL.exec(pathname);
+    return m?.[1] ? decodeURIComponent(m[1]) : null;
+  },
+  async prepare(body, ctx, info) {
+    const m = MODEL_CALL.exec(info.pathname);
+    const model = m?.[1] ? decodeURIComponent(m[1]) : "";
+    const streaming = m?.[2] === "stream";
+    const parsed = parseJson(body.toString("utf8"));
+    const contents = parsed && Array.isArray(parsed["contents"]) ? parsed["contents"] : [];
+    const last = rec(contents[contents.length - 1]);
+    for (const part of Array.isArray(last["parts"]) ? last["parts"] : []) {
+      const fr = rec(rec(part)["functionResponse"]);
+      if (Object.keys(fr).length > 0) ctx.record({ kind: "tool_result", text: ctx.redact(JSON.stringify(fr["response"] ?? "")) });
+    }
+    return { model, streaming, body };
+  },
+  error(kind, message) {
+    const spec = {
+      unauthorized: [401, "UNAUTHENTICATED"],
+      budget: [429, "RESOURCE_EXHAUSTED"],
+      unpriced: [400, "INVALID_ARGUMENT"],
+      unsupported: [403, "PERMISSION_DENIED"],
+      upstream: [502, "UNAVAILABLE"]
+    };
+    const [status, name] = spec[kind];
+    return { status, body: { error: { code: status, message, status: name } } };
+  },
+  isStreamResponse: (contentType) => contentType.includes("text/event-stream"),
+  json(body, requestModel, ctx) {
+    let chunks = [];
+    try {
+      const v = JSON.parse(body.toString("utf8"));
+      chunks = Array.isArray(v) ? v : [v];
+    } catch {
+      return {};
+    }
+    let usage;
+    let model = requestModel;
+    for (const c of chunks) {
+      const chunk = rec(c);
+      noteCandidates(chunk, ctx);
+      if (chunk["usageMetadata"]) usage = geminiUsage(rec(chunk["usageMetadata"]));
+      if (typeof chunk["modelVersion"] === "string") model = chunk["modelVersion"];
+    }
+    return { model, ...usage ? { usage } : {} };
+  },
+  stream(requestModel, ctx) {
+    let model = requestModel;
+    let usage;
+    const thinking = { text: "" };
+    const parser = new SseParser((payload) => {
+      const chunk = parseJson(payload);
+      if (!chunk) return;
+      noteCandidates(chunk, ctx, thinking);
+      if (chunk["usageMetadata"] && typeof chunk["usageMetadata"] === "object") usage = geminiUsage(rec(chunk["usageMetadata"]));
+      if (typeof chunk["modelVersion"] === "string") model = chunk["modelVersion"];
+    });
+    return {
+      push: (c) => parser.push(c),
+      end: () => {
+        parser.end();
+        return { model, ...usage ? { usage } : {} };
+      }
+    };
+  }
+};
+
+// src/proxy/adapters/openai-chat.ts
+function chatUsage(u) {
+  const details = rec(u["prompt_tokens_details"]);
+  const prompt = num(u["prompt_tokens"]);
+  const hit = typeof u["prompt_cache_hit_tokens"] === "number" ? num(u["prompt_cache_hit_tokens"]) : num(details["cached_tokens"]);
+  const write = num(details["cache_write_tokens"]);
+  return { tokensIn: Math.max(0, prompt - hit - write), tokensOut: num(u["completion_tokens"]), cacheRead: hit, cacheWrite: write };
+}
+function noteToolCall(name, args, ctx) {
+  const input = parseArgs(args);
+  ctx.record({ kind: "tool_use", tool: name, input: ctx.redactUnknown(input) });
+  ctx.live("tool", summarizeTool(name, input), name);
+}
+var openaiChatAdapter = {
+  id: "openai-chat",
+  classify(method, pathname) {
+    if (method === "POST" && /\/chat\/completions$/.test(pathname)) return "metered";
+    if (method === "GET" && /\/models(\/.*)?$/.test(pathname)) return "free";
+    return null;
+  },
+  async prepare(body, ctx) {
+    const parsed = parseJson(body.toString("utf8"));
+    if (!parsed) return { model: "", streaming: false, body };
+    const streaming = parsed["stream"] === true;
+    const messages = Array.isArray(parsed["messages"]) ? parsed["messages"] : [];
+    let start = messages.length;
+    while (start > 0 && rec(messages[start - 1])["role"] === "tool") start--;
+    for (const m of messages.slice(start)) {
+      const content = rec(m)["content"];
+      ctx.record({ kind: "tool_result", text: ctx.redact(typeof content === "string" ? content : JSON.stringify(content ?? "")) });
+    }
+    let out = body;
+    if (streaming) {
+      const so = rec(parsed["stream_options"]);
+      if (so["include_usage"] !== true) {
+        parsed["stream_options"] = { ...so, include_usage: true };
+        out = Buffer.from(JSON.stringify(parsed), "utf8");
+      }
+    }
+    return { model: typeof parsed["model"] === "string" ? parsed["model"] : "", streaming, body: out };
+  },
+  error(kind, message) {
+    switch (kind) {
+      case "unauthorized":
+        return { status: 401, body: { error: { type: "invalid_request_error", code: "invalid_api_key", message } } };
+      case "budget":
+        return { status: 429, body: { error: { type: "insufficient_quota", code: "insufficient_quota", message } } };
+      case "unpriced":
+        return { status: 400, body: { error: { type: "invalid_request_error", code: "model_not_found", message } } };
+      case "unsupported":
+        return { status: 403, body: { error: { type: "invalid_request_error", code: "unsupported_call", message } } };
+      case "upstream":
+        return { status: 502, body: { error: { type: "api_error", code: "upstream_unreachable", message } } };
+    }
+  },
+  isStreamResponse: (contentType) => contentType.includes("text/event-stream"),
+  json(body, requestModel, ctx) {
+    const json = parseJson(body.toString("utf8"));
+    if (!json) return {};
+    for (const choice of Array.isArray(json["choices"]) ? json["choices"] : []) {
+      const message = rec(rec(choice)["message"]);
+      const reasoning = message["reasoning_content"] ?? message["reasoning"];
+      if (typeof reasoning === "string" && reasoning.trim() !== "" && !ctx.omitThinking) {
+        ctx.record({ kind: "thinking", text: ctx.redact(reasoning) });
+        ctx.live("thinking", reasoning);
+      }
+      if (typeof message["content"] === "string" && message["content"].trim() !== "") {
+        ctx.record({ kind: "text", text: ctx.redact(message["content"]) });
+        ctx.live("text", message["content"]);
+      }
+      for (const call of Array.isArray(message["tool_calls"]) ? message["tool_calls"] : []) {
+        const fn = rec(rec(call)["function"]);
+        if (typeof fn["name"] === "string") noteToolCall(fn["name"], typeof fn["arguments"] === "string" ? fn["arguments"] : "", ctx);
+      }
+    }
+    return { model: typeof json["model"] === "string" ? json["model"] : requestModel, ...json["usage"] ? { usage: chatUsage(rec(json["usage"])) } : {} };
+  },
+  stream(requestModel, ctx) {
+    let model = requestModel;
+    let usage;
+    let text = "";
+    let thinking = "";
+    const calls = /* @__PURE__ */ new Map();
+    const finish = () => {
+      if (thinking.trim() !== "" && !ctx.omitThinking) ctx.record({ kind: "thinking", text: ctx.redact(thinking) });
+      if (text.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text) });
+      for (const c of calls.values()) if (c.name) noteToolCall(c.name, c.args, ctx);
+      text = "";
+      thinking = "";
+      calls.clear();
+    };
+    const parser = new SseParser((payload) => {
+      if (payload.trim() === "[DONE]") return;
+      const ev = parseJson(payload);
+      if (!ev) return;
+      if (typeof ev["model"] === "string") model = ev["model"];
+      if (ev["usage"] && typeof ev["usage"] === "object") usage = chatUsage(rec(ev["usage"]));
+      for (const choice of Array.isArray(ev["choices"]) ? ev["choices"] : []) {
+        const delta = rec(rec(choice)["delta"]);
+        const reasoning = delta["reasoning_content"] ?? delta["reasoning"];
+        if (typeof reasoning === "string" && reasoning !== "") {
+          thinking += reasoning;
+          if (!ctx.omitThinking && thinking.trim() !== "") ctx.live("thinking", thinking);
+        }
+        if (typeof delta["content"] === "string" && delta["content"] !== "") {
+          text += delta["content"];
+          ctx.live("text", text);
+        }
+        for (const call of Array.isArray(delta["tool_calls"]) ? delta["tool_calls"] : []) {
+          const c = rec(call);
+          const idx = num(c["index"]);
+          const fn = rec(c["function"]);
+          const cur = calls.get(idx) ?? { name: "", args: "" };
+          if (typeof fn["name"] === "string") cur.name += fn["name"];
+          if (typeof fn["arguments"] === "string") cur.args += fn["arguments"];
+          calls.set(idx, cur);
+        }
+      }
+    });
+    return {
+      push: (chunk) => parser.push(chunk),
+      end: () => {
+        parser.end();
+        finish();
+        return { model, ...usage ? { usage } : {} };
+      }
+    };
+  }
+};
+
+// src/proxy/adapters/openai-responses.ts
+function responsesUsage(u) {
+  const cached = num(rec(u["input_tokens_details"])["cached_tokens"]);
+  return { tokensIn: Math.max(0, num(u["input_tokens"]) - cached), tokensOut: num(u["output_tokens"]), cacheRead: cached, cacheWrite: 0 };
+}
+function itemText(output) {
+  if (typeof output === "string") return output;
+  if (Array.isArray(output)) return output.map((p) => typeof p === "string" ? p : typeof rec(p)["text"] === "string" ? String(rec(p)["text"]) : "").join("");
+  return JSON.stringify(output ?? "");
+}
+function noteItem(item, ctx) {
+  const type = item["type"];
+  if (type === "message") {
+    const text = (Array.isArray(item["content"]) ? item["content"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("");
+    if (text.trim() !== "") ctx.record({ kind: "text", text: ctx.redact(text) });
+  } else if (type === "reasoning") {
+    const text = (Array.isArray(item["summary"]) ? item["summary"] : []).map((c) => typeof rec(c)["text"] === "string" ? String(rec(c)["text"]) : "").join("\n");
+    if (text.trim() !== "" && !ctx.omitThinking) {
+      ctx.record({ kind: "thinking", text: ctx.redact(text) });
+      ctx.live("thinking", text);
+    }
+  } else if (type === "function_call" && typeof item["name"] === "string") {
+    const input = parseArgs(typeof item["arguments"] === "string" ? item["arguments"] : "");
+    ctx.record({ kind: "tool_use", tool: item["name"], input: ctx.redactUnknown(input) });
+    ctx.live("tool", summarizeTool(item["name"], input), item["name"]);
+  } else if (type === "custom_tool_call" && typeof item["name"] === "string") {
+    const input = typeof item["input"] === "string" ? item["input"] : item["input"];
+    ctx.record({ kind: "tool_use", tool: item["name"], input: ctx.redactUnknown(input) });
+    ctx.live("tool", summarizeTool(item["name"], { command: typeof input === "string" ? input : void 0 }), item["name"]);
+  } else if (type === "local_shell_call") {
+    const command = rec(item["action"])["command"];
+    const text = Array.isArray(command) ? command.join(" ") : typeof command === "string" ? command : "";
+    ctx.record({ kind: "tool_use", tool: "shell", input: ctx.redactUnknown({ command: text }) });
+    ctx.live("tool", summarizeTool("shell", { command: text }), "shell");
+  }
+}
+function noteResponse(response, ctx) {
+  for (const item of Array.isArray(response["output"]) ? response["output"] : []) noteItem(rec(item), ctx);
+}
+var openaiResponsesAdapter = {
+  id: "openai-responses",
+  classify(method, pathname) {
+    if (method === "POST" && /^(\/v1)?\/responses(\/compact)?$/.test(pathname)) return "metered";
+    if (method === "GET" && /^(\/v1)?\/models(\/.*)?$/.test(pathname)) return "free";
+    return null;
+  },
+  async prepare(body, ctx) {
+    const parsed = parseJson(body.toString("utf8"));
+    if (!parsed) return { model: "", streaming: false, body };
+    const input = Array.isArray(parsed["input"]) ? parsed["input"] : [];
+    let start = input.length;
+    while (start > 0 && /_output$/.test(String(rec(input[start - 1])["type"]))) start--;
+    for (const item of input.slice(start)) ctx.record({ kind: "tool_result", text: ctx.redact(itemText(rec(item)["output"])) });
+    return { model: typeof parsed["model"] === "string" ? parsed["model"] : "", streaming: parsed["stream"] === true, body };
+  },
+  error(kind, message) {
+    switch (kind) {
+      case "unauthorized":
+        return { status: 401, body: { error: { type: "invalid_request_error", code: "invalid_api_key", message } } };
+      case "budget":
+        return { status: 429, body: { error: { type: "insufficient_quota", code: "insufficient_quota", message } } };
+      case "unpriced":
+        return { status: 400, body: { error: { type: "invalid_request_error", code: "model_not_found", message } } };
+      case "unsupported":
+        return { status: 403, body: { error: { type: "invalid_request_error", code: "unsupported_call", message } } };
+      case "upstream":
+        return { status: 502, body: { error: { type: "api_error", code: "upstream_unreachable", message } } };
+    }
+  },
+  isStreamResponse: (contentType) => contentType.includes("text/event-stream"),
+  json(body, requestModel, ctx) {
+    const json = parseJson(body.toString("utf8"));
+    if (!json) return {};
+    noteResponse(json, ctx);
+    return { model: typeof json["model"] === "string" ? json["model"] : requestModel, ...json["usage"] ? { usage: responsesUsage(rec(json["usage"])) } : {} };
+  },
+  stream(requestModel, ctx) {
+    let model = requestModel;
+    let usage;
+    const text = /* @__PURE__ */ new Map();
+    const parser = new SseParser((payload) => {
+      const ev = parseJson(payload);
+      if (!ev) return;
+      const type = ev["type"];
+      if (type === "response.output_text.delta" && typeof ev["delta"] === "string") {
+        const key = typeof ev["item_id"] === "string" ? ev["item_id"] : "";
+        const acc = (text.get(key) ?? "") + ev["delta"];
+        text.set(key, acc);
+        ctx.live("text", acc);
+      } else if (type === "response.reasoning_summary_text.delta" && typeof ev["delta"] === "string" && !ctx.omitThinking) {
+        const key = `r:${typeof ev["item_id"] === "string" ? ev["item_id"] : ""}`;
+        const acc = (text.get(key) ?? "") + ev["delta"];
+        text.set(key, acc);
+        if (acc.trim() !== "") ctx.live("thinking", acc);
+      } else if (type === "response.output_item.done") {
+        noteItem(rec(ev["item"]), ctx);
+      } else if (type === "response.completed" || type === "response.incomplete" || type === "response.failed") {
+        const response = rec(ev["response"]);
+        if (typeof response["model"] === "string") model = response["model"];
+        if (response["usage"]) usage = responsesUsage(rec(response["usage"]));
+      }
+    });
+    return {
+      push: (chunk) => parser.push(chunk),
+      end: () => {
+        parser.end();
+        return { model, ...usage ? { usage } : {} };
+      }
+    };
+  }
+};
+
+// src/proxy/auth.ts
+function bearerAuth(key) {
+  return { secrets: [key], apply: async (h) => {
+    h["authorization"] = `Bearer ${key}`;
+  } };
+}
+function headerAuth(name, key) {
+  return { secrets: [key], apply: async (h) => {
+    h[name.toLowerCase()] = key;
+  } };
+}
+function claudeOAuthAuth(manager, secret) {
+  const set = (h, token) => {
+    h["authorization"] = `Bearer ${token}`;
+    const existing = h["anthropic-beta"] ?? "";
+    if (!existing.includes("oauth-2025-04-20")) h["anthropic-beta"] = existing ? `${existing},oauth-2025-04-20` : "oauth-2025-04-20";
+  };
+  return {
+    secrets: [secret],
+    apply: async (h) => set(h, await manager.getAccessToken()),
+    refreshAfter401: async (h) => {
+      set(h, await manager.getAccessToken(true));
+      return true;
+    }
+  };
+}
+
+// src/proxy/routes.ts
+var chat = [openaiChatAdapter, openaiResponsesAdapter];
+var PROVIDER_WIRES = {
+  anthropic: { adapters: [anthropicAdapter], defaultBaseUrl: "https://api.anthropic.com/v1", key: { header: "x-api-key" }, catalog: [] },
+  openai: { adapters: [openaiResponsesAdapter, openaiChatAdapter], defaultBaseUrl: "https://api.openai.com/v1", key: "bearer", catalog: ["openai"] },
+  gemini: { adapters: [geminiAdapter], defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", key: { header: "x-goog-api-key" }, catalog: ["google"] },
+  vertex: { adapters: [geminiAdapter], defaultBaseUrl: "https://aiplatform.googleapis.com/v1/publishers/google", key: { header: "x-goog-api-key" }, catalog: ["google-vertex", "google"] },
+  bedrock: { adapters: [bedrockConverseAdapter], defaultBaseUrl: null, key: "bearer", catalog: ["amazon-bedrock"] },
+  openrouter: { adapters: chat, defaultBaseUrl: "https://openrouter.ai/api/v1", key: "bearer", catalog: ["openrouter"] },
+  xai: { adapters: chat, defaultBaseUrl: "https://api.x.ai/v1", key: "bearer", catalog: ["xai"] },
+  deepseek: { adapters: chat, defaultBaseUrl: "https://api.deepseek.com/v1", key: "bearer", catalog: ["deepseek"] },
+  mistral: { adapters: chat, defaultBaseUrl: "https://api.mistral.ai/v1", key: "bearer", catalog: ["mistral"] },
+  groq: { adapters: chat, defaultBaseUrl: "https://api.groq.com/openai/v1", key: "bearer", catalog: ["groq"] },
+  together: { adapters: chat, defaultBaseUrl: "https://api.together.xyz/v1", key: "bearer", catalog: ["togetherai"] },
+  fireworks: { adapters: chat, defaultBaseUrl: "https://api.fireworks.ai/inference/v1", key: "bearer", catalog: ["fireworks-ai"] },
+  cerebras: { adapters: chat, defaultBaseUrl: "https://api.cerebras.ai/v1", key: "bearer", catalog: ["cerebras"] },
+  // The owner names the address (their resource or gateway), so there is no default.
+  azure: { adapters: [openaiResponsesAdapter, openaiChatAdapter], defaultBaseUrl: null, key: { header: "api-key" }, catalog: ["azure", "openai"] },
+  // A gateway's own model names rarely match a vendor list, so only names the OpenAI list knows are accepted.
+  "custom-openai": { adapters: chat, defaultBaseUrl: null, key: "bearer", catalog: ["openai"] }
+};
+function meterableProviders() {
+  return Object.keys(PROVIDER_WIRES);
+}
+function unmeterableProviderMessage(providerId) {
+  return `The factory cannot yet count what "${providerId}" spends, so it will not start this run with an API key: a run it cannot cap is a run that could spend without limit. Pick one of these providers instead: ${meterableProviders().join(", ")}.`;
+}
+function resolveWire(providerId, baseUrlOverride) {
+  const wire = PROVIDER_WIRES[providerId];
+  if (!wire) return { error: unmeterableProviderMessage(providerId) };
+  let baseUrl = baseUrlOverride?.trim() || wire.defaultBaseUrl || "";
+  if (providerId === "bedrock" && !baseUrlOverride?.trim()) {
+    const region = process.env["AWS_REGION"] || process.env["AWS_DEFAULT_REGION"] || "us-east-1";
+    baseUrl = `https://bedrock-runtime.${region}.amazonaws.com`;
+  }
+  if (baseUrl === "") return { error: `"${providerId}" needs an address. Set base_url under harness in .factory/definition/factory.yaml.` };
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== "https:" && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname)) {
+      return { error: `The address for "${providerId}" must start with https:// so the key is never sent in the clear.` };
+    }
+    if (providerId === "azure" && /\.openai\.azure\.com$/.test(u.hostname) && !u.pathname.startsWith("/openai")) baseUrl = `${u.origin}/openai${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return { error: `The address for "${providerId}" is not a web address.` };
+  }
+  return { baseUrl: baseUrl.replace(/\/+$/, ""), wire };
+}
+function buildProviderRoute(providerId, realKey, opts) {
+  const resolved = resolveWire(providerId, opts.baseUrl);
+  if ("error" in resolved) return resolved;
+  const u = new URL(resolved.baseUrl);
+  return {
+    route: {
+      prefix: opts.prefix,
+      adapters: resolved.wire.adapters,
+      upstreamBaseUrl: u.origin,
+      auth: resolved.wire.key === "bearer" ? bearerAuth(realKey) : headerAuth(resolved.wire.key.header, realKey),
+      pricing: providerId === "anthropic" ? "anthropic" : resolved.wire.catalog
+    },
+    clientPath: u.pathname.replace(/\/+$/, "")
+  };
+}
+function modelPriceProblem(providerId, model) {
+  const wire = PROVIDER_WIRES[providerId];
+  if (!wire) return unmeterableProviderMessage(providerId);
+  if (providerId === "anthropic") return null;
+  if (wire.catalog.some((c) => isCatalogModelPriced(c, model))) return null;
+  return `The model "${model}" has no price in the factory's price list, so the factory cannot keep a run on it under its budget. Choose a model the list knows (see .factory/definition/factory.yaml, models:), or ask for it to be added.`;
+}
+
+// src/harness/providers.ts
+var PROVIDER_PRESETS = [
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude Code)",
+    defaultDriver: "claude-code",
+    envVar: "ANTHROPIC_API_KEY",
+    opencodePrefix: "anthropic",
+    defaultModels: {
+      chief_of_staff: "sonnet",
+      builder: "opus",
+      verifier: "sonnet",
+      prose: "sonnet"
+    },
+    docsUrl: "https://console.anthropic.com/settings/keys"
+  },
+  {
+    id: "openai",
+    label: "OpenAI (Codex)",
+    defaultDriver: "codex",
+    envVar: "OPENAI_API_KEY",
+    opencodePrefix: "openai",
+    defaultModels: {
+      chief_of_staff: "gpt-5.3-codex",
+      builder: "gpt-5.3-codex",
+      verifier: "gpt-5.3-codex",
+      prose: "gpt-4.1-mini"
+    },
+    docsUrl: "https://platform.openai.com/api-keys"
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini (AI Studio \u2014 free tier available)",
+    defaultDriver: "antigravity",
+    envVar: "GEMINI_API_KEY",
+    opencodePrefix: "google",
+    defaultModels: {
+      chief_of_staff: "gemini-2.5-pro",
+      builder: "gemini-2.5-pro",
+      verifier: "gemini-2.5-flash",
+      prose: "gemini-2.5-flash"
+    },
+    docsUrl: "https://aistudio.google.com/apikey"
+  },
+  {
+    id: "github-copilot",
+    label: "GitHub Copilot / Models (zero secrets \u2014 uses GITHUB_TOKEN)",
+    defaultDriver: "copilot",
+    envVar: "GITHUB_TOKEN",
+    opencodePrefix: "github-copilot",
+    defaultModels: {
+      chief_of_staff: "claude-sonnet-4.5",
+      builder: "claude-sonnet-4.5",
+      verifier: "claude-sonnet-4.5",
+      prose: "gpt-4.1-mini"
+    },
+    docsUrl: "https://github.com/settings/copilot"
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter (200+ models via one API key)",
+    defaultDriver: "opencode",
+    envVar: "OPENROUTER_API_KEY",
+    opencodePrefix: "openrouter",
+    defaultModels: {
+      chief_of_staff: "anthropic/claude-sonnet-4.5",
+      builder: "anthropic/claude-sonnet-4.5",
+      verifier: "anthropic/claude-sonnet-4.5",
+      prose: "google/gemini-2.5-flash"
+    },
+    docsUrl: "https://openrouter.ai/keys"
+  },
+  {
+    id: "xai",
+    label: "xAI (Grok)",
+    defaultDriver: "opencode",
+    envVar: "XAI_API_KEY",
+    opencodePrefix: "xai",
+    defaultModels: {
+      chief_of_staff: "grok-4",
+      builder: "grok-4",
+      verifier: "grok-4",
+      prose: "grok-3-mini"
+    },
+    docsUrl: "https://console.x.ai/"
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    defaultDriver: "opencode",
+    envVar: "DEEPSEEK_API_KEY",
+    opencodePrefix: "deepseek",
+    defaultModels: {
+      chief_of_staff: "deepseek-reasoner",
+      builder: "deepseek-reasoner",
+      verifier: "deepseek-chat",
+      prose: "deepseek-chat"
+    },
+    docsUrl: "https://platform.deepseek.com/api_keys"
+  },
+  {
+    id: "mistral",
+    label: "Mistral AI",
+    defaultDriver: "opencode",
+    envVar: "MISTRAL_API_KEY",
+    opencodePrefix: "mistral",
+    defaultModels: {
+      chief_of_staff: "devstral-medium",
+      builder: "devstral-medium",
+      verifier: "mistral-medium-latest",
+      prose: "mistral-small-latest"
+    },
+    docsUrl: "https://console.mistral.ai/api-keys/"
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    defaultDriver: "opencode",
+    envVar: "GROQ_API_KEY",
+    opencodePrefix: "groq",
+    defaultModels: {
+      chief_of_staff: "llama-3.3-70b-versatile",
+      builder: "llama-3.3-70b-versatile",
+      verifier: "llama-3.3-70b-versatile",
+      prose: "llama-3.1-8b-instant"
+    },
+    docsUrl: "https://console.groq.com/keys"
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    defaultDriver: "opencode",
+    envVar: "TOGETHER_API_KEY",
+    opencodePrefix: "togetherai",
+    defaultModels: {
+      chief_of_staff: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
+      builder: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
+      verifier: "deepseek-ai/DeepSeek-V3",
+      prose: "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+    },
+    docsUrl: "https://api.together.xyz/settings/api-keys"
+  },
+  {
+    id: "fireworks",
+    label: "Fireworks AI",
+    defaultDriver: "opencode",
+    envVar: "FIREWORKS_API_KEY",
+    opencodePrefix: "fireworks-ai",
+    defaultModels: {
+      chief_of_staff: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
+      builder: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
+      verifier: "accounts/fireworks/models/deepseek-v3",
+      prose: "accounts/fireworks/models/llama-v3p3-70b-instruct"
+    },
+    docsUrl: "https://fireworks.ai/account/api-keys"
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    defaultDriver: "opencode",
+    envVar: "CEREBRAS_API_KEY",
+    opencodePrefix: "cerebras",
+    defaultModels: {
+      chief_of_staff: "qwen-3-coder-480b",
+      builder: "qwen-3-coder-480b",
+      verifier: "llama-3.3-70b",
+      prose: "llama-3.1-8b"
+    },
+    docsUrl: "https://cloud.cerebras.ai/"
+  },
+  {
+    id: "bedrock",
+    label: "AWS Bedrock",
+    defaultDriver: "opencode",
+    envVar: "AWS_BEARER_TOKEN_BEDROCK",
+    opencodePrefix: "amazon-bedrock",
+    defaultModels: {
+      chief_of_staff: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      builder: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      verifier: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      prose: "anthropic.claude-3-5-haiku-20241022-v1:0"
+    },
+    docsUrl: "https://console.aws.amazon.com/bedrock/"
+  },
+  {
+    id: "vertex",
+    label: "Google Cloud Vertex AI",
+    defaultDriver: "opencode",
+    envVar: "GOOGLE_VERTEX_API_KEY",
+    opencodePrefix: "google-vertex",
+    defaultModels: {
+      chief_of_staff: "gemini-2.5-pro",
+      builder: "gemini-2.5-pro",
+      verifier: "gemini-2.5-flash",
+      prose: "gemini-2.5-flash"
+    },
+    docsUrl: "https://console.cloud.google.com/vertex-ai"
+  },
+  {
+    id: "azure",
+    label: "Azure OpenAI / Microsoft Foundry",
+    defaultDriver: "opencode",
+    envVar: "AZURE_OPENAI_API_KEY",
+    opencodePrefix: "azure",
+    defaultModels: {
+      chief_of_staff: "gpt-5",
+      builder: "gpt-5",
+      verifier: "gpt-4.1",
+      prose: "gpt-4.1-mini"
+    },
+    requiresBaseUrl: true,
+    docsUrl: "https://ai.azure.com/"
+  },
+  {
+    id: "custom-openai",
+    label: "Custom OpenAI-Compatible (Ollama, vLLM, LiteLLM, Corporate Gateway)",
+    defaultDriver: "opencode",
+    envVar: "OPENAI_API_KEY",
+    opencodePrefix: "custom-openai",
+    defaultModels: {
+      chief_of_staff: "gpt-4o",
+      builder: "gpt-4o",
+      verifier: "gpt-4o-mini",
+      prose: "gpt-4o-mini"
+    },
+    requiresBaseUrl: true,
+    docsUrl: "https://opencode.ai/docs/providers/"
+  }
+];
+function findProviderPreset(id) {
+  if (!id) return void 0;
+  const norm = id.trim().toLowerCase();
+  return PROVIDER_PRESETS.find((p) => p.id === norm);
+}
+function defaultProviderForDriver(driver) {
+  switch (driver) {
+    case "claude-code":
+      return "anthropic";
+    case "codex":
+      return "openai";
+    case "copilot":
+      return "github-copilot";
+    case "antigravity":
+      return "gemini";
+    case "opencode":
+      return "openrouter";
+  }
+}
+
+// src/harness/metered.ts
+async function startMeteredProxy(opts, routes, extraSecrets = []) {
+  return startLlmProxy({
+    routes,
+    role: opts.role,
+    budgetUsd: opts.budgetUsd,
+    billingMode: "api",
+    ...opts.initialSpentUsd !== void 0 ? { initialSpentUsd: opts.initialSpentUsd } : {},
+    secrets: [...extraSecrets, ...opts.forbiddenSecrets ?? []],
+    ...opts.omitThinking !== void 0 ? { omitThinking: opts.omitThinking } : {},
+    ...opts.budgetFile ? { budgetFile: opts.budgetFile } : {},
+    ...opts.onLiveEvent ? { onLiveEvent: opts.onLiveEvent } : {}
+  });
+}
+function withoutLiveFeed(opts) {
+  const { onLiveEvent, ...rest } = opts;
+  if (!onLiveEvent) return rest;
+  return { ...rest, onLiveEvent: (event, spentUsd) => {
+    if (event.kind === "steer") onLiveEvent(event, spentUsd);
+  } };
+}
+function withProxyAccounting(out, proxy) {
+  const steers = out.trajectory.filter((e) => e.kind === "steer");
+  const trajectory = [...proxy.trajectory(), ...steers];
+  return { ...out, spentUsd: proxy.spentUsd(), trajectory, trajectoryGz: exportTrajectoryGz(trajectory) };
+}
+var KEY_ENV_NAMES = new Set([
+  ...PROVIDER_PRESETS.map((p) => p.envVar),
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "COPILOT_GITHUB_TOKEN",
+  "COPILOT_PROVIDER_API_KEY",
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "GITHUB_PAT",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "AZURE_API_KEY",
+  "AZURE_OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN"
+].map((n) => n.toUpperCase()));
+function assertProxyOnlyEnv(env, proxyToken, secrets) {
+  for (const [k, v] of Object.entries(env)) {
+    if (KEY_ENV_NAMES.has(k.toUpperCase()) && v !== proxyToken) {
+      throw new Error(`Refusing to start: the agent's environment has ${k}, which could be a real key. In an API-key run the agent may only hold the proxy's own token.`);
+    }
+    for (const s of secrets) {
+      if (s.length >= 6 && v.includes(s)) throw new Error(`Refusing to start: a secret value was found in the agent's environment variable ${k}.`);
+    }
+  }
+}
+function assertNoSecretIn(label, text, secrets) {
+  for (const s of secrets) {
+    if (s.length >= 6 && text.includes(s)) throw new Error(`Refusing to start: a real key was about to be written into ${label}.`);
+  }
+}
+function meteredProviderRoute(providerId, realKey, opts) {
+  const built = buildProviderRoute(providerId, realKey, { prefix: opts.prefix, ...opts.baseUrl ? { baseUrl: opts.baseUrl } : {} });
+  if ("error" in built) throw new Error(built.error);
+  if (opts.model) {
+    const problem = modelPriceProblem(providerId, opts.model);
+    if (problem) throw new Error(problem);
+  }
+  return built;
+}
+
 // src/harness/drivers/antigravity.ts
+async function runAntigravityWithProxy(resolved, opts) {
+  const model = /^gemini-/i.test(opts.model) ? opts.model : void 0;
+  const provided = meteredProviderRoute("gemini", resolved.authSecret, { prefix: "", ...model ? { model } : {}, ...resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {} });
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  try {
+    const settings = `${JSON.stringify({ modelProvider: "gemini" }, null, 2)}
+`;
+    const cfgDir = join5(opts.homeDir, ".gemini", "antigravity-cli");
+    mkdirSync2(cfgDir, { recursive: true });
+    writeFileSync4(join5(cfgDir, "settings.json"), settings, "utf8");
+    assertNoSecretIn("the Antigravity settings", settings, [resolved.authSecret]);
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: { ...opts.extraEnv ?? {}, GEMINI_API_KEY: proxy.token, GOOGLE_GEMINI_BASE_URL: proxy.url }
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...opts.forbiddenSecrets ?? []]);
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const timeoutSec = Math.max(30, Math.round((opts.timeoutMs ?? 60 * 60 * 1e3) / 1e3));
+    const out = await spawnJsonlHarness({
+      bin: "agy",
+      args: [
+        "-p",
+        argPrompt,
+        ...argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir],
+        "--output-format",
+        "stream-json",
+        "--no-server",
+        ...opts.readOnly ? ["--mode", "plan"] : ["--mode", "accept-edits", "--dangerously-skip-permissions"],
+        "--print-timeout",
+        `${timeoutSec}s`,
+        ...opts.model ? ["--model", opts.model] : []
+      ],
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      detectLimit: (text) => parseAntigravityLimit(text) ?? genericLimit(text),
+      secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+  }
+}
 var antigravityDriver = {
   id: "antigravity",
   binaryName: "agy",
   installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   async runSession(resolved, opts) {
+    if (resolved.auth === "api_key") return runAntigravityWithProxy(resolved, opts);
     const isSelfHostedSub = resolved.auth === "self_hosted" || resolved.auth === "subscription";
     const allowEnv = { ...opts.extraEnv ?? {} };
-    if (!isSelfHostedSub && resolved.authSecret) {
-      allowEnv["GEMINI_API_KEY"] = resolved.authSecret;
-      const cfgDir = join5(opts.homeDir, ".gemini", "antigravity-cli");
-      mkdirSync2(cfgDir, { recursive: true });
-      writeFileSync3(join5(cfgDir, "settings.json"), `${JSON.stringify({ modelProvider: "gemini" }, null, 2)}
-`, "utf8");
-    }
     const env = buildCleanSubprocessEnv({
       homeDir: opts.homeDir,
       outDir: opts.outDir,
@@ -16995,11 +19519,11 @@ import { tmpdir as tmpdir3 } from "node:os";
 import { join as join7 } from "node:path";
 
 // src/isolate/agent-runner.ts
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes as randomBytes2 } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes as randomBytes3 } from "node:crypto";
 import { spawn as spawn3 } from "node:child_process";
-import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync5 } from "node:fs";
 import { join as join6, resolve } from "node:path";
-import { gunzipSync, gzipSync as gzipSync2 } from "node:zlib";
+import { gunzipSync as gunzipSync2, gzipSync as gzipSync3 } from "node:zlib";
 var BLOCKED_ENV_PREFIXES2 = [
   "GITHUB_",
   "ACTIONS_",
@@ -17118,7 +19642,7 @@ async function runAgentSession(opts) {
   if (opts.systemPrompt) {
     if (Buffer.byteLength(opts.systemPrompt, "utf8") > 32768) {
       const sysPath = join6(opts.outDir, "system-prompt.md");
-      writeFileSync4(sysPath, opts.systemPrompt, "utf8");
+      writeFileSync5(sysPath, opts.systemPrompt, "utf8");
       const effectiveSysPath = opts.useDockerImage && process.platform === "linux" ? "/out/system-prompt.md" : sysPath;
       claudeArgs.push("--append-system-prompt-file", effectiveSysPath);
     } else {
@@ -17334,10 +19858,10 @@ function deriveSessionKey(keyMaterial) {
   return Buffer.from(hkdfSync("sha256", Buffer.from(keyMaterial, "utf8"), Buffer.from("bsf-session-salt-v1"), Buffer.from("bsf-session-aes256gcm"), 32));
 }
 function sealSessionBlob(rawJsonl, encryptWithSecret) {
-  const gz = gzipSync2(rawJsonl, { level: 9 });
+  const gz = gzipSync3(rawJsonl, { level: 9 });
   if (!encryptWithSecret) return gz;
   const key = deriveSessionKey(encryptWithSecret);
-  const iv = randomBytes2(12);
+  const iv = randomBytes3(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(gz), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -17353,33 +19877,9 @@ function unsealSessionBlob(blob, decryptWithSecret) {
     const ciphertext = blob.subarray(36);
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
-    return gunzipSync(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
+    return gunzipSync2(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
   }
-  return gunzipSync(blob);
-}
-
-// src/proxy/anthropic-proxy.ts
-import { createServer } from "node:http";
-import { randomBytes as randomBytes3 } from "node:crypto";
-import { writeFileSync as writeFileSync5 } from "node:fs";
-import { gzipSync as gzipSync3 } from "node:zlib";
-
-// src/lib/prices.ts
-var rates = (input, cacheWrite5m, cacheWrite1h, cacheRead, output) => ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
-var LIMITS = { contextTokens: 1e6, maxOutputTokens: 128e3 };
-var PRICES = {
-  "claude-opus-5-5": { ...rates(4, 5, 8, 0.2, 20), ...LIMITS },
-  "claude-sonnet-5-5": { ...rates(2, 2.5, 4, 0.1, 10), ...LIMITS },
-  "claude-haiku-5-5": { ...rates(0.1, 0.125, 0.2, 0.01, 0.5), longOver: 1e5, long: rates(0.5, 0.625, 1, 0.05, 2.5), ...LIMITS },
-  "claude-opus-5": { ...rates(5, 6.25, 10, 0.5, 25), ...LIMITS },
-  "claude-sonnet-5": { ...rates(2, 2.5, 4, 0.2, 10), ...LIMITS }
-};
-function priceRequest(model, u) {
-  const p = PRICES[model];
-  if (p === void 0) return null;
-  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
-  const r = p.long !== void 0 && p.longOver !== void 0 && prompt > p.longOver ? p.long : p;
-  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1e6;
+  return gunzipSync2(blob);
 }
 
 // src/harness/claude-oauth.ts
@@ -17467,383 +19967,30 @@ var ClaudeOAuthTokenManager = class {
 };
 
 // src/proxy/anthropic-proxy.ts
-var MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
 var DEFAULT_UPSTREAM = "https://api.anthropic.com";
-function truncateUtf8(text, maxBytes) {
-  const buf = Buffer.from(text, "utf8");
-  if (buf.length <= maxBytes) return text;
-  return `${buf.subarray(0, maxBytes).toString("utf8")}
-...[truncated ${buf.length - maxBytes} bytes]`;
-}
-function redactUnknown(val, secrets) {
-  if (typeof val === "string") return redactValues(truncateUtf8(val, MAX_TOOL_OUTPUT_BYTES), secrets);
-  if (Array.isArray(val)) return val.map((v) => redactUnknown(v, secrets));
-  if (val !== null && typeof val === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(val)) {
-      out[k] = redactUnknown(v, secrets);
-    }
-    return out;
-  }
-  return val;
-}
 async function startAnthropicProxy(opts) {
-  const token = `bsf-tok-${randomBytes3(16).toString("hex")}`;
-  const upstream = (opts.upstreamBaseUrl ?? DEFAULT_UPSTREAM).replace(/\/+$/, "");
-  const bindHost = opts.bindHost ?? "127.0.0.1";
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const secrets = [...opts.secrets ?? [], opts.realApiKey, token].filter((s) => s.length >= 6);
+  const extraSecrets = [...opts.secrets ?? []];
   const useOAuth = opts.authMode === "oauth" || isClaudeOAuthSecret(opts.realApiKey);
-  const oauthManager = useOAuth ? new ClaudeOAuthTokenManager(opts.realApiKey, {
-    fetchImpl,
+  const { realApiKey, authMode: _authMode, secrets: _secrets, upstreamBaseUrl, ...rest } = opts;
+  const manager = useOAuth ? new ClaudeOAuthTokenManager(realApiKey, {
+    ...opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {},
+    // A refreshed token is a secret too, and must be hidden from the first moment it exists.
     onNewSecret: (s) => {
-      if (s.length >= 6 && !secrets.includes(s)) secrets.push(s);
+      if (s.length >= 6 && !extraSecrets.includes(s)) extraSecrets.push(s);
     }
   }) : null;
-  let spent = opts.initialSpentUsd ?? 0;
-  let turnCount = 0;
-  const events = [];
-  const pendingSteers = [];
-  const seenSteerIds = /* @__PURE__ */ new Set();
-  const deliveredNotes = [];
-  const emitLive = (kind, rawText, tool) => {
-    const text = redactValues(rawText, secrets).slice(0, 600);
-    opts.onLiveEvent?.({ at: (/* @__PURE__ */ new Date()).toISOString(), kind, text, ...tool ? { tool } : {} }, spent);
-  };
-  const writeBudgetFile = () => {
-    if (!opts.budgetFile) return;
-    const pct = opts.budgetUsd > 0 ? Math.min(100, Math.round(spent / opts.budgetUsd * 100)) : 100;
-    try {
-      writeFileSync5(opts.budgetFile, `Spent $${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)} limit (${pct}%)
-`, "utf8");
-    } catch {
-    }
-  };
-  writeBudgetFile();
-  let pollTimer;
-  const refreshSteers = async () => {
-    if (!opts.pollSteer) return;
-    try {
-      const notes = await opts.pollSteer();
-      for (const n of notes) {
-        if (!seenSteerIds.has(n.id)) {
-          seenSteerIds.add(n.id);
-          pendingSteers.push(n);
-        }
-      }
-    } catch {
-    }
-  };
-  if (opts.pollSteer) {
-    pollTimer = setInterval(() => void refreshSteers(), 4e3);
-    pollTimer.unref();
-  }
-  const recordUsage = (model, u) => {
-    const usage = {
-      tokensIn: u.tokensIn ?? 0,
-      tokensOut: u.tokensOut ?? 0,
-      cacheRead: u.cacheRead ?? 0,
-      cacheWrite: u.cacheWrite ?? 0,
-      ...u.cacheWrite1h !== void 0 ? { cacheWrite1h: u.cacheWrite1h } : {}
-    };
-    const cost = priceRequest(model, usage) ?? 0;
-    if (cost > 0 || usage.tokensIn > 0 || usage.tokensOut > 0) {
-      spent = Math.round((spent + cost) * 1e6) / 1e6;
-      events.push({
-        at: (/* @__PURE__ */ new Date()).toISOString(),
-        turn: turnCount,
-        role: opts.role,
-        kind: "usage",
-        tokens_in: usage.tokensIn,
-        tokens_out: usage.tokensOut,
-        cache_read: usage.cacheRead,
-        cache_write: usage.cacheWrite,
-        cost_usd: cost
-      });
-      writeBudgetFile();
-    }
-  };
-  const handleRequest = async (req, res) => {
-    const suppliedKey = (typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"] : "") || (typeof req.headers["authorization"] === "string" ? req.headers["authorization"].replace(/^Bearer\s+/i, "") : "");
-    if (suppliedKey !== token) {
-      res.writeHead(401, { "content-type": "application/json" });
-      res.end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "Invalid proxy token." } }));
-      return;
-    }
-    const chunks = [];
-    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    const rawBody = Buffer.concat(chunks);
-    const reqPath = req.url ?? "/";
-    const isMessages = req.method === "POST" && reqPath.split("?")[0] === "/v1/messages";
-    if (isMessages && opts.billingMode !== "subscription" && opts.budgetUsd - spent <= 0.01) {
-      emitLive("error", `Factory budget cap reached ($${spent.toFixed(2)} / $${opts.budgetUsd.toFixed(2)}).`);
-      res.writeHead(429, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "rate_limit_error",
-            message: `Factory budget cap reached ($${spent.toFixed(2)} of $${opts.budgetUsd.toFixed(2)}).`
-          }
-        })
-      );
-      return;
-    }
-    let forwardBody = rawBody;
-    let modelName = "";
-    let isStreaming = false;
-    if (isMessages && rawBody.length > 0) {
-      turnCount++;
-      await refreshSteers();
-      try {
-        const parsed = JSON.parse(rawBody.toString("utf8"));
-        modelName = typeof parsed.model === "string" ? parsed.model : "";
-        isStreaming = parsed.stream === true;
-        if (!opts.omitThinking && parsed.thinking !== void 0 && parsed.thinking !== null && typeof parsed.thinking === "object" && (parsed.thinking.type === "adaptive" || parsed.thinking.type === "enabled") && (parsed.thinking.display === void 0 || parsed.thinking.display === "omitted")) {
-          parsed.thinking.display = "summarized";
-          forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
-        }
-        const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
-        const last = msgs[msgs.length - 1];
-        if (last && last.role === "user" && Array.isArray(last.content)) {
-          const hasToolResult = last.content.some((b) => b.type === "tool_result");
-          for (const block of last.content) {
-            if (block.type === "tool_result") {
-              const rawContent = typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? "");
-              events.push({
-                at: (/* @__PURE__ */ new Date()).toISOString(),
-                turn: turnCount,
-                role: opts.role,
-                kind: "tool_result",
-                text: redactValues(truncateUtf8(rawContent, MAX_TOOL_OUTPUT_BYTES), secrets),
-                is_error: block.is_error === true
-              });
-            }
-          }
-          if (hasToolResult && pendingSteers.length > 0) {
-            const batch = pendingSteers.splice(0, pendingSteers.length);
-            for (const s of batch) {
-              last.content.push({ type: "text", text: `[Live note from repo owner while you are working]: ${s.note}` });
-              deliveredNotes.push(s.note);
-              events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "steer", text: redactValues(s.note, secrets) });
-              emitLive("steer", `Owner note delivered: ${s.note}`);
-              await opts.onSteerDelivered?.(s);
-            }
-            forwardBody = Buffer.from(JSON.stringify(parsed), "utf8");
-          }
-        }
-      } catch {
-      }
-    }
-    const outHeaders = {};
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v === void 0) continue;
-      const lower = k.toLowerCase();
-      if (lower === "host" || lower === "content-length" || lower === "x-api-key" || lower === "authorization" || lower === "connection") continue;
-      outHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
-    }
-    if (useOAuth && oauthManager) {
-      const accessToken = await oauthManager.getAccessToken();
-      outHeaders["authorization"] = `Bearer ${accessToken}`;
-      const existingBeta = outHeaders["anthropic-beta"] ?? "";
-      if (!existingBeta.includes("oauth-2025-04-20")) {
-        outHeaders["anthropic-beta"] = existingBeta ? `${existingBeta},oauth-2025-04-20` : "oauth-2025-04-20";
-      }
-    } else {
-      outHeaders["x-api-key"] = opts.realApiKey;
-    }
-    let upRes = await fetchImpl(`${upstream}${reqPath}`, {
-      method: req.method ?? "POST",
-      headers: outHeaders,
-      ...req.method !== "GET" && req.method !== "HEAD" ? { body: new Uint8Array(forwardBody) } : {}
-    });
-    if (upRes.status === 401 && useOAuth && oauthManager) {
-      const refreshed = await oauthManager.getAccessToken(true);
-      outHeaders["authorization"] = `Bearer ${refreshed}`;
-      upRes = await fetchImpl(`${upstream}${reqPath}`, {
-        method: req.method ?? "POST",
-        headers: outHeaders,
-        ...req.method !== "GET" && req.method !== "HEAD" ? { body: new Uint8Array(forwardBody) } : {}
-      });
-    }
-    const respHeaders = {};
-    upRes.headers.forEach((v, k) => {
-      const lower = k.toLowerCase();
-      if (lower === "transfer-encoding" || lower === "content-encoding" || lower === "content-length") return;
-      respHeaders[k] = v;
-    });
-    res.writeHead(upRes.status, respHeaders);
-    if (!upRes.body) {
-      res.end();
-      return;
-    }
-    if (!isMessages || !upRes.ok) {
-      res.end(Buffer.from(await upRes.arrayBuffer()));
-      return;
-    }
-    if (!isStreaming) {
-      const buf = Buffer.from(await upRes.arrayBuffer());
-      res.end(buf);
-      try {
-        const json = JSON.parse(buf.toString("utf8"));
-        if (json.usage) {
-          recordUsage(json.model ?? modelName, {
-            tokensIn: json.usage.input_tokens ?? 0,
-            tokensOut: json.usage.output_tokens ?? 0,
-            cacheRead: json.usage.cache_read_input_tokens ?? 0,
-            cacheWrite: json.usage.cache_creation_input_tokens ?? 0
-          });
-        }
-        for (const block of json.content ?? []) {
-          if (block.type === "thinking" && typeof block.thinking === "string") {
-            if (block.thinking.trim() !== "") {
-              if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(block.thinking, secrets) });
-              if (!opts.omitThinking) emitLive("thinking", block.thinking);
-            }
-          } else if (block.type === "text" && typeof block.text === "string") {
-            events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(block.text, secrets) });
-            emitLive("text", block.text);
-          } else if (block.type === "tool_use" && typeof block.name === "string") {
-            events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "tool_use", tool: block.name, input: redactUnknown(block.input, secrets) });
-            emitLive("tool", summarizeTool(block.name, block.input), block.name);
-          }
-        }
-      } catch {
-      }
-      return;
-    }
-    const reader = upRes.body.getReader();
-    const decoder = new TextDecoder();
-    let sseBuf = "";
-    let sseModel = modelName;
-    let accUsage = { tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheWrite: 0 };
-    const blocks = /* @__PURE__ */ new Map();
-    const processSseEvent = (rawEvent) => {
-      const dataLines = rawEvent.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
-      if (dataLines.length === 0) return;
-      const payload = dataLines.join("\n");
-      if (payload === "[DONE]") return;
-      let ev;
-      try {
-        ev = JSON.parse(payload);
-      } catch {
-        return;
-      }
-      const evType = ev["type"];
-      if (evType === "message_start") {
-        const msg = ev["message"];
-        if (typeof msg?.model === "string") sseModel = msg.model;
-        if (msg?.usage) {
-          accUsage = {
-            tokensIn: msg.usage["input_tokens"] ?? 0,
-            tokensOut: msg.usage["output_tokens"] ?? 0,
-            cacheRead: msg.usage["cache_read_input_tokens"] ?? 0,
-            cacheWrite: msg.usage["cache_creation_input_tokens"] ?? 0
-          };
-        }
-      } else if (evType === "content_block_start") {
-        const idx = Number(ev["index"] ?? 0);
-        const cb = ev["content_block"];
-        if (cb?.type) blocks.set(idx, { type: cb.type, ...cb.name ? { name: cb.name } : {}, text: "", inputJson: "" });
-      } else if (evType === "content_block_delta") {
-        const idx = Number(ev["index"] ?? 0);
-        const delta = ev["delta"];
-        const b = blocks.get(idx);
-        if (!b || !delta) return;
-        if (delta.type === "text_delta" && typeof delta.text === "string") {
-          b.text += delta.text;
-          emitLive("text", b.text);
-        } else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
-          b.text += delta.thinking;
-          if (b.text.trim() !== "" && !opts.omitThinking) emitLive("thinking", b.text);
-        } else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
-          b.inputJson += delta.partial_json;
-        }
-      } else if (evType === "content_block_stop") {
-        const idx = Number(ev["index"] ?? 0);
-        const b = blocks.get(idx);
-        if (!b) return;
-        if (b.type === "thinking") {
-          if (b.text.trim() !== "") {
-            if (!opts.omitThinking) events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "thinking", text: redactValues(b.text, secrets) });
-            if (!opts.omitThinking) emitLive("thinking", b.text);
-          }
-        } else if (b.type === "text") {
-          events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "text", text: redactValues(b.text, secrets) });
-        } else if (b.type === "tool_use" && b.name) {
-          let parsedInput = b.inputJson;
-          try {
-            parsedInput = b.inputJson ? JSON.parse(b.inputJson) : {};
-          } catch {
-          }
-          events.push({ at: (/* @__PURE__ */ new Date()).toISOString(), turn: turnCount, role: opts.role, kind: "tool_use", tool: b.name, input: redactUnknown(parsedInput, secrets) });
-          emitLive("tool", summarizeTool(b.name, parsedInput), b.name);
-        }
-      } else if (evType === "message_delta") {
-        const u = ev["usage"];
-        if (u && typeof u["output_tokens"] === "number") accUsage = { ...accUsage, tokensOut: u["output_tokens"] };
-      }
-    };
-    try {
-      for (; ; ) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          res.write(value);
-          sseBuf += decoder.decode(value, { stream: true });
-          const parts = sseBuf.split(/\r?\n\r?\n/);
-          sseBuf = parts.pop() ?? "";
-          for (const p of parts) processSseEvent(p);
-        }
-      }
-      if (sseBuf.trim() !== "") processSseEvent(sseBuf);
-      recordUsage(sseModel, accUsage);
-    } finally {
-      res.end();
-    }
-  };
-  const server = createServer((req, res) => {
-    void handleRequest(req, res).catch((err) => {
-      if (!res.headersSent) {
-        res.writeHead(502, { "content-type": "application/json" });
-        res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: String(err) } }));
-      } else {
-        res.end();
-      }
-    });
+  return startLlmProxy({
+    ...rest,
+    // The list is shared with the manager's callback, so a refreshed token is hidden as soon as it appears.
+    secrets: extraSecrets,
+    routes: [{
+      prefix: "",
+      adapters: [anthropicAdapter],
+      upstreamBaseUrl: (upstreamBaseUrl ?? DEFAULT_UPSTREAM).replace(/\/+$/, ""),
+      auth: manager ? claudeOAuthAuth(manager, realApiKey) : headerAuth("x-api-key", realApiKey),
+      pricing: "anthropic"
+    }]
   });
-  await new Promise((resolve4, reject) => {
-    server.once("error", reject);
-    server.listen(0, bindHost, () => resolve4());
-  });
-  const addr = server.address();
-  const port = typeof addr === "object" && addr !== null ? addr.port : 0;
-  return {
-    url: `http://${bindHost}:${port}`,
-    port,
-    token,
-    spentUsd: () => spent,
-    turns: () => turnCount,
-    deliveredSteers: () => [...deliveredNotes],
-    trajectory: () => [...events],
-    exportTrajectoryGz: () => {
-      const jsonl = events.map((e) => JSON.stringify(e)).join("\n") + (events.length > 0 ? "\n" : "");
-      return gzipSync3(Buffer.from(jsonl, "utf8"), { level: 9 });
-    },
-    close: async () => {
-      if (pollTimer) clearInterval(pollTimer);
-      server.closeAllConnections();
-      await new Promise((resolve4) => server.close(() => resolve4()));
-    }
-  };
-}
-function summarizeTool(name, input) {
-  if (input !== null && typeof input === "object") {
-    const rec = input;
-    const detail = typeof rec["command"] === "string" && rec["command"] || typeof rec["file_path"] === "string" && rec["file_path"] || typeof rec["path"] === "string" && rec["path"] || typeof rec["pattern"] === "string" && rec["pattern"] || typeof rec["query"] === "string" && rec["query"] || typeof rec["title"] === "string" && rec["title"] || "";
-    if (detail) return `${name}: ${detail.slice(0, 120)}`;
-  }
-  return name;
 }
 
 // src/harness/drivers/claude-code.ts
@@ -18009,16 +20156,83 @@ function prepareCodexAuth(resolved, codexHome) {
     const authPath = join8(codexHome, "auth.json");
     writeFileSync6(authPath, jsonText, "utf8");
     if (process.platform !== "win32") chmodSync(authPath, 384);
-  } else if (resolved.authSecret) {
-    env["OPENAI_API_KEY"] = resolved.authSecret;
   }
   return env;
+}
+function codexProxyConfig(baseUrl) {
+  return [
+    "# Written by the software factory. The key is not here: the proxy holds it.",
+    'model_provider = "bsf"',
+    // A headless run has nobody to ask, so it never asks (set here, in the file, so no command-line flag can drift).
+    'approval_policy = "never"',
+    // A search billed per call cannot be counted from tokens, so the agent does not get it.
+    'web_search = "disabled"',
+    "",
+    "[model_providers.bsf]",
+    'name = "bsf"',
+    `base_url = ${JSON.stringify(baseUrl)}`,
+    'wire_api = "responses"',
+    'env_key = "BSF_PROXY_TOKEN"',
+    "supports_websockets = false",
+    ""
+  ].join("\n");
+}
+function codexPrompt(opts) {
+  return opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}
+
+(If \`${join8(opts.outDir, "steer.md")}\` appears while you work, read it for live notes from the repository owner.)` : opts.prompt;
+}
+function codexArgs(opts) {
+  return [
+    "exec",
+    "--json",
+    "--model",
+    opts.model,
+    "--sandbox",
+    opts.readOnly ? "read-only" : "workspace-write",
+    "-"
+  ];
+}
+async function runCodexWithProxy(resolved, opts) {
+  const provided = meteredProviderRoute("openai", resolved.authSecret, { prefix: "", model: opts.model, ...resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {} });
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  const codexHome = mkdtempSync4(join8(tmpdir4(), "bsf-codex-auth-"));
+  try {
+    const config = codexProxyConfig(`${proxy.url}${provided.clientPath}`);
+    assertNoSecretIn("the Codex config", config, [resolved.authSecret]);
+    writeFileSync6(join8(codexHome, "config.toml"), config, "utf8");
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: { ...opts.extraEnv ?? {}, CODEX_HOME: codexHome, BSF_PROXY_TOKEN: proxy.token }
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...opts.forbiddenSecrets ?? []]);
+    const out = await spawnJsonlHarness({
+      bin: "codex",
+      args: codexArgs(opts),
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
+      secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean),
+      stdinText: codexPrompt(opts)
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+    rmSync5(codexHome, { recursive: true, force: true });
+  }
 }
 var codexDriver = {
   id: "codex",
   binaryName: "codex",
   installCommand: "npm install -g @openai/codex",
   async runSession(resolved, opts) {
+    if (resolved.auth === "api_key") return runCodexWithProxy(resolved, opts);
     const codexHome = mkdtempSync4(join8(tmpdir4(), "bsf-codex-auth-"));
     try {
       const authEnv = prepareCodexAuth(resolved, codexHome);
@@ -18095,11 +20309,67 @@ ${opts.prompt}
 import { mkdtempSync as mkdtempSync5, rmSync as rmSync6 } from "node:fs";
 import { tmpdir as tmpdir5 } from "node:os";
 import { join as join9 } from "node:path";
+async function runCopilotWithOwnKey(resolved, opts) {
+  const providerKey = findProviderPreset(resolved.provider)?.opencodePrefix ?? resolved.provider;
+  const provided = meteredProviderRoute(resolved.provider, resolved.authSecret, {
+    prefix: `/p/${providerKey}`,
+    model: opts.model,
+    ...resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {}
+  });
+  if (!provided.route.adapters.some((a) => a.id === "openai-chat")) {
+    throw new Error(`GitHub Copilot can only use an OpenAI-style provider key, and "${resolved.provider}" is not one. Choose openai, openrouter, xai, deepseek, mistral, groq, together, fireworks, cerebras, azure or custom-openai.`);
+  }
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  try {
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: {
+        ...opts.extraEnv ?? {},
+        COPILOT_PROVIDER_BASE_URL: `${proxy.urlFor(provided.route.prefix)}${provided.clientPath}`,
+        COPILOT_PROVIDER_API_KEY: proxy.token,
+        COPILOT_PROVIDER_TYPE: "openai",
+        COPILOT_MODEL: opts.model,
+        COPILOT_OFFLINE: "true"
+      }
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...opts.forbiddenSecrets ?? []]);
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const out = await spawnJsonlHarness({
+      bin: "copilot",
+      args: [
+        "-p",
+        argPrompt,
+        ...argPrompt === combinedPrompt ? [] : ["--add-dir", opts.outDir],
+        "--model",
+        opts.model,
+        "--output-format",
+        "json",
+        "--silent",
+        ...opts.readOnly ? [] : ["--allow-all-tools"]
+      ],
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      detectLimit: (text) => parseCopilotLimit(text) ?? genericLimit(text),
+      secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+  }
+}
 var copilotDriver = {
   id: "copilot",
   binaryName: "copilot",
   installCommand: "npm install -g @github/copilot",
   async runSession(resolved, opts) {
+    if (resolved.auth === "api_key") return runCopilotWithOwnKey(resolved, opts);
     const patToken = resolved.authSecret.trim();
     const ghToken = process.env["GITHUB_TOKEN"] || process.env["GH_TOKEN"] || "";
     const env = buildCleanSubprocessEnv({
@@ -18174,262 +20444,77 @@ ${opts.prompt}` : opts.prompt;
 import { mkdirSync as mkdirSync5, mkdtempSync as mkdtempSync6, rmSync as rmSync7, writeFileSync as writeFileSync7 } from "node:fs";
 import { tmpdir as tmpdir6 } from "node:os";
 import { join as join10 } from "node:path";
-
-// src/harness/providers.ts
-var PROVIDER_PRESETS = [
-  {
-    id: "anthropic",
-    label: "Anthropic (Claude Code)",
-    defaultDriver: "claude-code",
-    envVar: "ANTHROPIC_API_KEY",
-    opencodePrefix: "anthropic",
-    defaultModels: {
-      chief_of_staff: "sonnet",
-      builder: "opus",
-      verifier: "sonnet",
-      prose: "sonnet"
-    },
-    docsUrl: "https://console.anthropic.com/settings/keys"
-  },
-  {
-    id: "openai",
-    label: "OpenAI (Codex)",
-    defaultDriver: "codex",
-    envVar: "OPENAI_API_KEY",
-    opencodePrefix: "openai",
-    defaultModels: {
-      chief_of_staff: "gpt-5.3-codex",
-      builder: "gpt-5.3-codex",
-      verifier: "gpt-5.3-codex",
-      prose: "gpt-4.1-mini"
-    },
-    docsUrl: "https://platform.openai.com/api-keys"
-  },
-  {
-    id: "gemini",
-    label: "Google Gemini (AI Studio \u2014 free tier available)",
-    defaultDriver: "antigravity",
-    envVar: "GEMINI_API_KEY",
-    opencodePrefix: "google",
-    defaultModels: {
-      chief_of_staff: "gemini-2.5-pro",
-      builder: "gemini-2.5-pro",
-      verifier: "gemini-2.5-flash",
-      prose: "gemini-2.5-flash"
-    },
-    docsUrl: "https://aistudio.google.com/apikey"
-  },
-  {
-    id: "github-copilot",
-    label: "GitHub Copilot / Models (zero secrets \u2014 uses GITHUB_TOKEN)",
-    defaultDriver: "copilot",
-    envVar: "GITHUB_TOKEN",
-    opencodePrefix: "github-copilot",
-    defaultModels: {
-      chief_of_staff: "claude-sonnet-4.5",
-      builder: "claude-sonnet-4.5",
-      verifier: "claude-sonnet-4.5",
-      prose: "gpt-4.1-mini"
-    },
-    docsUrl: "https://github.com/settings/copilot"
-  },
-  {
-    id: "openrouter",
-    label: "OpenRouter (200+ models via one API key)",
-    defaultDriver: "opencode",
-    envVar: "OPENROUTER_API_KEY",
-    opencodePrefix: "openrouter",
-    defaultModels: {
-      chief_of_staff: "anthropic/claude-sonnet-4.5",
-      builder: "anthropic/claude-sonnet-4.5",
-      verifier: "anthropic/claude-sonnet-4.5",
-      prose: "google/gemini-2.5-flash"
-    },
-    docsUrl: "https://openrouter.ai/keys"
-  },
-  {
-    id: "xai",
-    label: "xAI (Grok)",
-    defaultDriver: "opencode",
-    envVar: "XAI_API_KEY",
-    opencodePrefix: "xai",
-    defaultModels: {
-      chief_of_staff: "grok-4",
-      builder: "grok-4",
-      verifier: "grok-4",
-      prose: "grok-3-mini"
-    },
-    docsUrl: "https://console.x.ai/"
-  },
-  {
-    id: "deepseek",
-    label: "DeepSeek",
-    defaultDriver: "opencode",
-    envVar: "DEEPSEEK_API_KEY",
-    opencodePrefix: "deepseek",
-    defaultModels: {
-      chief_of_staff: "deepseek-reasoner",
-      builder: "deepseek-reasoner",
-      verifier: "deepseek-chat",
-      prose: "deepseek-chat"
-    },
-    docsUrl: "https://platform.deepseek.com/api_keys"
-  },
-  {
-    id: "mistral",
-    label: "Mistral AI",
-    defaultDriver: "opencode",
-    envVar: "MISTRAL_API_KEY",
-    opencodePrefix: "mistral",
-    defaultModels: {
-      chief_of_staff: "devstral-medium",
-      builder: "devstral-medium",
-      verifier: "mistral-medium-latest",
-      prose: "mistral-small-latest"
-    },
-    docsUrl: "https://console.mistral.ai/api-keys/"
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    defaultDriver: "opencode",
-    envVar: "GROQ_API_KEY",
-    opencodePrefix: "groq",
-    defaultModels: {
-      chief_of_staff: "llama-3.3-70b-versatile",
-      builder: "llama-3.3-70b-versatile",
-      verifier: "llama-3.3-70b-versatile",
-      prose: "llama-3.1-8b-instant"
-    },
-    docsUrl: "https://console.groq.com/keys"
-  },
-  {
-    id: "together",
-    label: "Together AI",
-    defaultDriver: "opencode",
-    envVar: "TOGETHER_API_KEY",
-    opencodePrefix: "togetherai",
-    defaultModels: {
-      chief_of_staff: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
-      builder: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8",
-      verifier: "deepseek-ai/DeepSeek-V3",
-      prose: "meta-llama/Llama-3.3-70B-Instruct-Turbo"
-    },
-    docsUrl: "https://api.together.xyz/settings/api-keys"
-  },
-  {
-    id: "fireworks",
-    label: "Fireworks AI",
-    defaultDriver: "opencode",
-    envVar: "FIREWORKS_API_KEY",
-    opencodePrefix: "fireworks",
-    defaultModels: {
-      chief_of_staff: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
-      builder: "accounts/fireworks/models/qwen3-coder-480b-a35b-instruct",
-      verifier: "accounts/fireworks/models/deepseek-v3",
-      prose: "accounts/fireworks/models/llama-v3p3-70b-instruct"
-    },
-    docsUrl: "https://fireworks.ai/account/api-keys"
-  },
-  {
-    id: "cerebras",
-    label: "Cerebras",
-    defaultDriver: "opencode",
-    envVar: "CEREBRAS_API_KEY",
-    opencodePrefix: "cerebras",
-    defaultModels: {
-      chief_of_staff: "qwen-3-coder-480b",
-      builder: "qwen-3-coder-480b",
-      verifier: "llama-3.3-70b",
-      prose: "llama-3.1-8b"
-    },
-    docsUrl: "https://cloud.cerebras.ai/"
-  },
-  {
-    id: "bedrock",
-    label: "AWS Bedrock",
-    defaultDriver: "opencode",
-    envVar: "AWS_BEARER_TOKEN_BEDROCK",
-    opencodePrefix: "amazon-bedrock",
-    defaultModels: {
-      chief_of_staff: "anthropic.claude-sonnet-4-5-20250929-v1:0",
-      builder: "anthropic.claude-sonnet-4-5-20250929-v1:0",
-      verifier: "anthropic.claude-sonnet-4-5-20250929-v1:0",
-      prose: "anthropic.claude-3-5-haiku-20241022-v1:0"
-    },
-    docsUrl: "https://console.aws.amazon.com/bedrock/"
-  },
-  {
-    id: "vertex",
-    label: "Google Cloud Vertex AI",
-    defaultDriver: "opencode",
-    envVar: "GOOGLE_VERTEX_API_KEY",
-    opencodePrefix: "google-vertex",
-    defaultModels: {
-      chief_of_staff: "gemini-2.5-pro",
-      builder: "gemini-2.5-pro",
-      verifier: "gemini-2.5-flash",
-      prose: "gemini-2.5-flash"
-    },
-    docsUrl: "https://console.cloud.google.com/vertex-ai"
-  },
-  {
-    id: "azure",
-    label: "Azure OpenAI / Microsoft Foundry",
-    defaultDriver: "opencode",
-    envVar: "AZURE_OPENAI_API_KEY",
-    opencodePrefix: "azure",
-    defaultModels: {
-      chief_of_staff: "gpt-5",
-      builder: "gpt-5",
-      verifier: "gpt-4.1",
-      prose: "gpt-4.1-mini"
-    },
-    requiresBaseUrl: true,
-    docsUrl: "https://ai.azure.com/"
-  },
-  {
-    id: "custom-openai",
-    label: "Custom OpenAI-Compatible (Ollama, vLLM, LiteLLM, Corporate Gateway)",
-    defaultDriver: "opencode",
-    envVar: "OPENAI_API_KEY",
-    opencodePrefix: "custom-openai",
-    defaultModels: {
-      chief_of_staff: "gpt-4o",
-      builder: "gpt-4o",
-      verifier: "gpt-4o-mini",
-      prose: "gpt-4o-mini"
-    },
-    requiresBaseUrl: true,
-    docsUrl: "https://opencode.ai/docs/providers/"
-  }
-];
-function findProviderPreset(id) {
-  if (!id) return void 0;
-  const norm = id.trim().toLowerCase();
-  return PROVIDER_PRESETS.find((p) => p.id === norm);
-}
-function defaultProviderForDriver(driver) {
-  switch (driver) {
-    case "claude-code":
-      return "anthropic";
-    case "codex":
-      return "openai";
-    case "copilot":
-      return "github-copilot";
-    case "antigravity":
-      return "gemini";
-    case "opencode":
-      return "openrouter";
-  }
-}
-
-// src/harness/drivers/opencode.ts
 function formatOpenCodeModel(providerId, model) {
-  if (model.includes("/")) return model;
   const preset = findProviderPreset(providerId);
   const prefix2 = preset?.opencodePrefix ?? providerId;
-  return `${prefix2}/${model}`;
+  return model.startsWith(`${prefix2}/`) ? model : `${prefix2}/${model}`;
+}
+function bareModel(providerId, model) {
+  const prefix2 = findProviderPreset(providerId)?.opencodePrefix ?? providerId;
+  return model.startsWith(`${prefix2}/`) ? model.slice(prefix2.length + 1) : model;
+}
+function opencodeProxyConfig(opts) {
+  return {
+    $schema: "https://opencode.ai/config.json",
+    provider: {
+      [opts.providerKey]: {
+        ...opts.custom ? { npm: "@ai-sdk/openai-compatible", name: opts.providerKey, models: { [opts.model]: { name: opts.model } } } : {},
+        options: { baseURL: opts.baseUrl, apiKey: "{env:BSF_PROXY_TOKEN}" }
+      }
+    },
+    small_model: `${opts.providerKey}/${opts.model}`,
+    ...opts.extra
+  };
+}
+async function runOpenCodeWithProxy(resolved, opts) {
+  const preset = findProviderPreset(resolved.provider);
+  const providerKey = preset?.opencodePrefix ?? resolved.provider;
+  const model = bareModel(resolved.provider, opts.model);
+  const provided = meteredProviderRoute(resolved.provider, resolved.authSecret, {
+    prefix: `/p/${providerKey}`,
+    model,
+    ...resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {}
+  });
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  try {
+    const combinedPrompt = opts.systemPrompt ? `${opts.systemPrompt}
+
+---
+
+${opts.prompt}` : opts.prompt;
+    const argPrompt = boundPromptForArgv(combinedPrompt, opts.outDir);
+    const config = opencodeProxyConfig({
+      providerKey,
+      baseUrl: `${proxy.urlFor(provided.route.prefix)}${provided.clientPath}`,
+      model,
+      custom: resolved.provider === "custom-openai",
+      // The long-prompt file lives outside the workspace, so allow exactly that folder.
+      extra: argPrompt === combinedPrompt ? {} : { permission: { external_directory: { [`${opts.outDir}/**`]: "allow" } } }
+    });
+    const text = `${JSON.stringify(config, null, 2)}
+`;
+    assertNoSecretIn("the OpenCode config", text, [resolved.authSecret]);
+    const cfgDir = join10(opts.homeDir, ".config", "opencode");
+    mkdirSync5(cfgDir, { recursive: true });
+    writeFileSync7(join10(cfgDir, "opencode.json"), text, "utf8");
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: { ...opts.extraEnv ?? {}, BSF_PROXY_TOKEN: proxy.token }
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...opts.forbiddenSecrets ?? []]);
+    const out = await spawnJsonlHarness({
+      bin: "opencode",
+      args: ["run", "--format", "json", "--model", formatOpenCodeModel(resolved.provider, opts.model), argPrompt],
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      secrets: [resolved.authSecret, proxy.token, ...opts.forbiddenSecrets ?? []].filter(Boolean)
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+  }
 }
 var opencodeDriver = {
   id: "opencode",
@@ -18437,6 +20522,7 @@ var opencodeDriver = {
   installCommand: "npm install -g opencode-ai",
   async runSession(resolved, opts) {
     const preset = findProviderPreset(resolved.provider);
+    if (resolved.auth === "api_key") return runOpenCodeWithProxy(resolved, opts);
     const envVar = preset?.envVar ?? "OPENAI_API_KEY";
     const allowEnv = { ...opts.extraEnv ?? {} };
     if (resolved.authSecret) allowEnv[envVar] = resolved.authSecret;
@@ -18637,7 +20723,7 @@ function getHarnessDriver(id) {
   return DRIVERS[id];
 }
 function billingModeForHarness(config) {
-  if (config.driver === "copilot" || config.auth === "github_token") return "credits";
+  if (config.driver === "copilot" && config.auth !== "api_key" || config.auth === "github_token") return "credits";
   if (config.auth === "subscription" || config.auth === "self_hosted") return "subscription";
   return "api";
 }
@@ -18667,6 +20753,8 @@ function resolveHarness(factoryConfig, env = process.env, overrideSecret) {
       authSecret = (env["CLAUDE_CODE_OAUTH_TOKEN"] ?? env["ANTHROPIC_API_KEY"] ?? "").trim();
     } else if (driver === "codex") {
       authSecret = (env["CODEX_AUTH_B64"] ?? env["OPENAI_API_KEY"] ?? "").trim();
+    } else if (driver === "copilot" && configured.auth === "api_key") {
+      authSecret = preset ? (env[preset.envVar] ?? "").trim() : "";
     } else if (driver === "copilot") {
       authSecret = (env["GITHUB_TOKEN"] ?? env["GH_TOKEN"] ?? "").trim();
     } else if (driver === "antigravity") {
@@ -22268,10 +24356,10 @@ async function recordBaseline(repoDir, list2, ruleIds, opts = {}) {
       done.push({ id, count: verdict.lowered?.count ?? 0, files: Object.keys(verdict.lowered?.by_file ?? {}).length });
       continue;
     }
-    const rec = recordedRule(got.counts, prev, opts.now ?? /* @__PURE__ */ new Date());
-    if (rec === null) delete rules[id];
-    else rules[id] = rec;
-    done.push({ id, count: rec?.count ?? 0, files: Object.keys(rec?.by_file ?? {}).length });
+    const rec2 = recordedRule(got.counts, prev, opts.now ?? /* @__PURE__ */ new Date());
+    if (rec2 === null) delete rules[id];
+    else rules[id] = rec2;
+    done.push({ id, count: rec2?.count ?? 0, files: Object.keys(rec2?.by_file ?? {}).length });
   }
   writeBaselines(repoDir, { schema: "baselines/1", rules });
   return done;
@@ -22830,10 +24918,10 @@ async function updateItem(store, id, patch) {
 async function sayInChat(store, chatId, text) {
   if (!chatId) return;
   try {
-    const chat = await store.readChat(chatId);
-    if (!chat) return;
+    const chat2 = await store.readChat(chatId);
+    if (!chat2) return;
     const at = (/* @__PURE__ */ new Date()).toISOString();
-    await store.saveChat({ ...chat, updated_at: at, turns: [...chat.turns, { id: `t_${ulid()}`, role: "assistant", actor: "factory-pipeline", at, text }] });
+    await store.saveChat({ ...chat2, updated_at: at, turns: [...chat2.turns, { id: `t_${ulid()}`, role: "assistant", actor: "factory-pipeline", at, text }] });
   } catch {
   }
 }
@@ -23703,39 +25791,39 @@ var FactoryStore = class {
   async readRun(id) {
     return await this.data.readJson(`runs/${id}.json`);
   }
-  async saveChat(chat, warmChat) {
-    assertValid("chat", chat);
+  async saveChat(chat2, warmChat) {
+    assertValid("chat", chat2);
     await this.data.updateAll(async () => {
       const state = await this.data.readJson("state.json") ?? emptyState();
-      const lastTurn = chat.turns[chat.turns.length - 1];
-      const existingChat = state.recent_chats.find((c) => c.id === chat.id);
+      const lastTurn = chat2.turns[chat2.turns.length - 1];
+      const existingChat = state.recent_chats.find((c) => c.id === chat2.id);
       const activeWorkItem = lastTurn?.pipeline_result ? null : lastTurn?.launched_work_item ?? existingChat?.active_work_item ?? null;
       const summary = {
-        id: chat.id,
-        title: chat.title,
-        issue: chat.issue ?? null,
-        updated_at: chat.updated_at,
-        spent_usd: Math.round(chat.spent_usd * 100) / 100,
+        id: chat2.id,
+        title: chat2.title,
+        issue: chat2.issue ?? null,
+        updated_at: chat2.updated_at,
+        spent_usd: Math.round(chat2.spent_usd * 100) / 100,
         active_work_item: activeWorkItem,
         ...lastTurn?.text ? { last_preview: lastTurn.text.slice(0, 140) } : {}
       };
       const nextState = {
         ...state,
         updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-        recent_chats: [summary, ...state.recent_chats.filter((c) => c.id !== chat.id)].slice(0, 50),
+        recent_chats: [summary, ...state.recent_chats.filter((c) => c.id !== chat2.id)].slice(0, 50),
         ...warmChat !== void 0 ? { warm_chat: warmChat } : {}
       };
       assertValid("state", nextState);
       return {
         changes: [
-          { path: `chats/${chat.id}.json`, content: `${JSON.stringify(chat, null, 2)}
+          { path: `chats/${chat2.id}.json`, content: `${JSON.stringify(chat2, null, 2)}
 ` },
           { path: "state.json", content: `${JSON.stringify(nextState, null, 2)}
 ` }
         ],
         result: void 0
       };
-    }, `chat: update ${chat.id}`);
+    }, `chat: update ${chat2.id}`);
   }
   /** Records the upgrade that waits for a person's sign-in to write its workflow files, or clears it with null. */
   async setWorkflowUpdate(pending) {
@@ -24909,8 +26997,8 @@ async function superviseWorkItem(opts) {
   const postChatSummary = async (endedAt, runDoc, cardOutcome, prNumber, summaryText, replyText, proofMedia) => {
     if (!item.chat_id) return;
     try {
-      const chat = await store.readChat(item.chat_id);
-      if (!chat) return;
+      const chat2 = await store.readChat(item.chat_id);
+      if (!chat2) return;
       const resultTurn = {
         id: `t_${ulid()}`,
         role: "assistant",
@@ -24932,9 +27020,9 @@ async function superviseWorkItem(opts) {
         }
       };
       await store.saveChat({
-        ...chat,
+        ...chat2,
         updated_at: endedAt.toISOString(),
-        turns: [...chat.turns, resultTurn]
+        turns: [...chat2.turns, resultTurn]
       });
     } catch {
     }
@@ -25892,13 +27980,13 @@ async function markWorkItemAborted(opts) {
   await reapStaleLiveRefs(opts.gh, { workItem: opts.workItemId }).catch(() => 0);
   if (item.chat_id) {
     try {
-      const chat = await store.readChat(item.chat_id);
-      if (chat) {
+      const chat2 = await store.readChat(item.chat_id);
+      if (chat2) {
         await store.saveChat({
-          ...chat,
+          ...chat2,
           updated_at: now,
           turns: [
-            ...chat.turns,
+            ...chat2.turns,
             {
               id: `t_${ulid()}`,
               role: "assistant",
@@ -26398,7 +28486,7 @@ async function handleChatTurn(opts) {
   const config = loadFactoryConfig(opts.repoDir);
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const existing = await opts.store.readChat(opts.chatId);
-  const chat = existing ?? {
+  const chat2 = existing ?? {
     schema: "chat/1",
     id: opts.chatId,
     title: opts.title ?? opts.text.slice(0, 72).trim(),
@@ -26410,10 +28498,10 @@ async function handleChatTurn(opts) {
   };
   const slash = parseSlashCommand(opts.text);
   if (slash?.kind === "approve") {
-    const lastSpec = [...chat.turns].reverse().find((t) => t.proposed_spec !== void 0)?.proposed_spec;
+    const lastSpec = [...chat2.turns].reverse().find((t) => t.proposed_spec !== void 0)?.proposed_spec;
     if (lastSpec) {
-      await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
-      return await opts.store.readChat(chat.id) ?? chat;
+      await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store: opts.store, chat: chat2, spec: slash.candidates ? { ...lastSpec, candidates: slash.candidates } : lastSpec, actor: opts.actor });
+      return await opts.store.readChat(chat2.id) ?? chat2;
     }
   }
   const userTurn = {
@@ -26424,11 +28512,11 @@ async function handleChatTurn(opts) {
     text: opts.text,
     ...opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}
   };
-  const withUser = { ...chat, updated_at: now, turns: [...chat.turns, userTurn] };
+  const withUser = { ...chat2, updated_at: now, turns: [...chat2.turns, userTurn] };
   await opts.store.saveChat(withUser);
   if (opts.onUserSaved) await opts.onUserSaved();
-  const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat.spent_usd);
-  const scratchDir = join21(tmpdir10(), `bsf-chat-${chat.id}-${Date.now().toString(36)}`);
+  const remainingUsd = Math.max(0.05, config.limits.chat_thread_usd - chat2.spent_usd);
+  const scratchDir = join21(tmpdir10(), `bsf-chat-${chat2.id}-${Date.now().toString(36)}`);
   const homeDir = join21(scratchDir, "home");
   const inDir = join21(scratchDir, "in");
   const outDir = join21(scratchDir, "out");
@@ -26504,7 +28592,7 @@ async function handleChatTurn(opts) {
       timeoutMs: 18e4,
       forbiddenSecrets: secrets,
       extraEnv: { BSF_IN_DIR: inDir },
-      onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat.spent_usd + s)
+      onLiveEvent: (ev, s) => opts.live.pushLine(ev, chat2.spent_usd + s)
     });
     const classifiedError = run2.exitCode !== 0 || !run2.finalText.trim() ? classifyHarnessError(harness.driver, `${run2.finalText}
 ${run2.stderr}`) : null;
@@ -26516,12 +28604,12 @@ ${run2.stderr}`) : null;
     const turnId = `t_${ulid()}`;
     const collected = collectChatArtifacts({
       outDir,
-      chatId: chat.id,
+      chatId: chat2.id,
       turnId,
       secrets
     });
     if (collected.uploads.length > 0) {
-      await opts.store.uploadMediaFiles(collected.uploads, `chat-artifacts: ${chat.id}/${turnId}`);
+      await opts.store.uploadMediaFiles(collected.uploads, `chat-artifacts: ${chat2.id}/${turnId}`);
     }
     let replyText = parsed.reply;
     if (collected.warnings.length > 0) {
@@ -26632,16 +28720,16 @@ async function runChiefOfStaff(opts) {
         await dropWorkItems({ gh: opts.gh, store, ids: env.work_items, why: env.why, actor: env.actor });
         await consume();
       } else if (env.kind === "approve") {
-        const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.spec.title);
+        const chat2 = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.spec.title);
         const state = await store.readState();
         const existing = state.open_items.find(
-          (i) => i.chat_id === chat.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status)
+          (i) => i.chat_id === chat2.id && i.title === env.spec.title && i.spec_version === env.spec.version && !isStoppedStatus(i.status)
         );
-        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store, chat, spec: env.spec, actor: env.actor });
+        if (!existing) await launchWorkItemFromSpec({ gh: opts.gh, repoDir: opts.repoDir, store, chat: chat2, spec: env.spec, actor: env.actor });
         await consume();
       } else if (env.kind === "apply_definition_edit") {
-        const chat = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.edit.summary);
-        const alreadyApplied = chat.turns.some(
+        const chat2 = await store.readChat(env.chat_id) ?? emptyChat(env.chat_id, env.edit.summary);
+        const alreadyApplied = chat2.turns.some(
           (t) => t.proposed_definition_edit?.id === env.edit.id && Boolean(t.proposed_definition_edit?.applied_pr || t.proposed_definition_edit?.applied_sha)
         );
         if (!alreadyApplied) {
@@ -26649,7 +28737,7 @@ async function runChiefOfStaff(opts) {
             gh: opts.gh,
             repoDir: opts.repoDir,
             store,
-            chat,
+            chat: chat2,
             edit: env.edit,
             actor: env.actor,
             secrets: apiKey ? [apiKey] : []
@@ -27144,7 +29232,7 @@ Fix the model name in .factory/definition/factory.yaml (if it is a model error) 
 import { createHash } from "node:crypto";
 import { existsSync as existsSync15, readFileSync as readFileSync14 } from "node:fs";
 import { join as join23 } from "node:path";
-import { gunzipSync as gunzipSync2 } from "node:zlib";
+import { gunzipSync as gunzipSync3 } from "node:zlib";
 function readTrustedFactoryRepo(repoDir) {
   const wf = join23(repoDir, ".github", "workflows", "factory-schedule.yml");
   if (!existsSync15(wf)) return null;
@@ -27167,7 +29255,7 @@ function sourceOf(path2) {
 function packedRunnerMatches(archive, digest) {
   let tar;
   try {
-    tar = gunzipSync2(archive, { maxOutputLength: 64 * 1024 * 1024 });
+    tar = gunzipSync3(archive, { maxOutputLength: 64 * 1024 * 1024 });
   } catch {
     return false;
   }
@@ -28375,7 +30463,7 @@ function uninstallLocalHook(repoPath, home = homedir6()) {
   }
   return `Removed local-hook for ${absRepo}.`;
 }
-async function uploadCorrection(store, rec) {
+async function uploadCorrection(store, rec2) {
   await store.data.updateJson(
     "hooks/said.json",
     (cur) => ({
@@ -28384,12 +30472,12 @@ async function uploadCorrection(store, rec) {
         records: [
           ...cur?.records ?? [],
           // `at` is when it was said; hardening needs to know when it arrived, which can be much later.
-          { key: rec.key, at: rec.at, received_at: (/* @__PURE__ */ new Date()).toISOString(), by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2e3) }
+          { key: rec2.key, at: rec2.at, received_at: (/* @__PURE__ */ new Date()).toISOString(), by: rec2.by, kind: "local_hook", title: rec2.title, text: rec2.text.slice(0, 2e3) }
         ].slice(-200)
       },
       result: void 0
     }),
-    `hooks: sync local correction (${rec.key.slice(0, 8)})`
+    `hooks: sync local correction (${rec2.key.slice(0, 8)})`
   );
 }
 async function syncMemexCorrections(opts) {
@@ -28465,7 +30553,7 @@ async function syncMemexCorrections(opts) {
 
 // src/cli.ts
 var VERSION = "1.0.0";
-function parseArgs(argv) {
+function parseArgs2(argv) {
   const positionals = [];
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -28546,7 +30634,7 @@ function printHelp() {
   );
 }
 async function main() {
-  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const { positionals, flags } = parseArgs2(process.argv.slice(2));
   if (flags["version"] === true || positionals[0] === "--version") {
     const versionFile = join30(dirname6(fileURLToPath2(import.meta.url)), "VERSION");
     const out = existsSync22(versionFile) ? readFileSync21(versionFile, "utf8").trim() : VERSION;
@@ -28754,9 +30842,9 @@ async function main() {
           repo,
           repoPath: targetPath,
           force: flags["force"] === true,
-          onCapture: async (rec) => {
+          onCapture: async (rec2) => {
             if (!store) throw new Error("GitHub authentication unavailable for local-hook upload.");
-            await uploadCorrection(store, rec);
+            await uploadCorrection(store, rec2);
           }
         });
         process.stdout.write(`memex-sync: scanned ${res.scannedSessions} session(s), captured ${res.captured}${res.skippedReason ? ` (${res.skippedReason})` : ""}

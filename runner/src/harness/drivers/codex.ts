@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCleanSubprocessEnv, spawnJsonlHarness } from "../common.js";
+import { assertNoSecretIn, assertProxyOnlyEnv, meteredProviderRoute, startMeteredProxy, withProxyAccounting, withoutLiveFeed } from "../metered.js";
 import { genericLimit, parseCodexLimit } from "../limits.js";
 import type { HarnessDriver, HarnessRunOptions, HarnessRunOutput, OneShotTextOptions, ResolvedHarness } from "../types.js";
 
@@ -65,10 +66,76 @@ function prepareCodexAuth(resolved: ResolvedHarness, codexHome: string): Record<
     const authPath = join(codexHome, "auth.json");
     writeFileSync(authPath, jsonText, "utf8");
     if (process.platform !== "win32") chmodSync(authPath, 0o600);
-  } else if (resolved.authSecret) {
-    env["OPENAI_API_KEY"] = resolved.authSecret;
   }
+  // An API key never reaches the agent: API-key runs go through the factory's proxy (runCodexWithProxy), which holds it.
   return env;
+}
+
+/** The only provider the agent knows about in an API-key run: the factory's own proxy, spoken to in the Responses protocol. */
+export function codexProxyConfig(baseUrl: string): string {
+  return [
+    "# Written by the software factory. The key is not here: the proxy holds it.",
+    'model_provider = "bsf"',
+    // A headless run has nobody to ask, so it never asks (set here, in the file, so no command-line flag can drift).
+    'approval_policy = "never"',
+    // A search billed per call cannot be counted from tokens, so the agent does not get it.
+    'web_search = "disabled"',
+    "",
+    "[model_providers.bsf]",
+    'name = "bsf"',
+    `base_url = ${JSON.stringify(baseUrl)}`,
+    'wire_api = "responses"',
+    'env_key = "BSF_PROXY_TOKEN"',
+    "supports_websockets = false",
+    "",
+  ].join("\n");
+}
+
+function codexPrompt(opts: HarnessRunOptions): string {
+  return opts.systemPrompt
+    ? `${opts.systemPrompt}\n\n---\n\n${opts.prompt}\n\n(If \`${join(opts.outDir, "steer.md")}\` appears while you work, read it for live notes from the repository owner.)`
+    : opts.prompt;
+}
+
+function codexArgs(opts: HarnessRunOptions): string[] {
+  return [
+    "exec",
+    "--json",
+    "--model", opts.model,
+    "--sandbox", opts.readOnly ? "read-only" : "workspace-write",
+    "-",
+  ];
+}
+
+async function runCodexWithProxy(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
+  const provided = meteredProviderRoute("openai", resolved.authSecret, { prefix: "", model: opts.model, ...(resolved.config.base_url ? { baseUrl: resolved.config.base_url } : {}) });
+  const proxy = await startMeteredProxy(opts, [provided.route], [resolved.authSecret]);
+  const codexHome = mkdtempSync(join(tmpdir(), "bsf-codex-auth-"));
+  try {
+    const config = codexProxyConfig(`${proxy.url}${provided.clientPath}`);
+    assertNoSecretIn("the Codex config", config, [resolved.authSecret]);
+    writeFileSync(join(codexHome, "config.toml"), config, "utf8");
+    const env = buildCleanSubprocessEnv({
+      homeDir: opts.homeDir,
+      outDir: opts.outDir,
+      allowEnv: { ...(opts.extraEnv ?? {}), CODEX_HOME: codexHome, BSF_PROXY_TOKEN: proxy.token },
+    });
+    assertProxyOnlyEnv(env, proxy.token, [resolved.authSecret, ...(opts.forbiddenSecrets ?? [])]);
+    const out = await spawnJsonlHarness({
+      bin: "codex",
+      args: codexArgs(opts),
+      cwd: opts.workspaceDir,
+      env,
+      runOpts: withoutLiveFeed(opts),
+      detectLimit: (text) => parseCodexLimit(text) ?? genericLimit(text),
+      secrets: [resolved.authSecret, proxy.token, ...(opts.forbiddenSecrets ?? [])].filter(Boolean),
+      stdinText: codexPrompt(opts),
+    });
+    return withProxyAccounting(out, proxy);
+  } finally {
+    await proxy.close();
+    rmSync(codexHome, { recursive: true, force: true });
+  }
 }
 
 export const codexDriver: HarnessDriver = {
@@ -77,6 +144,7 @@ export const codexDriver: HarnessDriver = {
   installCommand: "npm install -g @openai/codex",
 
   async runSession(resolved: ResolvedHarness, opts: HarnessRunOptions): Promise<HarnessRunOutput> {
+    if (resolved.auth === "api_key") return runCodexWithProxy(resolved, opts);
     const codexHome = mkdtempSync(join(tmpdir(), "bsf-codex-auth-"));
     try {
       const authEnv = prepareCodexAuth(resolved, codexHome);
