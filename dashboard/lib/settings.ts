@@ -99,7 +99,7 @@ export type BillingKind = "subscription" | "credits" | "api_key";
  */
 export function billingFromSettings(yaml: string | null | undefined): BillingKind {
   const text = yaml ?? "";
-  if (/\bauth:\s*["']?subscription["']?/m.test(text)) return "subscription";
+  if (/\bauth:\s*["']?(?:subscription|self_hosted)["']?/m.test(text)) return "subscription";
   if (/\bdriver:\s*["']?copilot["']?/m.test(text) && !/\bauth:\s*["']?api_key["']?/m.test(text)) return "credits";
   return "api_key";
 }

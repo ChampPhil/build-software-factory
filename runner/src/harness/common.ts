@@ -61,8 +61,14 @@ export interface ParsedStreamChunk {
   readonly live?: LiveLine;
   readonly textDelta?: string;
   readonly sessionId?: string;
+  /** The total spent so far, when the tool reports a running total. */
   readonly costUsd?: number;
+  /** The cost of one finished model step, when the tool reports each step on its own. Add these up. */
+  readonly stepCostUsd?: number;
 }
+
+/** The longest any coding tool may run when the caller sets no limit of its own. */
+export const DEFAULT_HARNESS_TIMEOUT_MS = 60 * 60 * 1000;
 
 export function parseGenericJsonEvent(
   rawLine: string,
@@ -87,6 +93,11 @@ export function parseGenericJsonEvent(
           : undefined;
   const costUsd = typeof obj["cost_usd"] === "number" ? obj["cost_usd"]
     : typeof obj["cost"] === "number" ? obj["cost"] : undefined;
+  // Some tools (OpenCode) report each finished step with its own cost and token counts inside `part`.
+  const stepPart = (type === "step_finish" || type === "step-finish") && obj["part"] && typeof obj["part"] === "object"
+    ? obj["part"] as Record<string, unknown> : null;
+  const stepCostUsd = stepPart && typeof stepPart["cost"] === "number" && Number.isFinite(stepPart["cost"]) && stepPart["cost"] > 0
+    ? stepPart["cost"] : undefined;
 
   // Tool call / command events across codex, opencode, agy, copilot
   if (type.includes("tool") || type === "command_execution" || type === "item.started") {
@@ -129,8 +140,12 @@ export function parseGenericJsonEvent(
     };
   }
 
-  if (sessionId || costUsd !== undefined) {
-    return { ...(sessionId ? { sessionId } : {}), ...(costUsd !== undefined ? { costUsd } : {}) };
+  if (sessionId || costUsd !== undefined || stepCostUsd !== undefined) {
+    return {
+      ...(sessionId ? { sessionId } : {}),
+      ...(costUsd !== undefined ? { costUsd } : {}),
+      ...(stepCostUsd !== undefined ? { stepCostUsd } : {}),
+    };
   }
   return null;
 }
@@ -161,6 +176,12 @@ export async function spawnJsonlHarness(opts: {
   readonly stdinText?: string;
   /** Reads the tool's own output for a usage limit. Called only when the tool stopped with an error. */
   readonly detectLimit?: (text: string) => UsageLimit | null;
+  /**
+   * How much this run may spend, in dollars. When the costs the tool reports add up to this, the process is
+   * stopped and the result says so. The tool finishes the model call it is in, so it can overshoot by one call.
+   * Leave it out for a plan that is not billed per request.
+   */
+  readonly budgetUsd?: number;
 }): Promise<HarnessRunOutput> {
   mkdirSync(opts.runOpts.homeDir, { recursive: true });
   mkdirSync(opts.runOpts.outDir, { recursive: true });
@@ -172,6 +193,8 @@ export async function spawnJsonlHarness(opts: {
   const events: TrajectoryEvent[] = [];
   let turn = 1;
   let spentUsd = opts.runOpts.initialSpentUsd ?? 0;
+  /** What this run alone has spent, kept apart from the amount it started with. */
+  let runSpentUsd = 0;
   let sessionId: string | null = opts.runOpts.resumeSessionId ?? null;
   const textChunks: string[] = [];
   const rawLines: string[] = [];
@@ -219,6 +242,7 @@ export async function spawnJsonlHarness(opts: {
     let stderr = "";
     let timedOut = false;
     let finished = false;
+    let budgetStopped = false;
 
     const killChild = (): void => {
       try {
@@ -245,7 +269,7 @@ export async function spawnJsonlHarness(opts: {
     const timer = setTimeout(() => {
       timedOut = true;
       killChild();
-    }, opts.runOpts.timeoutMs ?? 60 * 60 * 1000);
+    }, opts.runOpts.timeoutMs ?? DEFAULT_HARNESS_TIMEOUT_MS);
 
     const handleLine = (line: string): void => {
       const trimmed = line.trim();
@@ -256,7 +280,18 @@ export async function spawnJsonlHarness(opts: {
       const parsed = parseGenericJsonEvent(trimmed, opts.runOpts.role, turn, opts.secrets);
       if (parsed) {
         if (parsed.sessionId) sessionId = parsed.sessionId;
-        if (parsed.costUsd !== undefined) spentUsd = parsed.costUsd;
+        if (parsed.costUsd !== undefined) {
+          spentUsd = parsed.costUsd;
+          runSpentUsd = parsed.costUsd;
+        }
+        if (parsed.stepCostUsd !== undefined) {
+          spentUsd += parsed.stepCostUsd;
+          runSpentUsd += parsed.stepCostUsd;
+        }
+        if (!budgetStopped && opts.budgetUsd !== undefined && runSpentUsd >= opts.budgetUsd) {
+          budgetStopped = true;
+          killChild();
+        }
         if (parsed.event) {
           events.push(parsed.event);
           turn++;
@@ -291,10 +326,15 @@ export async function spawnJsonlHarness(opts: {
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       const finalText = textChunks.length > 0 ? textChunks.join("\n").trim() : rawLines.join("\n").trim();
       const signal = [...errorLines, stderr, rawLines.join("\n")].join("\n");
-      const limit = exitCode !== 0 && !timedOut && opts.detectLimit ? opts.detectLimit(signal) : null;
+      if (budgetStopped) {
+        stderr += `\nFactory budget cap reached ($${runSpentUsd.toFixed(2)} of $${(opts.budgetUsd ?? 0).toFixed(2)}).`;
+      }
+      const code = budgetStopped && exitCode === 0 ? 1 : exitCode;
+      const limit = code !== 0 && !timedOut && !budgetStopped && opts.detectLimit ? opts.detectLimit(signal) : null;
       resolveOut({
         ...(limit ? { limit } : {}),
-        exitCode,
+        ...(budgetStopped ? { budgetStopped: true } : {}),
+        exitCode: code,
         sessionId,
         finalText,
         stderr,

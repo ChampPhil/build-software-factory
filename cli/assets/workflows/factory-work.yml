@@ -43,6 +43,11 @@ jobs:
     needs: plan
     if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ fromJSON(vars.FACTORY_RUNS_ON || needs.plan.outputs.runs_on) }}
+    # Copilot CLI on the built-in token needs this; the other permissions are the same as above.
+    permissions:
+      contents: read
+      packages: write
+      copilot-requests: write
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout_minutes) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
