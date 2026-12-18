@@ -258,7 +258,7 @@ It costs nothing beyond the domain. Static pages are free, and the function runs
 | Rule | Allows |
 | --- | --- |
 | `default-src` | Itself only |
-| `script-src` | Itself, the page's own inline scripts (allowed by hash, filled in at build time by `scripts/csp-hashes.mjs`), and `https://static.cloudflareinsights.com` |
+| `script-src` | Itself, the page's own inline scripts (allowed by hash, filled in at build time by `dashboard/scripts/csp-hashes.mjs`), and `https://static.cloudflareinsights.com` |
 | `connect-src` | Itself, `https://api.github.com`, and `https://cloudflareinsights.com` |
 | `img-src` | Itself, `data:` and `blob:` images, and `https://avatars.githubusercontent.com` |
 | `media-src` | Itself and `blob:` |
