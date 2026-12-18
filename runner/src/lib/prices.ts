@@ -1,72 +1,5 @@
 import { MODEL_CATALOG } from "./model-prices.generated.js";
 import { priceOverlay, type CatalogPrice, type CatalogRates } from "./price-catalog.js";
-/**
- * Anthropic list prices, USD per million tokens, and each model's limits.
- *
- * Source: platform.claude.com/docs/en/about-claude/pricing, read 2026-12-04.
- * They price a request from its usage, the same way the AWF proxy does: a
- * model with a long-prompt tier (Claude Haiku 5.5 above 100,000 prompt
- * tokens, counting cache reads and writes) charges that whole request,
- * output included, at the higher row.
- *
- * A model missing here cannot be priced, so nothing that spends starts on it.
- */
-export interface Rates {
-  readonly input: number;
-  readonly cacheWrite5m: number;
-  readonly cacheWrite1h: number;
-  readonly cacheRead: number;
-  readonly output: number;
-}
-
-export interface ModelPrice extends Rates {
-  /** Above this many prompt tokens, `long` applies to the whole request. */
-  readonly longOver?: number;
-  readonly long?: Rates;
-  readonly contextTokens: number;
-  readonly maxOutputTokens: number;
-}
-
-const rates = (input: number, cacheWrite5m: number, cacheWrite1h: number, cacheRead: number, output: number): Rates =>
-  ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
-const LIMITS = { contextTokens: 1_000_000, maxOutputTokens: 128_000 } as const;
-
-export const PRICES: Readonly<Record<string, ModelPrice>> = {
-  "claude-opus-5-5": { ...rates(4, 5, 8, 0.2, 20), ...LIMITS },
-  "claude-sonnet-5-5": { ...rates(2, 2.5, 4, 0.1, 10), ...LIMITS },
-  "claude-haiku-5-5": { ...rates(0.1, 0.125, 0.2, 0.01, 0.5), longOver: 100_000, long: rates(0.5, 0.625, 1, 0.05, 2.5), ...LIMITS },
-  "claude-opus-5": { ...rates(5, 6.25, 10, 0.5, 25), ...LIMITS },
-  "claude-sonnet-5": { ...rates(2, 2.5, 4, 0.2, 10), ...LIMITS },
-};
-
-/**
- * Where the Claude prices above differ from the catalog's, in plain words. Empty when they agree. The Claude prices
- * are typed in (they also carry the one-hour cache write and the model's limits, which no catalog has), so this is
- * what keeps them honest: the weekly refresh prints it, and a test fails on it.
- */
-export function claudePriceDrift(): readonly string[] {
-  const cat = MODEL_CATALOG["anthropic"] ?? {};
-  const out: string[] = [];
-  for (const [id, p] of Object.entries(PRICES)) {
-    const c = cat[id];
-    if (c === undefined) { out.push(`${id} is not in the price catalog`); continue; }
-    const pairs: ReadonlyArray<readonly [string, number, number | undefined]> = [
-      ["input", p.input, c.input], ["output", p.output, c.output], ["cache read", p.cacheRead, c.cacheRead], ["cache write", p.cacheWrite5m, c.cacheWrite],
-    ];
-    for (const [what, ours, theirs] of pairs) if (theirs !== undefined && ours !== theirs) out.push(`${id} ${what}: ${ours} here, ${theirs} in the catalog`);
-    if ((p.longOver ?? 0) !== (c.over ?? 0)) out.push(`${id}: the long-prompt tier differs`);
-  }
-  return out;
-}
-
-/**
- * What Claude Code lets one request carry, as every role workflow configures
- * it: CLAUDE_CODE_DISABLE_1M_CONTEXT keeps the window at 200k, and
- * CLAUDE_CODE_MAX_OUTPUT_TOKENS caps output at 32k. A request past the credit
- * cap still goes through, so these also bound how far a step can overshoot.
- */
-export const HARNESS_LIMITS = { contextTokens: 250_000, maxOutputTokens: 32_000 } as const;
-
 /** One request's tokens, as the API and the AWF proxy report them. */
 export interface RequestUsage {
   readonly tokensIn: number;
@@ -77,13 +10,35 @@ export interface RequestUsage {
   readonly cacheWrite1h?: number;
 }
 
-/** What one request costs at list price. Null for a model with no listed price. */
+/**
+ * Anthropic documents the one-hour cache write as twice the base input price. The catalog lists only the five-minute
+ * write, so this one documented rule is the only Claude figure not read from the catalog.
+ */
+const CACHE_WRITE_1H_TIMES_INPUT = 2;
+
+/** What one request costs at list price. Null for a model with no listed price. Claude is read from the catalog like every other provider. */
 export function priceRequest(model: string, u: RequestUsage): number | null {
-  const p = PRICES[model];
-  if (p === undefined) return null;
+  const p = catalogEntry("anthropic", model);
+  if (p === null) return null;
   const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
-  const r: Rates = p.long !== undefined && p.longOver !== undefined && prompt > p.longOver ? p.long : p;
-  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1_000_000;
+  const r: CatalogRates = p.long !== undefined && p.over !== undefined && prompt > p.over ? p.long : p;
+  const cacheRead = r.cacheRead ?? r.input;
+  const cacheWrite = r.cacheWrite ?? r.input;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * cacheRead + u.cacheWrite * cacheWrite + (u.cacheWrite1h ?? 0) * r.input * CACHE_WRITE_1H_TIMES_INPUT) / 1_000_000;
+}
+
+/**
+ * What a request costs at the dearest Claude price on the list. This is the charge for a Claude model the list does
+ * not know, so the cap never counts it as free.
+ */
+export function priceRequestAtHighestClaudeRate(u: RequestUsage): number | null {
+  const ids = new Set([...Object.keys(MODEL_CATALOG["anthropic"] ?? {}), ...Object.keys(priceOverlay()?.["anthropic"] ?? {})]);
+  let top: number | null = null;
+  for (const id of ids) {
+    const c = priceRequest(id, u);
+    if (c !== null && (top === null || c > top)) top = c;
+  }
+  return top;
 }
 
 /**

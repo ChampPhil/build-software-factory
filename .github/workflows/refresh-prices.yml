@@ -57,7 +57,6 @@ jobs:
             echo "Check the numbers look right, then merge. Spend limits use these prices."
             echo
             grep '^kept the old price' /tmp/prices.log || echo "No price fell by half or more."
-            node -e 'import("./runner/dist/lib/prices.js").then((m) => { const d = m.claudePriceDrift(); console.log(d.length ? "Claude prices that differ from the catalog (update runner/src/lib/prices.ts):\n- " + d.join("\n- ") : "The Claude prices agree with the catalog."); })'
           } > /tmp/body.md
           if ! gh pr create --base main --head "$branch" --title "Refresh the model price list" --body-file /tmp/body.md; then
             {

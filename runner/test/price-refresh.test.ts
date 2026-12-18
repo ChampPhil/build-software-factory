@@ -2,7 +2,7 @@ import { priceListNotice } from "@bsf/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildCatalogTable, checkRefresh, parseStoredPrices, PRICE_STALE_DAYS, priceFreshness, setPriceOverlay, type CatalogTable, type StoredPrices } from "../src/lib/price-catalog.js";
 import { loadStoredPrices, refreshPrices, stalePriceNotice } from "../src/lib/price-refresh.js";
-import { claudePriceDrift, priceCatalogRequest } from "../src/lib/prices.js";
+import { priceCatalogRequest, priceRequest, priceRequestAtHighestClaudeRate } from "../src/lib/prices.js";
 import { MODEL_CATALOG, PRICES_BUILT_AT } from "../src/lib/model-prices.generated.js";
 import type { FactoryStore } from "../src/state/store.js";
 
@@ -138,8 +138,16 @@ describe("the daily refresh", () => {
 });
 
 describe("the price list that ships with the factory", () => {
-  it("agrees with the catalog on every Claude price (if this fails, check the vendor's price page and update prices.ts)", () => {
-    expect(claudePriceDrift()).toEqual([]);
+  it("prices Claude from the catalog like every other provider, including the long-prompt tier and the one-hour cache write", () => {
+    const u = { tokensIn: 1_000_000, tokensOut: 1_000_000, cacheRead: 0, cacheWrite: 0 };
+    expect(priceRequest("claude-opus-5", u)).toBeCloseTo(30, 6);
+    expect(priceRequest("claude-haiku-5-5", u)).toBeCloseTo(3, 6);
+    expect(priceRequest("claude-opus-5", { ...u, tokensIn: 0, tokensOut: 0, cacheWrite1h: 1_000_000 })).toBeCloseTo(10, 6);
+    expect(priceRequest("claude-not-a-model", u)).toBeNull();
+  });
+  it("charges an unknown Claude model at the dearest Claude rate on the list", () => {
+    const u = { tokensIn: 1_000_000, tokensOut: 0, cacheRead: 0, cacheWrite: 0 };
+    expect(priceRequestAtHighestClaudeRate(u)).toBeGreaterThanOrEqual(priceRequest("claude-opus-5", u) ?? 0);
   });
   it("prices every model the factory's own presets name", () => {
     // A model the list does not know is refused at the start of a run; this catches it in review instead.

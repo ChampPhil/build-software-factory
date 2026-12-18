@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import type { HarnessAuthMode, HarnessDriverId, Pipeline, RunMode } from "@bsf/shared";
 import { GitHub } from "./lib/github.js";
 import { loadStoredPrices, refreshPrices, stalePriceNotice } from "./lib/price-refresh.js";
-import { claudePriceDrift } from "./lib/prices.js";
 import { mintInstallationToken, tokenSource } from "./lib/app-token.js";
 import { SCHEMA_DIR, SURFACE_FILE } from "./lib/schema.js";
 import { compareSurface, readFrozen, surfaceForDirectory, uncoveredBreaking, writeFrozen } from "./commands/schema-freeze.js";
@@ -591,7 +590,6 @@ async function main(): Promise<number> {
       }
       const f = await loadStoredPrices(store);
       process.stdout.write(`The price list was read ${f.age_days} day(s) ago (${f.as_of.slice(0, 10)}, from ${f.from === "refresh" ? "this factory's own daily refresh" : "the copy shipped with the factory"}).${f.stale ? " It is out of date." : ""}\n`);
-      for (const d of claudePriceDrift()) process.stdout.write(`Claude price differs from the catalog: ${d}\n`);
       return 0;
     }
 
