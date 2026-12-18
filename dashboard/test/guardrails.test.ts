@@ -84,6 +84,10 @@ describe("old cases left", () => {
     expect(oldCasesFor({ toolRule: null }, baselines)).toBeNull();
     expect(oldCasesFor({ toolRule: "x" }, null)).toBeNull();
   });
+  it("finds the record by the rule's own id when no tool name is given", () => {
+    expect(oldCasesFor({ id: "other", toolRule: null }, baselines)).toBe(4);
+    expect(oldCasesFor({ id: "gone", toolRule: null }, baselines)).toBeNull();
+  });
   it("adds up what is left, ignoring rules with none left", () => {
     expect(oldCasesTotal(baselines)).toBe(7);
     expect(oldCasesTotal(null)).toBe(0);

@@ -2,6 +2,7 @@ import { officialUpgradeFiles, type ChangedFile } from "./official-files.js";
 import { readTrustedFactoryRepo } from "./schedule.js";
 import { CLEAR_CHECK, type Pipeline, type WorkItemDoc } from "@bsf/shared";
 import type { GitHub } from "../lib/github.js";
+import { BASELINES_PATH, baselineChanges } from "../guardrails/baseline.js";
 import { checkDiffPolicy, loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails } from "../guardrails/engine.js";
 import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
@@ -41,14 +42,22 @@ export async function runCheckPrPolicy(opts: { readonly gh: GitHub; readonly rep
   // A rename changes two paths, the old one as much as the new one.
   const changed = files.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]).filter((name) => !official.has(name));
   const which = pipeline ?? "product_work";
-  const first = checkDiffPolicy(changed, which, policy);
+  // The old-violations file may be lowered by any work. Whether a change only lowers it is read from its contents.
+  const base = await opts.gh.get<{ base?: { ref?: string }; head?: { sha?: string } }>(`repos/${opts.gh.repo}/pulls/${opts.prNumber}`).catch(() => ({} as { base?: { ref?: string }; head?: { sha?: string } }));
+  const readAt = (ref: string | undefined) => async (file: string): Promise<string | null> => {
+    if (!ref) return null;
+    const r = await opts.gh.get<{ content?: string; encoding?: string }>(`repos/${opts.gh.repo}/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`).catch(() => null);
+    return r?.content ? Buffer.from(r.content, r.encoding === "base64" ? "base64" : "utf8").toString("utf8") : null;
+  };
+  const moves = changed.includes(BASELINES_PATH) ? await baselineChanges(changed, readAt(base.base?.ref), readAt(base.head?.sha)) : undefined;
+  const first = checkDiffPolicy(changed, which, policy, moves);
   if (first.ok) return first;
   // Work built on another pull request is compared with that pull request's branch, which can be behind the default
   // branch. A protected file that is exactly what the default branch already has is not this work's edit: merging it
   // changes nothing there. Only files the lock stopped are looked up, so the common case costs no extra requests.
-  const stopped = changed.filter((name) => !checkDiffPolicy([name], which, policy).ok);
+  const stopped = changed.filter((name) => !checkDiffPolicy([name], which, policy, moves).ok);
   const sameAsDefault = await filesSameAsDefaultBranch(opts.gh, opts.prNumber, files, stopped);
-  return checkDiffPolicy(changed.filter((name) => !sameAsDefault.has(name)), which, policy);
+  return checkDiffPolicy(changed.filter((name) => !sameAsDefault.has(name)), which, policy, moves);
 }
 
 async function filesSameAsDefaultBranch(gh: GitHub, prNumber: number, files: ChangedFile[], names: readonly string[]): Promise<ReadonlySet<string>> {
@@ -113,7 +122,8 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
       reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
     }
     reasons.push(...proseFailures);
-    const summary = ok ? "All of the factory's checks passed." : reasons.join("\n\n") || "One or more factory checks failed.";
+    const lockIn = staticRes.lowerable.length > 0 ? ` Old violations were cleared for ${staticRes.lowerable.map((r) => `\`${r}\``).join(", ")}. Run \`./.factory/bin/bsf baseline --lower\` to lock the gain in.` : "";
+    const summary = ok ? `All of the factory's checks passed.${lockIn}` : reasons.join("\n\n") || "One or more factory checks failed.";
     await postClearCheck(opts.gh, opts.headSha, ok, summary);
     return { ok, fastPath: false, summary };
   } finally {

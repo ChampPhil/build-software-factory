@@ -19,7 +19,7 @@ All guardrails live in one list: `.factory/guardrails/guardrails.yaml` (schema `
 
 They are listed from strongest to weakest. A rule should use the strongest kind that can check it.
 
-1. **Static** (`kind: static`). A command checks the code without running the app. Extra fields: `command`, `bad_example`, `good_example`. The command passes with exit code 0 and fails with anything else. Each command may run for 5 minutes. Use it for boundaries between modules, one way of doing a job, banned calls, and hygiene rules.
+1. **Static** (`kind: static`). A command checks the code without running the app. Extra fields: `command`, `bad_example`, `good_example`, and an optional `count_command` (see "Old violations" below). The command passes with exit code 0 and fails with anything else. Each command may run for 5 minutes. Use it for boundaries between modules, one way of doing a job, banned calls, and hygiene rules.
 2. **Formal** (`kind: formal`). A command proves a rule that must always hold, such as a state that can never be reached or a round trip that must give back the same value. Extra fields: `command`, `seeded_violation_command`, optional `time_limit_s` (default 300). The runner runs `command` and it must pass. It then runs `seeded_violation_command`, which plants a known bug and must **fail**. If the planted bug is not caught, the guardrail fails. A proof that cannot catch a bug does not count.
 3. **Runtime** (`kind: runtime`). A real behavior that the verifier must see on the running result. Extra field: `check`, a clear and observable statement. The blind verifier reads the runtime guardrails that match the changed files and exercises them. Runtime rules fit the repository: a command line tool gets commands and exit codes, a library gets real calls, a service gets real requests.
 4. **Prose** (`kind: prose`). A written rule that code cannot check, judged by a model. Extra field: `rule`, optional `bad_example` and `good_example`. The runner reads up to 30 changed files (4,000 characters of each, 64,000 in all) and asks the model named in `models.prose` for clear violations. If the answer cannot be read, even after one retry, the check fails. It is never counted as a pass.
@@ -56,7 +56,7 @@ Two habits keep a static rule honest. Give it a `bad_example` it must fail on an
 
 ## Who may change them
 
-Guardrail files are protected by the path policy in `.factory/definition/policy.yaml`. Product work and gardening may not change `.factory/guardrails/**`. Hardening may (it is allowed `guardrails:tighten`), and so may a reviewed change to the factory's own definition. The check does not compare old and new rules, so a person reviewing a hardening pull request is what makes sure a rule only got stricter.
+Guardrail files are protected by the path policy in `.factory/definition/policy.yaml`. Product work and gardening may not change `.factory/guardrails/**`. Hardening may (it is allowed `guardrails:tighten`), and so may a reviewed change to the factory's own definition. The one exception is `baselines.json`, which the policy check reads by its contents: any work may lower it, hardening may also add a new rule's old violations, and only the definition path may raise a number that is already there. The check does not compare old and new rules, so a person reviewing a hardening pull request is what makes sure a rule only got stricter.
 
 ## Where new rules come from
 
@@ -64,6 +64,14 @@ Guardrail files are protected by the path policy in `.factory/definition/policy.
 - **Hardening** turns corrections and failed runs into new rules. See [Self-Improvement](Self-Improvement.md).
 - **You** can ask the Chief of Staff for a rule. It proposes the edit and you review it. An entry with status `proposed` waits for a person to turn it `active` (the dashboard has a button for this).
 
-## Starting files
+## Old violations (the ratchet)
 
-Setup also installs `.factory/guardrails/baselines.json` and `.factory/guardrails/coverage.json`. They start with no data (no rules, zero floors). No runner command reads them today, so no rule counts or coverage floor is enforced from them. Do not rely on them.
+A new rule is sometimes broken by code that already exists. Instead of blocking everything, a static rule can say how to count its violations, and the old ones are written down.
+
+- **`count_command`** (optional, static rules only). It prints one violation per line as `path:line: message`. The `:line` is optional, and lines in any other shape are ignored. Exit code 0 (none found) and 1 (found some) are both normal. Any other exit code means the counter itself broke, and the rule fails rather than reading as clean. It runs from the repository root.
+- **`.factory/guardrails/baselines.json`** (`baselines/1`) holds, per rule id and per file, how many violations are allowed for now: `{ "rules": { "no-console": { "count": 5, "initial": 9, "recorded_at": "...", "by_file": { "src/a.ts": 3, "src/b.ts": 2 } } } }`. An empty `{ "rules": {} }` means nothing is recorded, and every rule is strict.
+- **The gate.** A rule that has both a `count_command` and an entry in `baselines.json` is counted instead of run for pass/fail. It fails when any file has more violations than its entry allows, or a file that is not listed has any. A rule without an entry is strict, exactly as before.
+- **Counts only go down.** When a factory run lowers a count, the same change lowers the entry. When a rule reaches zero its entry is removed and the rule is strict from then on. `Factory-Clear` on a pull request that cleared some old violations passes and says how to lock the gain in with `bsf baseline --lower`. Nothing ever raises an entry automatically.
+- **Writing it down.** `bsf baseline RULE...` (or `--all`) counts now and records the result. Setup uses it for rules the code already breaks, and hardening uses it for the rules it adds. `bsf baseline --lower` only ever lowers.
+
+`coverage.json` is also installed. It starts with zero floors and no runner command reads it, so no coverage floor is enforced from it.

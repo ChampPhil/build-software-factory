@@ -120,7 +120,7 @@ One page for the rules the code must keep. It reads one list, `.factory/guardrai
 
 - **Waiting for you:** proposed guardrails, with the rule, why, where it applies and where it came from. **Turn it on** asks the Chief of Staff to open a change for you to review.
 - **In force:** the active guardrails in four groups: "Checked on every change", "Proven by a checker", "Checked by using the app" and "Rules the code must live by". Each row shows the rule, where it applies, where it came from and how many old cases are left. **Remove** asks the Chief of Staff for a change to review.
-- **Old cases to clear:** what `baselines.json` still holds, by rule, with where they are and how many are left. The runner does not update this file itself, so it shows what setup or a person recorded. The number can only go down.
+- **Old cases to clear:** what `baselines.json` still holds, by rule: how many are left, how many there were when it was recorded, and which files they are in. The factory lowers these numbers itself as it clears them, and a rule that reaches zero leaves the list. When nothing is recorded, the section says "No old cases. Every rule is checked in full." The number can only go down.
 - **Coverage** (side panel): how much of the code is tested, the floor a change may not go below, the share its own new lines need, and how many of the allowed test skips are used.
 
 ## Spend

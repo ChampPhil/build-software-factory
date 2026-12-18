@@ -278,6 +278,8 @@ export interface BaselinesFile {
   readonly schema: string;
   readonly rules: Readonly<Record<string, {
     readonly count: number;
+    /** The count when the rule was first recorded, so progress can be shown. */
+    readonly initial?: number;
     readonly recorded_at?: string;
     readonly retired?: boolean;
     readonly native?: string;

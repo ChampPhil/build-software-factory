@@ -7,6 +7,8 @@ import {
   type ChatTurn,
   type GateSummary,
   type PausedInfo,
+  type Pipeline,
+  type PolicyConfig,
   type PipelineResultCard,
   type ProofMedia,
   type ProofMediaKind,
@@ -35,12 +37,14 @@ import type { WorkRunResult } from "./run-result.js";
 import {
   checkDiffPolicy,
   loadGuardrails,
+  ratchetBaselines,
   matchingRuntimeGuardrails,
   runFormalGuardrails,
   runProseGuardrails,
   runStaticGuardrails,
   scanDiffForSecrets,
 } from "../guardrails/engine.js";
+import { baselineChanges } from "../guardrails/baseline.js";
 import { deleteInboxRef, LivePublisher, pollInboxEnvelopes, reapStaleLiveRefs } from "../live/live-publisher.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { startQueuedRuns } from "./dispatch.js";
@@ -68,6 +72,16 @@ export interface WorkRunOptions {
 
 function gitOut(cwd: string, args: readonly string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }).trim();
+}
+
+function gitShowOrNull(cwd: string, rev: string, file: string): string | null {
+  try { return execFileSync("git", ["show", `${rev}:${file}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
+}
+
+/** The policy check, told how any change to the old-violations file moved what is allowed. */
+async function checkWorkPolicy(dir: string, changed: readonly string[], pipeline: Pipeline, policy: PolicyConfig, baseSha: string, headSha: string): Promise<ReturnType<typeof checkDiffPolicy>> {
+  const moves = await baselineChanges(changed, (f) => gitShowOrNull(dir, baseSha, f), (f) => gitShowOrNull(dir, headSha, f));
+  return checkDiffPolicy(changed, pipeline, policy, moves);
 }
 
 function classifyMediaKind(filename: string): ProofMediaKind {
@@ -493,6 +507,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
             };
           }
           if (status) {
+            // Old violations the work cleared are taken off the list, so they cannot come back.
+            await ratchetBaselines(wtDir, guardrails, supervisor.sandboxEnv, supervisor.secrets);
             gitOut(wtDir, ["add", "-A"]);
             gitOut(wtDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [candidate ${candidate}]`]);
           }
@@ -501,7 +517,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           const cDiffStat = gitOut(wtDir, ["diff", "--stat", `${baseSha}..${cSha}`]);
           const cDiff = gitOut(wtDir, ["diff", `${baseSha}..${cSha}`]);
 
-          const pol = checkDiffPolicy(cChanged, item.pipeline, policy);
+          const pol = await checkWorkPolicy(wtDir, cChanged, item.pipeline, policy, baseSha, cSha);
           const sec = scanDiffForSecrets(cDiff, forbiddenSecrets);
           if (!pol.ok || sec.length > 0) {
             return {
@@ -695,7 +711,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
           gitOut(opts.repoDir, ["add", "-A"]);
           gitOut(opts.repoDir, ["-c", "user.name=Software Factory", "-c", "user.email=factory@users.noreply.github.com", "commit", "-m", `factory(${item.pipeline}): ${item.title} [work so far, waiting for a usage limit]`]);
           const sofar = gitOut(opts.repoDir, ["diff", "--name-only", `${baseSha}..HEAD`]).split(/\r?\n/).filter(Boolean);
-          const unsafe = !checkDiffPolicy(sofar, item.pipeline, policy).ok || scanDiffForSecrets(gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]), forbiddenSecrets).length > 0;
+          const unsafe = !(await checkWorkPolicy(opts.repoDir, sofar, item.pipeline, policy, baseSha, "HEAD")).ok || scanDiffForSecrets(gitOut(opts.repoDir, ["diff", `${baseSha}..HEAD`]), forbiddenSecrets).length > 0;
           if (unsafe) { try { gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]); } catch { /* ignore */ } }
         }
         const note = pausedInfo?.reason_plain ?? blockedReason ?? "A usage limit stopped the work.";
@@ -745,6 +761,8 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
         continue;
       }
       if (statusOut) {
+        // Old violations the work cleared are taken off the list, so they cannot come back.
+        await ratchetBaselines(opts.repoDir, guardrails, supervisor.sandboxEnv, supervisor.secrets);
         gitOut(opts.repoDir, ["add", "-A"]);
         gitOut(opts.repoDir, [
           "-c", "user.name=Software Factory",
@@ -760,7 +778,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       live.setStage("Running the checks", attempt, maxAttempts, "check");
       await live.flush();
 
-      const policyCheck = checkDiffPolicy(changedFiles, item.pipeline, policy);
+      const policyCheck = await checkWorkPolicy(opts.repoDir, changedFiles, item.pipeline, policy, baseSha, candidateSha);
       const secretHits = scanDiffForSecrets(fullDiff, forbiddenSecrets);
       if (!policyCheck.ok || secretHits.length > 0) {
         try { gitOut(opts.repoDir, ["reset", "--hard", lastCleanSha]); } catch { /* ignore */ }

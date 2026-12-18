@@ -95,7 +95,7 @@ The skill writes a real set of rules, not a token one, into `.factory/guardrails
 
 ### 5. Bring the code to zero
 
-The factory starts clean. The skill fixes every violation of every kind before switching on.
+The factory starts clean. The skill fixes every violation of every kind before switching on. The exception is a static rule the code already breaks in many places and that has a `count_command`: its old violations can be recorded per file with `bsf baseline`, so only new ones fail, and each cleanup pull request lowers the record (`bsf baseline --lower`) until the rule is clear and strict.
 
 - **Small cleanup (20 files or fewer):** it all goes in the setup pull request, in separate commits: the factory files, a formatting commit (which can be listed in `.git-blame-ignore-revs`), and the fixes.
 - **Large cleanup (more than 20 files):** by default the skill lands the cleanup first as small pull requests off the default branch. Formatting comes first, then one rule or area at a time with at most 20 files each. Each one merges only when your own CI and `bsf check-local` pass. Then `factory/install` is rebased, so the setup pull request holds only the factory's files.

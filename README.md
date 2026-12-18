@@ -71,6 +71,8 @@ Rules live in `.factory/guardrails/guardrails.yaml` (`guardrails/2`), in four ki
 - **Runtime**: rules the verifier proves by using the running app.
 - **Prose**: written rules a model judges against the changed files.
 
+A rule the code already breaks can record its old violations per file, and the gate then fails only on new ones; the record can only go down, and a rule that reaches zero becomes strict.
+
 `GUARDRAILS.md` is generated from the same list, and `./.factory/bin/bsf check-local` runs them before you push, so your local agents and the cloud factory share one rulebook.
 
 Every second day, **hardening** reads the corrections people made (reviews that request changes on factory pull requests, and, if you turn it on, corrections said to a local coding tool across 21+ harnesses via `memex`) and the latest failed runs and turns the lessons that generalize into new guardrails. It is meant to add or tighten rules, and you review its pull request. The aim: each mistake is made once.

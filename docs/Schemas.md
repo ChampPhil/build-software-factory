@@ -147,12 +147,16 @@ Required: `schema`, `runs_on`, `setup`, `services`, `daemons`, `checks`, `env`, 
 
 | Kind | Extra required fields | Optional |
 | --- | --- | --- |
-| `static` | `command`, `bad_example`, `good_example` | |
+| `static` | `command`, `bad_example`, `good_example` | `count_command` |
 | `formal` | `command`, `seeded_violation_command` | `time_limit_s` |
 | `runtime` | `check` | |
 | `prose` | `rule` | `bad_example`, `good_example` |
 
-How each kind is checked is in [Guardrails](Guardrails.md). Setup also installs `baselines.json` (`baselines/1`) and `coverage.json` (`coverage/1`) next to it. They start with no data (no rules, zero floors) and no runner command reads them.
+How each kind is checked is in [Guardrails](Guardrails.md). Setup also installs `baselines.json` (`baselines/1`) and `coverage.json` (`coverage/1`) next to it.
+
+`baselines.json` is `{ schema: "baselines/1", rules: { <guardrail id>: { count, initial?, recorded_at?, by_file? } } }`. `by_file` maps a path to the number of old violations allowed there, and `count` is their sum. A rule with no `by_file` is held to the total. `initial` is the count when the rule was first recorded and never changes. The runner reads and lowers it, and `{ rules: {} }` is valid. `count_command` prints one violation per line as `path:line: message`. See [Guardrails](Guardrails.md).
+
+`coverage.json` starts with zero floors and no runner command reads it.
 
 ## Work item (`items/<id>.json`, `work-item/2`)
 

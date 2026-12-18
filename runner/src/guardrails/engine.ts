@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { minimatch } from "minimatch";
 import YAML from "yaml";
 import type {
+  BaselineRule,
+  BaselinesFile,
   FormalGuardrail,
   GuardrailEntry,
   GuardrailList,
@@ -13,7 +15,12 @@ import type {
   StaticGuardrail,
 } from "@bsf/shared";
 import { assertValid } from "../lib/schema.js";
+import type { BaselineChange } from "./baseline.js";
 import { runShellCommand } from "../sandbox/supervisor.js";
+import {
+  BASELINES_PATH, activeBaseline, emptyBaselines, judgeCounts, loadBaselines, parseCountOutput, recordedRule, writeBaselines,
+  type FileCounts,
+} from "./baseline.js";
 
 export function loadGuardrails(repoDir: string): GuardrailList {
   const file = join(repoDir, ".factory", "guardrails", "guardrails.yaml");
@@ -40,20 +47,142 @@ export interface GuardrailRunFailure {
   readonly detail: string;
 }
 
+type GateEnv = {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly secrets?: readonly string[];
+};
+
+/**
+ * Runs a rule's count command. Exit 0 (nothing found) and 1 (violations found) are normal. Anything else means
+ * the counter itself broke, which must never read as "no violations".
+ */
+async function countFor(
+  g: StaticGuardrail,
+  repoDir: string,
+  ctx: GateEnv,
+): Promise<{ readonly counts: FileCounts; readonly lines: readonly string[] } | { readonly broke: string }> {
+  const res = await runShellCommand(g.count_command!, { cwd: repoDir, env: ctx.env ?? {}, secrets: ctx.secrets ?? [], timeoutMs: 300_000 });
+  if (res.code !== 0 && res.code !== 1) {
+    return { broke: `The command that counts old violations did not run properly (exit ${res.code}): ${(res.stderr || res.stdout).trim().slice(0, 600)}` };
+  }
+  return { counts: parseCountOutput(res.stdout, repoDir), lines: res.stdout.split(/\r?\n/).filter((l) => l.trim() !== "") };
+}
+
 export async function runStaticGuardrails(
   repoDir: string,
   changedFiles: readonly string[],
   list: GuardrailList,
   env?: Readonly<Record<string, string>>,
   secrets?: readonly string[],
-): Promise<{ readonly ok: boolean; readonly ran: number; readonly failures: readonly GuardrailRunFailure[] }> {
+): Promise<{ readonly ok: boolean; readonly ran: number; readonly failures: readonly GuardrailRunFailure[]; readonly lowerable: readonly string[] }> {
   const matched = matchingGuardrails<StaticGuardrail>(list.guardrails, "static", changedFiles);
   const failures: GuardrailRunFailure[] = [];
+  const lowerable: string[] = [];
+  const ctx: GateEnv = { ...(env ? { env } : {}), ...(secrets ? { secrets } : {}) };
+  let baselines: BaselinesFile = emptyBaselines();
+  try {
+    baselines = loadBaselines(repoDir);
+  } catch (err) {
+    failures.push({ id: "baselines", title: "Old cases file", detail: err instanceof Error ? err.message : String(err) });
+  }
   for (const g of matched) {
+    const old = g.count_command !== undefined ? activeBaseline(baselines, g.id) : undefined;
+    if (old !== undefined) {
+      // A rule with old violations on record: it may keep them, but never add to them.
+      const got = await countFor(g, repoDir, ctx);
+      if ("broke" in got) { failures.push({ id: g.id, title: g.title, detail: got.broke }); continue; }
+      const verdict = judgeCounts(old, got.counts);
+      if (!verdict.ok) {
+        const where = verdict.rose.slice(0, 10).map((r) => `${r.file}: ${r.now} now, ${r.allowed} allowed`).join("\n");
+        const shown = got.lines.filter((l) => verdict.rose.some((r) => r.file === "(all files)" || normalizeCountedFile(l, repoDir) === r.file)).slice(0, 20).join("\n");
+        failures.push({
+          id: g.id,
+          title: g.title,
+          detail: `More violations than are allowed. The old ones may stay, but no new ones may be added.\n${where}${shown ? `\n${shown}` : ""}`,
+        });
+      } else if (verdict.canLower) lowerable.push(g.id);
+      continue;
+    }
     const res = await runShellCommand(g.command, { cwd: repoDir, env: env ?? {}, secrets: secrets ?? [], timeoutMs: 300_000 });
     if (res.code !== 0) failures.push({ id: g.id, title: g.title, detail: (res.stderr || res.stdout).trim().slice(0, 2000) });
   }
-  return { ok: failures.length === 0, ran: matched.length, failures };
+  return { ok: failures.length === 0, ran: matched.length, failures, lowerable };
+}
+
+function normalizeCountedFile(line: string, repoDir: string): string | null {
+  const only = parseCountOutput(line, repoDir);
+  return Object.keys(only)[0] ?? null;
+}
+
+/**
+ * Lowers the recorded old violations to what is left today, for every rule that dropped. A rule that reaches zero is
+ * removed, so it becomes strict. Never raises anything. Returns the rules it lowered. Rules that cannot be counted, or
+ * that are over their allowance, are left alone for the gate to report.
+ */
+export async function ratchetBaselines(
+  repoDir: string,
+  list: GuardrailList,
+  env?: Readonly<Record<string, string>>,
+  secrets?: readonly string[],
+): Promise<readonly string[]> {
+  let baselines: BaselinesFile;
+  try { baselines = loadBaselines(repoDir); } catch { return []; }
+  const ctx: GateEnv = { ...(env ? { env } : {}), ...(secrets ? { secrets } : {}) };
+  const rules: Record<string, BaselineRule> = { ...baselines.rules };
+  const lowered: string[] = [];
+  for (const g of list.guardrails) {
+    if (g.kind !== "static" || g.status !== "active" || g.count_command === undefined) continue;
+    const old = activeBaseline(baselines, g.id);
+    if (old === undefined) continue;
+    const got = await countFor(g, repoDir, ctx);
+    if ("broke" in got) continue;
+    const verdict = judgeCounts(old, got.counts);
+    if (!verdict.ok || !verdict.canLower) continue;
+    if (verdict.lowered === null) delete rules[g.id]; else rules[g.id] = verdict.lowered;
+    lowered.push(g.id);
+  }
+  if (lowered.length > 0) writeBaselines(repoDir, { schema: "baselines/1", rules });
+  return lowered;
+}
+
+/**
+ * Counts a rule's violations now and records them as the allowance. This is the way old violations are
+ * written down when a rule is added, so it may raise; the file is protected from every other path.
+ * With `lowerOnly` it never raises. A rule with nothing found is removed (it is strict).
+ */
+export async function recordBaseline(
+  repoDir: string,
+  list: GuardrailList,
+  ruleIds: readonly string[],
+  opts: { readonly lowerOnly?: boolean; readonly now?: Date; readonly env?: Readonly<Record<string, string>>; readonly secrets?: readonly string[] } = {},
+): Promise<readonly { readonly id: string; readonly count: number; readonly files: number }[]> {
+  const baselines = loadBaselines(repoDir);
+  const ctx: GateEnv = { ...(opts.env ? { env: opts.env } : {}), ...(opts.secrets ? { secrets: opts.secrets } : {}) };
+  const rules: Record<string, BaselineRule> = { ...baselines.rules };
+  const done: { id: string; count: number; files: number }[] = [];
+  for (const id of ruleIds) {
+    const g = list.guardrails.find((e) => e.id === id);
+    if (g === undefined) throw new Error(`There is no guardrail called "${id}".`);
+    if (g.kind !== "static" || g.count_command === undefined) {
+      throw new Error(`"${id}" cannot have old cases recorded. Only a static rule with a count_command can.`);
+    }
+    const got = await countFor(g, repoDir, ctx);
+    if ("broke" in got) throw new Error(got.broke);
+    const prev = activeBaseline(baselines, id);
+    if (opts.lowerOnly === true) {
+      if (prev === undefined) continue;
+      const verdict = judgeCounts(prev, got.counts);
+      if (!verdict.ok) throw new Error(`"${id}" has more violations than are allowed, so it is not lowered.`);
+      if (verdict.lowered === null) delete rules[id]; else rules[id] = verdict.lowered;
+      done.push({ id, count: verdict.lowered?.count ?? 0, files: Object.keys(verdict.lowered?.by_file ?? {}).length });
+      continue;
+    }
+    const rec = recordedRule(got.counts, prev, opts.now ?? new Date());
+    if (rec === null) delete rules[id]; else rules[id] = rec;
+    done.push({ id, count: rec?.count ?? 0, files: Object.keys(rec?.by_file ?? {}).length });
+  }
+  writeBaselines(repoDir, { schema: "baselines/1", rules });
+  return done;
 }
 
 export async function runFormalGuardrails(
@@ -271,6 +400,8 @@ export function checkDiffPolicy(
   changedFiles: readonly string[],
   pipeline: Pipeline,
   policy: PolicyConfig,
+  /** How each changed baselines file moved what is allowed. A baselines file not listed here counts as raising. */
+  baselineMoves?: ReadonlyMap<string, BaselineChange>,
 ): { readonly ok: boolean; readonly violations: readonly string[] } {
   const allowed = new Set(policy.pipelines[pipeline].may_change);
   const violations: string[] = [];
@@ -281,6 +412,16 @@ export function checkDiffPolicy(
     const isGuardrail = policy.paths.guardrails.some((p) => minimatch(file, p, { dot: true }));
     if (isDefinition) {
       if (!allowed.has("definition")) violations.push(`${file} is a factory definition file and cannot be changed by ${pipeline}.`);
+      continue;
+    }
+    if (isGuardrail && file === BASELINES_PATH) {
+      // Old violations may only go down. Lowering is open to all work. Adding a rule's old violations needs the
+      // hardening path, and raising what is allowed needs the full definition path.
+      const move = baselineMoves?.get(file) ?? "raising";
+      if (move === "lowering") continue;
+      if (move === "adding" ? !allowed.has("guardrails") && !allowed.has("guardrails:tighten") : !allowed.has("guardrails")) {
+        violations.push(`${file} lists the old violations a rule may keep. ${pipeline} may only lower it${move === "raising" ? ", and this change raises it" : ""}.`);
+      }
       continue;
     }
     if (isGuardrail) {

@@ -181,6 +181,12 @@ interface GuardrailBase {
 export interface StaticGuardrail extends GuardrailBase {
   readonly kind: "static";
   readonly command: string;
+  /**
+   * Optional. A command that prints one violation per line as `path:line: message`
+   * (the `:line` is optional). It lets old violations be recorded in baselines.json
+   * and only ever go down. A rule without it passes or fails on `command` alone.
+   */
+  readonly count_command?: string;
   readonly bad_example: string;
   readonly good_example: string;
 }
@@ -209,6 +215,27 @@ export type GuardrailEntry = StaticGuardrail | FormalGuardrail | RuntimeGuardrai
 export interface GuardrailList {
   readonly schema: "guardrails/2";
   readonly guardrails: readonly GuardrailEntry[];
+}
+
+/* ------------------------------------------------------------- baselines/1 */
+
+/** The violations a rule is allowed to still have, per file. They can only go down. */
+export interface BaselineRule {
+  /** All allowed violations of this rule. When `by_file` is present it is their sum. */
+  readonly count: number;
+  /** What `count` was when the rule was first baselined. Never changes, so progress can be shown. */
+  readonly initial?: number;
+  readonly recorded_at?: string;
+  readonly by_file?: Readonly<Record<string, number>>;
+  /** Older files may name the tool that counted. Not used by the gate. */
+  readonly native?: string;
+  /** Older files may mark a finished rule. A retired rule is strict. */
+  readonly retired?: boolean;
+}
+
+export interface BaselinesFile {
+  readonly schema: "baselines/1";
+  readonly rules: Readonly<Record<string, BaselineRule>>;
 }
 
 /* ------------------------------------------------------------------- chat/1 */
