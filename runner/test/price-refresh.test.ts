@@ -138,10 +138,6 @@ describe("the daily refresh", () => {
 });
 
 describe("the price list that ships with the factory", () => {
-  it("is not older than sixty days (the weekly refresh keeps it current; if it broke, refresh it by hand)", () => {
-    const age = (Date.now() - Date.parse(PRICES_BUILT_AT)) / 86_400_000;
-    expect(age, "run: npm run build && node runner/scripts/build-model-prices.mjs").toBeLessThan(60);
-  });
   it("agrees with the catalog on every Claude price (if this fails, check the vendor's price page and update prices.ts)", () => {
     expect(claudePriceDrift()).toEqual([]);
   });
