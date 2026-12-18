@@ -40,6 +40,7 @@ const READS: Record<string, (c: GitHubClient) => Promise<unknown>> = {
   canWrite: (c) => c.canWrite(),
   issue: (c) => c.issue(1),
   pullFiles: (c) => c.pullFiles(1),
+  pullReviews: (c) => c.pullReviews(1),
   lastRunOf: (c) => c.lastRunOf(1),
   pull: (c) => c.pull(1),
   checkRuns: (c) => c.checkRuns("abc"),

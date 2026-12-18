@@ -59,12 +59,29 @@
             "items": { "$ref": "#/$defs/chatAttachment" }
           },
           "pipeline_result": { "$ref": "#/$defs/pipelineResult" },
-          "proposed_definition_edit": { "$ref": "#/$defs/proposedDefinitionEdit" }
+          "proposed_definition_edit": { "$ref": "#/$defs/proposedDefinitionEdit" },
+          "operations": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/chatOperation" } }
         }
       }
     }
   },
   "$defs": {
+    "chatOperation": {
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "type": "string", "enum": ["comment", "request_changes", "steer", "approve_pr", "merge_pr", "stop_run", "drop_request", "retry_request", "resume_request", "rerun_checks"] },
+        "number": { "type": "integer", "minimum": 1 },
+        "pr": { "type": "integer", "minimum": 1 },
+        "body": { "type": "string" },
+        "run_id": { "$ref": "_common.json#/$defs/runId" },
+        "note": { "type": "string" },
+        "work_item": { "$ref": "_common.json#/$defs/workItemId" },
+        "why": { "type": "string" },
+        "method": { "type": "string", "enum": ["squash", "merge", "rebase"] }
+      }
+    },
     "chatAttachment": {
       "type": "object",
       "required": ["name", "mime", "size", "path", "kind"],
@@ -104,7 +121,8 @@
               "kind": { "type": "string", "enum": ["video", "image", "text", "json", "svg", "cast", "jsx"] },
               "path": { "type": "string", "minLength": 1 },
               "role": { "type": "string", "enum": ["builder", "verifier", "presenter"] },
-              "caption": { "type": "string" }
+              "caption": { "type": "string" },
+              "size": { "type": "integer", "minimum": 0 }
             }
           }
         }

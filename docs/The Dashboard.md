@@ -51,6 +51,10 @@ One more screen exists without a tab. `/env/` is where a person gives the sandbo
 
 The Chief of Staff conversation. A person types, attaches files (up to 25 MB per message), and the factory answers in the same column. Each message is written to a private ref in the repository and then the chat workflow is started to answer it. The answer streams in with the tools it used folded into one line, such as "Used 3 tools". When the conversation ends in a plan, the person can agree to it, or ask for changes. A request that is paused for a usage limit shows its paused card in the chat too.
 
+**Finished work** shows as one card: a headline that says what happened and what to do ("Done. PR #214 is ready to review."), the title, the pull request, the cost and time, and one line for the checks ("All 4 checks passed", with the single checks one tap away). The summary is shown as text, a few lines first with "Show more". Screenshots and recordings sit side by side as small pictures; logs and notes fold into one "n files" row with their sizes. An open pull request gets **Review the changes**, **Request changes** and **Merge** (merging asks once more); a request that did not finish gets **Try again**.
+
+**Actions from chat.** The Chief of Staff can do what the Requests and Runs pages do, when you ask in plain words: stop a run, drop or retry a request, carry on now instead of waiting for a usage limit, run failed checks again, comment on an issue or pull request (which is also how it answers a question a request is waiting on), ask for changes, approve, and merge. It only proposes them. Your browser does each one with your own GitHub sign-in, so the chat can never do more than those pages let you do. Comments, notes to a running job and change requests go out at once. Stopping, dropping, retrying, running checks again, approving and merging show a card with a button and wait for your tap; merging, dropping and stopping say they cannot be undone. A card shows what happened ("Merged #214") and a failed one offers **Try again**. A comment or a change request is marked, so the same one is never posted twice.
+
 ## Requests
 
 ### The list

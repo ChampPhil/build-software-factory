@@ -11,7 +11,7 @@
  * to GitHub, because the client given this fetch cannot reach GitHub.
  */
 
-import { demoLive, demoPausedRuns, demoTrajectory, withDemoPauses, withDemoRepairs } from "./demo-runs";
+import { demoLive, demoPausedRuns, demoTrajectory, withDemoFinished, withDemoPauses, withDemoRepairs } from "./demo-runs";
 import { HOSTILE_PR_BODY, HOSTILE_REPO, hostileFactory, hostilePullFiles, hostileWorkflowPath } from "./demo-hostile";
 
 export const DEMO_TOKEN = "demo-mode-no-token";
@@ -407,7 +407,7 @@ export function sampleFactory(
     issue(42, "[Feature] Filter order history by date", 26 * HOUR, "maya", "OWNER", ["factory:needs-info"]),
   ];
 
-  return { data: withDemoPauses(withDemoRepairs(data, now), now), dirs, repoFiles, live, comments, pulls, issues };
+  return { data: withDemoFinished(withDemoPauses(withDemoRepairs(data, now), now), now), dirs, repoFiles, live, comments, pulls, issues };
 }
 
 /** The pull request the demo shows in full: what the factory writes, and the change it made. */

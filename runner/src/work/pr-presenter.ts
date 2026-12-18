@@ -230,7 +230,7 @@ export function parsePresenterResponse(
     const filename = `presenter-${slug}.jsx`;
     const path = `runs/${opts.runId}/media/${filename}`;
     generatedJsx.push({ slug, title, filename, path, code });
-    generatedMedia.push({ name: filename, kind: "jsx", path, role: "presenter", caption: title });
+    generatedMedia.push({ name: filename, kind: "jsx", path, role: "presenter", caption: title, size: Buffer.byteLength(code) });
 
     const url = buildDashboardRunUrl(opts.dashboardUrl, opts.runId, filename);
     return `> **Interactive Visualization:** [${title} — Open in Dashboard →](${url})`;

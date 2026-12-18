@@ -555,6 +555,11 @@ export class GitHubClient {
     });
   }
 
+  /** The reviews on a pull request, so a review the chat already posted is not posted twice. */
+  async pullReviews(number: number): Promise<readonly { readonly body: string | null }[]> {
+    return this.get<readonly { readonly body: string | null }[]>(`repos/${this.auth.repo}/pulls/${number}/reviews?per_page=100`);
+  }
+
   async comment(issueOrPr: number, body: string): Promise<void> {
     await this.send("POST", `repos/${this.auth.repo}/issues/${issueOrPr}/comments`, { body });
   }
