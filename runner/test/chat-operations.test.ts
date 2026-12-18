@@ -84,3 +84,21 @@ describe("a chat turn that carries actions and sized proof still validates", () 
     expect(() => assertValid("chat", bad as never)).toThrow();
   });
 });
+
+describe("starting work from the chat", () => {
+  it("starts work even when the chief gave no title, naming it from its own first sentence", () => {
+    const r = parseChiefReply(fence({ action: "start_gardening", reply: "Starting a gardening run now. It will fix one typo in the README." }));
+    expect(r.launch).toMatchObject({ pipeline: "gardening", title: "Starting a gardening run now" });
+    expect(r.launch?.spec_markdown).toContain("fix one typo");
+  });
+  it("keeps the title and brief it was given", () => {
+    const r = parseChiefReply(fence({ action: "start_product_work", title: "Add a cap", spec_markdown: "Cap sign-ups.", reply: "ok" }));
+    expect(r.launch).toMatchObject({ pipeline: "product_work", title: "Add a cap", spec_markdown: "Cap sign-ups." });
+  });
+  it("never shows a raw action block when it cannot be used", () => {
+    const r = parseChiefReply(fence({ action: "format_disk", reply: "Done." }));
+    expect(r.reply).not.toContain("```");
+    expect(r.reply).not.toContain("format_disk\"");
+    expect(r.reply).toContain("I could not prepare that action");
+  });
+});

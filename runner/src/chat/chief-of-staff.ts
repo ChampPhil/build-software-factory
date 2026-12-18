@@ -450,17 +450,20 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
           },
         };
       }
-      if (typeof action === "string" && action.startsWith("start_") && typeof obj["title"] === "string") {
-        const map: Record<string, Pipeline> = {
-          start_product_work: "product_work", start_gardening: "gardening", start_hardening: "hardening",
-          start_conflict_fix: "conflict", start_definition_change: "definition",
-        };
+      const startPipelines: Record<string, Pipeline> = {
+        start_product_work: "product_work", start_gardening: "gardening", start_hardening: "hardening",
+        start_conflict_fix: "conflict", start_definition_change: "definition",
+      };
+      if (typeof action === "string" && Object.hasOwn(startPipelines, action)) {
+        // The title and the brief are helpful but not worth refusing to start over: a short request such as "fix one
+        // typo" is a whole request. Without them, the reply's first sentence names the work.
+        const title = typeof obj["title"] === "string" && obj["title"].trim() !== "" ? obj["title"].trim() : titleFromReply(reply);
         return {
           reply,
           launch: {
-            pipeline: map[action] ?? "product_work",
-            title: obj["title"],
-            spec_markdown: typeof obj["spec_markdown"] === "string" ? obj["spec_markdown"] : obj["title"],
+            pipeline: startPipelines[action]!,
+            title,
+            spec_markdown: typeof obj["spec_markdown"] === "string" && obj["spec_markdown"].trim() !== "" ? obj["spec_markdown"] : reply || title,
             candidates: obj["candidates"] === 2 ? 2 : 1,
           },
         };
@@ -495,9 +498,21 @@ export function parseChiefReply(rawText: string): ParsedChiefAction {
           };
         }
       }
+      // A block that names an action this code cannot use is never shown to the person as raw JSON.
+      if (typeof action === "string") {
+        const said = rawText.replace(fenced[0], "").trim();
+        return { reply: `${said || reply}\n\n> I could not prepare that action (\`${action.slice(0, 40)}\`). Please say it again, or use the Requests and Runs pages.`.trim() };
+      }
     } catch { /* plain markdown */ }
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
+}
+
+/** A short title for work the chief started without naming it: the reply's first sentence, plain, at most 80 characters. */
+function titleFromReply(reply: string): string {
+  const first = (reply.split(/(?<=[.!?])\s|\n/)[0] ?? "").replace(/[*_`#>]/g, "").trim().replace(/\.$/, "");
+  const short = first.length > 80 ? `${first.slice(0, 77).replace(/\s+\S*$/, "")}...` : first;
+  return short === "" ? "Work requested in chat" : short;
 }
 
 /**
