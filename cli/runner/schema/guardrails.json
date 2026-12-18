@@ -23,6 +23,7 @@
               "why": { "type": "string", "minLength": 1 },
               "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
               "command": { "type": "string", "minLength": 1 },
+              "count_command": { "type": "string", "minLength": 1, "description": "Optional. Prints one violation per line as path:line: message (the :line is optional). Lets old violations be recorded in baselines.json and only ever go down." },
               "bad_example": { "type": "string", "minLength": 1 },
               "good_example": { "type": "string", "minLength": 1 },
               "origin": { "type": "string" }

@@ -99,11 +99,14 @@ export default function Guardrails() {
             ))}
           </section>
 
-          {oldRules.length > 0 && (
-            <section>
-              <h2 className="sect">
-                Old cases to clear <span className="muted">{plural(oldLeft, "case")} left</span>
-              </h2>
+          <section>
+            <h2 className="sect">
+              Old cases to clear {oldRules.length > 0 && <span className="muted">{plural(oldLeft, "case")} left</span>}
+            </h2>
+            {oldRules.length === 0 ? (
+              <EmptyState title="No old cases.">Every rule is checked in full. When a new rule is broken by code that already exists, the places are listed here, and the factory takes them off as it fixes them.</EmptyState>
+            ) : (
+              <>
               <div className="table rules-t" role="table" aria-label="Old cases to clear">
                 <div className="tr th" role="row">
                   <span role="columnheader">Rule</span>
@@ -125,13 +128,17 @@ export default function Guardrails() {
                           : "Spread across the codebase."}
                     </span>
                     <span role="cell">{r.native ?? "the factory"}</span>
-                    <span role="cell" className="r">{r.retired === true ? 0 : r.count}</span>
+                    <span role="cell" className="r">
+                      {r.retired === true ? 0 : r.count}
+                      {r.initial !== undefined && r.initial > (r.retired === true ? 0 : r.count) && <small>down from {r.initial}</small>}
+                    </span>
                   </div>
                 ))}
               </div>
-              <p className="muted small">Old cases are the places that already broke a rule when it went in. Nightly upkeep clears some, and the number can only go down.</p>
-            </section>
-          )}
+              <p className="muted small">Old cases are the places that already broke a rule when it went in. They may stay for now, but no new ones may be added. The factory takes them off this list as it fixes them, and a rule with none left is checked in full.</p>
+              </>
+            )}
+          </section>
 
         </div>
 

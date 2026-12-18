@@ -19,7 +19,8 @@ import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/inde
 import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
 import { planOutput, planSandbox } from "./sandbox/plan.js";
 import { jobForCron, runScheduleJob, sandboxFilesTouched, type ScheduleJob } from "./commands/schedule.js";
-import { loadGuardrails, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
+import { loadBaselines } from "./guardrails/baseline.js";
+import { loadGuardrails, recordBaseline, runFormalGuardrails, runProseGuardrails, runStaticGuardrails, writeGuardrailsWithCopy } from "./guardrails/engine.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "./sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "./state/store.js";
 import { readIssueEvent } from "./chat/issue-event.js";
@@ -118,6 +119,7 @@ function printHelp(): void {
       "  bsf schedule [--job garden|harden|upgrade|sandbox|resume|all] [--cron \"TIME\"] [--default-branch NAME]",
       "  bsf sandbox checks|setup|prove|touched [--repo-path DIR] [--before SHA]",
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
+      "  bsf baseline RULE... | --all [--lower] [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf schema-surface [--check|--freeze]",
       "  bsf doctor",
@@ -205,6 +207,26 @@ async function main(): Promise<number> {
         return r.ok ? 0 : 1;
       }
       throw new Error(`Unknown guardrails subcommand: ${sub}`);
+    }
+
+    case "baseline": {
+      // Writes down the old violations a rule already has, so only new ones fail. `--lower` only ever takes things off.
+      const list = loadGuardrails(repoDir);
+      const lowerOnly = flags["lower"] === true;
+      const named = positionals.slice(1);
+      const counted = list.guardrails.filter((g) => g.kind === "static" && g.status === "active" && g.count_command !== undefined).map((g) => g.id);
+      const ids = lowerOnly && named.length === 0 && flags["all"] !== true
+        ? counted.filter((id) => loadBaselines(repoDir).rules[id] !== undefined)
+        : flags["all"] === true ? counted : named;
+      if (ids.length === 0) {
+        process.stdout.write(lowerOnly ? "No rule has old violations on record, so nothing to lower.\n" : "Name a rule, or pass --all.\n");
+        return lowerOnly ? 0 : 1;
+      }
+      const done = await recordBaseline(repoDir, list, ids, { lowerOnly });
+      for (const d of done) {
+        process.stdout.write(d.count === 0 ? `${d.id}: no old violations left, so the rule is strict.\n` : `${d.id}: ${d.count} old violation${d.count === 1 ? "" : "s"} in ${d.files} file${d.files === 1 ? "" : "s"} recorded. They may stay, but no new ones may be added.\n`);
+      }
+      return 0;
     }
 
     case "sandbox": {

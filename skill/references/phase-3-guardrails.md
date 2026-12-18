@@ -32,6 +32,7 @@ Deterministic rules checked by code without running the app. Write small, fast, 
 - **Dominant pattern enforcement:** single config loader, single HTTP/LLM/DB client, structured logging, typed error envelopes, consistent date/money/serialization helpers.
 - **Safety & hygiene:** zero blanket lint/type suppressions (`eslint-disable`, `# noqa`, `@ts-ignore`, `// nolint`), banned dangerous calls (`eval`, raw unparameterized SQL, hardcoded secrets/URLs), no dead/legacy paths, schema/doc/README completeness, public API export boundaries, file-size/complexity budgets.
 - **Required fields:** `id`, `kind: "static"`, `status: "active"`, `title`, `why`, `paths` (glob array), `command`, `bad_example`, `good_example`.
+- **Optional `count_command`:** a command that prints one violation per line as `path:line: message` (the `:line` is optional; exit 0 or 1 are both normal). Add it to a rule the code already breaks in many places, so the old violations can be recorded and only new ones fail (see Phase 4). Most linters can print this with a "compact" or "unix" output format. A rule without `count_command` stays strict: its `command` must exit 0.
 
 ### B. Formal (`kind: "formal"`) — Prove Every Critical Invariant
 Executable invariant proofs (property-based tests, fuzz/model checks, exhaustive state-machine verifiers, contract/round-trip proofs, isolation proofs) covering **every critical invariant** in the repository — not just one token check:

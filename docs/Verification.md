@@ -6,7 +6,7 @@ A change is "cleared" when it has passed every check the factory has for it. The
 
 1. **Builder** makes the change in a scratch copy of the repository and runs the recipe's fast checks as it goes.
 2. **Gates** run on the result, in order (`runner/src/guardrails/engine.ts`):
-   - **Static**: commands that read the code without running the app. A rule passes when its command exits with 0. Setup brings the code to zero violations before the factory is switched on, so a failure is a new problem.
+   - **Static**: commands that read the code without running the app. A rule passes when its command exits with 0. A rule that also has a `count_command` and an entry in `baselines.json` passes while no file has more violations than that entry allows, so old violations may stay and only new ones fail. The entries only ever go down; see [Guardrails](Guardrails.md). Setup brings every other rule to zero violations before the factory is switched on, so a failure is a new problem.
    - **Formal**: rules that run a specification or a stronger check, when the changed files are ones it covers.
    - **Prose**: written rules a model judges against the changed files.
    - **Runtime** rules are not run here. They are given to the verifier, which proves them by using the running app.

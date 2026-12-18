@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Old violations can only go down (the baseline ratchet).** A static rule may add a `count_command` that prints `path:line: message` per line. `bsf baseline RULE` records the violations the code already has, per file, in `baselines.json`, and from then on the gate fails only when a file gets more than it is allowed or a new file breaks the rule. Every factory run lowers the record to what it cleared, and a rule that reaches zero becomes strict. The policy check reads `baselines.json` by its contents: any work may lower it, hardening may add a new rule's old violations, and only the definition path may raise a number. Setup's cleanup and hardening use it, and the dashboard's "Old cases to clear" shows real counts and progress.
 - **Usage limits pause the work.** A limit on Claude, Codex, Copilot or Antigravity now waits and resumes by itself (new hourly job, `mode: resume`), instead of blocking. Optional `paused` field on work items; run outcome `paused`.
 - **Live sandbox steps.** One plain live line per recipe item, with retries and a heartbeat. "Test machine" is now "sandbox" everywhere.
 - **Stacked pull requests.** Work built on an unmerged pull request opens against that branch and says so; it moves to the default branch when the lower one merges or closes.

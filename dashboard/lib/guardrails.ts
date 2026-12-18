@@ -124,10 +124,11 @@ export function scopeWords(g: Pick<GuardrailEntry, "kind" | "scope">): string {
   return `${g.kind === "runtime" ? "Parts of the app" : "Files"}: ${shown}${more}`;
 }
 
-/** How many old violations of a rule are still to be cleared. Null when no record names that rule. */
-export function oldCasesFor(g: Pick<GuardrailEntry, "toolRule">, baselines: BaselinesFile | null): number | null {
-  if (g.toolRule === null || baselines === null) return null;
-  const r = baselines.rules[g.toolRule];
+/** How many old violations of a rule are still to be cleared. The record is found by the tool's rule name, or else by the rule's own id. Null when no record names that rule. */
+export function oldCasesFor(g: { readonly id?: string; readonly toolRule: string | null }, baselines: BaselinesFile | null): number | null {
+  const key = g.toolRule ?? g.id ?? null;
+  if (key === null || baselines === null) return null;
+  const r = baselines.rules[key];
   return r === undefined ? null : r.retired === true ? 0 : r.count;
 }
 

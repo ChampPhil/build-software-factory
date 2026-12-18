@@ -316,10 +316,10 @@ export function sampleFactory(
     ".factory/guardrails/baselines.json": {
       schema: "baselines/1",
       rules: {
-        "money/no-raw-rounding": { count: 3, recorded_at: at(2 * DAY), native: "eslint" },
-        "no-console-log": { count: 4, recorded_at: at(20 * DAY), native: "eslint" },
-        "no-any": { count: 11, recorded_at: at(20 * DAY), by_file: { "src/cart.ts": 6, "src/search.ts": 5 }, native: "typescript-eslint" },
-        "no-floating-promises": { count: 0, recorded_at: at(20 * DAY), retired: true, native: "typescript-eslint" },
+        "money/no-raw-rounding": { count: 3, initial: 3, recorded_at: at(2 * DAY), native: "eslint" },
+        "no-console-log": { count: 4, initial: 9, recorded_at: at(20 * DAY), native: "eslint" },
+        "no-any": { count: 11, initial: 32, recorded_at: at(20 * DAY), by_file: { "src/cart.ts": 6, "src/search.ts": 5 }, native: "typescript-eslint" },
+        "no-floating-promises": { count: 0, initial: 6, recorded_at: at(20 * DAY), retired: true, native: "typescript-eslint" },
       },
     },
     ".factory/guardrails/coverage.json": { schema: "coverage/1", high_pct: 86, floor_pct: 78, tolerance_pts: 1, diff_min_pct: 80, skips: { count: 2, cap: 10 } },
