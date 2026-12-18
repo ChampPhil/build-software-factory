@@ -2,7 +2,7 @@
 
 **Point it at any GitHub repository. Describe what you want in plain words. Wake up to a pull request that already ran, was tested by a second agent that never saw how it was built, and comes with screenshots and video as proof.**
 
-It runs inside your own repository, on your own GitHub Actions, with the coding tool you already pay for. There is no server of ours in the middle, no new account, and no agent that ever holds your GitHub or app secrets.
+It runs inside your own repository, on your own GitHub Actions, with the coding tool you already pay for. There is no server of ours in the middle and no new account. No agent ever holds your app's secrets, and none holds your GitHub write access (the one exception: GitHub Copilot on an organization repository uses the run's own GitHub token).
 
 ```bash
 npx build-software-factory init
@@ -24,8 +24,8 @@ flowchart LR
   E --> F[Pull request<br/>Factory-Clear ✓]
 ```
 
-- **One builder, or a tournament.** Run `1× Standard`, or `2× Tournament` where two builders race and the verifier picks the better result.
-- **A verifier that can't be talked into it.** It starts the app from a fresh copy of the finished change, has never seen the builder's reasoning, and passes or fails with evidence.
+- **One builder, or a tournament.** Run `1× Standard`, or `2× Tournament` where two builders race and the better result goes forward (the verifier judges when both pass the checks).
+- **A verifier that can't be talked into it.** It restarts the app on the committed change, works in a clean checkout of it, has never seen the builder's reasoning, and passes or fails with evidence.
 - **Proof, not promises.** The pull request carries screenshots and video of the change working, in plain English a non-engineer can read.
 - **Keeps trying.** On a failure the builder gets the reasons and goes again (3 attempts by default), then stops and tells you in one sentence what is wrong and what to do.
 - **Watch it think.** The dashboard shows every step live: the sandbox starting, each tool the agent runs, and, with Claude Code, short summaries of what it is thinking. Afterwards, *What the agents did* opens any agent's full trail, try by try.
@@ -40,7 +40,7 @@ The one file that makes this true is the **sandbox recipe**, `.factory/sandbox/s
 |---|---|
 | `runs_on` | The machine to use (`ubuntu-latest`, a self-hosted GPU runner, anything) |
 | `setup` | Commands that install what the repo needs |
-| `services` | `0..N` helpers, such as a database, started in Docker and checked for readiness |
+| `services` | `0..N` helpers, such as a database, started in Docker (or as a command) and checked for readiness |
 | `daemons` | `0..N` long-running processes of the app itself |
 | `checks` | The commands that prove the repo is healthy |
 | `env` | Settings, as literal test values or named secrets |
@@ -55,10 +55,10 @@ A setup agent writes the recipe by reading your repo, then **proves it for real*
 | Tool | Signs in with |
 |---|---|
 | **Claude Code** | Pro/Max subscription, or an API key |
-| **OpenAI Codex** | ChatGPT Plus/Pro, or an API key |
+| **OpenAI Codex** | A ChatGPT subscription, or an API key |
 | **GitHub Copilot** | The built-in `GITHUB_TOKEN` in an organization that pays for Copilot, or a fine-grained token |
 | **Google Antigravity** | Google AI Pro (self-hosted), or `GEMINI_API_KEY` |
-| **16+ providers** via OpenCode | OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Bedrock, Vertex, Azure, any OpenAI-compatible endpoint |
+| **12 more providers** via OpenCode | OpenRouter, xAI, DeepSeek, Mistral, Groq, Together, Fireworks, Cerebras, Bedrock, Vertex, Azure, any OpenAI-compatible endpoint |
 
 On a subscription the dashboard says **Included** instead of showing dollars, and dollar limits never stop a run.
 
@@ -73,14 +73,14 @@ Rules live in `.factory/guardrails/guardrails.yaml` (`guardrails/2`), in four ki
 
 `GUARDRAILS.md` is generated from the same list, and `./.factory/bin/bsf check-local` runs them before you push, so your local agents and the cloud factory share one rulebook.
 
-Every second day, **hardening** reads the corrections people made (review comments, requested changes, fixes they pushed, and corrections said to a local coding tool across 21+ harnesses via `memex`) and turns the lessons that generalize into new guardrails. It may add or tighten rules. It can never weaken one. Each mistake is made once.
+Every second day, **hardening** reads the corrections people made (reviews that request changes on factory pull requests, and, if you turn it on, corrections said to a local coding tool across 21+ harnesses via `memex`) and the latest failed runs and turns the lessons that generalize into new guardrails. It is meant to add or tighten rules, and you review its pull request. The aim: each mistake is made once.
 
 ## Secure by construction
 
-- **Agents never hold your secrets.** No GitHub token and no app credential. With Claude Code, not even the model key: the agent talks to a small local server that holds it. The runner runs each agent in a scratch copy with a cleaned environment, and pushes and opens pull requests only after the work is checked. Anything shown back to an agent has secret values replaced with `[redacted]`.
+- **Agents never hold your secrets.** No GitHub token and no app credential. With Claude Code, not even the model key: the agent talks to a small local server that holds it. The runner runs each agent in a scratch copy with a cleaned environment, and pushes and opens pull requests only after the work is checked. Command output shown to an agent has secret values replaced with `[redacted]`.
 - **A hard spending stop, not an estimate.** With Claude Code on an API key, every request is priced from the usage the model company reports and refused once the allowance is spent. A monthly budget and a per-item budget are settings you can change on the dashboard. On a subscription nothing is billed per request, so the dashboard says **Included**.
-- **The factory can't rewrite its own rules.** A `policy` check, always loaded from the default branch, refuses any change to protected files by an agent pipeline. Only the definition pipeline may touch the factory's settings, and a person merges it.
-- **Outsiders get nothing.** Only owners, members and collaborators with write access can start work. A pull request from a fork is never run next to your secrets.
+- **The factory can't rewrite its own rules.** A `policy` check, always loaded from the default branch, refuses any change to protected files by an agent pipeline. Only the definition pipeline may touch the factory's settings, and a person merges it unless you switch on auto-merge for that pipeline.
+- **Outsiders get nothing.** Only owners, members and collaborators can start work. A pull request from a fork is never run next to your secrets.
 
 ## Built for real life
 
@@ -110,7 +110,7 @@ State lives in your repository as hidden refs (`refs/factory/data` for records, 
 - **Chat**: talk to the Chief of Staff, review the proposed spec, approve it, or steer a running builder mid-flight.
 - **Requests**: every request, where it is, what needs you. One request has its conversation, its pull request (the PR's own text, live checks, diff, merge bar), its runs and its activity.
 - **Runs**: what ran, how long it took and what it cost, with the agents' full trails.
-- **Guardrails**, **Spend**, **Factory**: the rules in force, the budget, and every setting, workflow and person, all editable in place.
+- **Guardrails**, **Spend**, **Factory**: the rules in force (turn one on or remove one through the Chief of Staff), the budget, and every setting, workflow and person. Settings are editable in place.
 
 It works on a phone: every page is checked at 360, 390 and 412 pixels, in light and dark, on every change.
 
@@ -124,7 +124,7 @@ npx build-software-factory connect
 npx build-software-factory setup-app --repo owner/name
 ```
 
-`init` copies the factory into your repo on a new branch (never your default branch), `connect` links the coding tool you run, and `setup-app` creates the repository's GitHub App in one click.
+`init` copies the factory into your repo (when you are on your default branch it first makes a new branch, so it never writes there), `connect` links the coding tool you run, and `setup-app` creates the repository's GitHub App in one click.
 
 **Option 2: the setup skill (pure Markdown, no bundled code)**
 
@@ -165,7 +165,7 @@ npm test
 npm -w @bsf/dashboard run build
 ```
 
-After changing the runner or the templates, rebuild the installed copy with `npm -w @bsf/runner run bundle` and `npm run bundle:cli`; CI fails if it is stale. See [CONTRIBUTING](CONTRIBUTING.md) for adding rule packs and harness adapters, and [AGENTS.md](AGENTS.md) for the three properties every change must keep: **defined in code, integrable with any repository, and secure**.
+After changing the runner or the templates, rebuild the installed copy with `npm -w @bsf/runner run bundle` and `npm run bundle:cli`; CI fails if it is stale. See [CONTRIBUTING](CONTRIBUTING.md) for adding harness adapters and guardrails, and [AGENTS.md](AGENTS.md) for the three properties every change must keep: **defined in code, integrable with any repository, and secure**.
 
 ## License
 

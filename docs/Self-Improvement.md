@@ -1,6 +1,6 @@
 # Self-Improvement
 
-The factory writes down what it does and what people correct. Every second day it reads the new corrections and failures and turns the ones that repeat into guardrails. It never rewrites its own definition by itself. A person approves that.
+The factory writes down what it does and what people correct. Every second day it reads the new corrections and failures and turns the ones that repeat into guardrails. It never rewrites its own settings by itself. A person approves that.
 
 There are two parts: recording, which is always on, and hardening, which runs on a schedule.
 
@@ -52,7 +52,9 @@ You can also ask for hardening yourself: tell the Chief of Staff what you want p
 
 ## Changing the factory itself
 
-Changes to the factory's definition (its settings, policy, prompts, sandbox recipe and guardrails) come only from a person's request through the Chief of Staff. It proposes the edit, and the edit opens a pull request in the `definition` pipeline. That pipeline's auto-merge starts off. Nothing the schedule does edits these files.
+Changes to the factory's settings and policy come from a person. They use the dashboard's settings, or they ask the Chief of Staff. The Chief of Staff proposes the edit, and the edit opens a pull request in the `definition` pipeline. It can also propose edits to the prompts, the sandbox recipe and the guardrails. That pipeline's auto-merge starts off.
+
+Only three scheduled jobs write to the factory's own files. Hardening changes guardrails. The daily sandbox check starts a repair run that fixes the sandbox recipe when it will not start. The daily upgrade replaces the factory's own files with exactly what a release ships.
 
 ## What is not there
 

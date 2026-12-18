@@ -152,7 +152,7 @@ Required: `schema`, `runs_on`, `setup`, `services`, `daemons`, `checks`, `env`, 
 | `runtime` | `check` | |
 | `prose` | `rule` | `bad_example`, `good_example` |
 
-How each kind is checked is in [Guardrails](Guardrails.md). Setup also installs `baselines.json` (`baselines/1`) and `coverage.json` (`coverage/1`) next to it. They start empty and no runner command reads them.
+How each kind is checked is in [Guardrails](Guardrails.md). Setup also installs `baselines.json` (`baselines/1`) and `coverage.json` (`coverage/1`) next to it. They start with no data (no rules, zero floors) and no runner command reads them.
 
 ## Work item (`items/<id>.json`, `work-item/2`)
 
@@ -217,7 +217,7 @@ While a run or chat is going, the runner writes one small file to `refs/factory/
 
 ## Chat (`chats/<id>.json`, `chat/1`)
 
-A conversation: `id`, `title`, optional `issue`, times, `spent_usd` and `turns`. A turn has `role` (`user` or `assistant`), `actor`, `at` and `text`. It may carry a `proposed_spec` (`pipeline`, `title`, `spec_markdown`, optional `candidates`), a `proposed_definition_edit`, a `launched_work_item`, attachments and a `pipeline_result` card.
+A conversation: `id`, `title`, optional `issue`, `created_at`, `updated_at`, `spent_usd` and `turns`. A turn has `id`, `role` (`user` or `assistant`), `actor`, `at` and `text`. It may carry a `proposed_spec` (`version`, `pipeline`, `title`, `spec_markdown`, optional `candidates`), a `proposed_definition_edit`, a `launched_work_item`, attachments and a `pipeline_result` card.
 
 Messages sent by the dashboard to a running chat or run travel as short-lived envelopes on `refs/factory/inbox/…` refs. Their kinds are `chat_turn`, `steer`, `approve`, `apply_definition_edit` and `drop`.
 
