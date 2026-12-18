@@ -623,8 +623,6 @@ function PipelineResultView({
   const headline = resultHeadline(result, status, paused === true);
   const { seen, files } = groupProof(result.media);
   const summary = useMemo(() => clampSummary(result.summary), [result.summary]);
-  const [moreSummary, setMoreSummary] = useState(false);
-  const [moreChecks, setMoreChecks] = useState(false);
   const [asking, setAsking] = useState<"merge" | "changes" | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -669,22 +667,12 @@ function PipelineResultView({
 
       <div className={`chat-checks tone-${checks.tone}`}>
         <span className="chat-checks-line">{checks.tone === "pass" ? <Check size={14} /> : checks.tone === "fail" ? <X size={14} /> : null}{checks.line}</span>
-        {checks.each.length > 1 && (
-          <button type="button" className="link small" aria-expanded={moreChecks} onClick={() => setMoreChecks((m) => !m)}>{moreChecks ? "Hide" : "Details"}</button>
-        )}
+        <Link href={`/request/?id=${encodeURIComponent(result.work_item_id)}${result.pr ? "&tab=pr" : ""}`} className="link small">Details</Link>
       </div>
-      {moreChecks && (
-        <div className="chat-gate-row">
-          {checks.each.map((c) => <span key={c.label} className={`chat-gate g-${c.tone}`}>{c.label}: {c.result}</span>)}
-        </div>
-      )}
 
       {result.summary.trim() !== "" && (
         <div className="chat-result-summary">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{moreSummary ? result.summary : summary.short}</ReactMarkdown>
-          {summary.more && (
-            <button type="button" className="link small" onClick={() => setMoreSummary((m) => !m)}>{moreSummary ? "Show less" : "Show more"}</button>
-          )}
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{summary.more ? `${summary.short} …` : summary.short}</ReactMarkdown>
         </div>
       )}
 
