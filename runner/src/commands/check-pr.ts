@@ -8,6 +8,7 @@ import { hasHarnessAuth, resolveHarness } from "../harness/index.js";
 import { loadSandboxRecipe, parseSandboxSecretsEnv, SandboxSupervisor } from "../sandbox/supervisor.js";
 import { FactoryStore, loadFactoryConfig, loadPolicyConfig } from "../state/store.js";
 import { ulid } from "../lib/ids.js";
+import { failureExcerpt } from "../lib/failure-excerpt.js";
 import { dispatchOrQueue } from "../work/dispatch.js";
 
 const KNOWN_PIPELINES: ReadonlySet<string> = new Set(["product_work", "gardening", "hardening", "definition", "conflict"]);
@@ -116,7 +117,7 @@ export async function runCheckPrClear(opts: { readonly gh: GitHub; readonly repo
     const ok = checks.ok && staticRes.ok && formalRes.ok && proseOk;
     const reasons: string[] = [];
     for (const r of checks.results.filter((x) => x.result.code !== 0)) {
-      reasons.push(`Check \`${r.check.name}\` failed: ${(r.result.stderr || r.result.stdout).slice(0, 400)}`);
+      reasons.push(`Check \`${r.check.name}\` failed:\n\`\`\`\n${failureExcerpt(r.result, 1800)}\n\`\`\``);
     }
     for (const f of [...staticRes.failures, ...formalRes.failures]) {
       reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);

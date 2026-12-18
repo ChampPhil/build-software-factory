@@ -26497,6 +26497,16 @@ async function runSandboxRepairItem(opts) {
   }
 }
 
+// src/lib/failure-excerpt.ts
+function failureExcerpt(result, max) {
+  const all = [result.stdout.trim(), result.stderr.trim()].filter((t) => t !== "").join("\n");
+  if (all.length <= max) return all;
+  const tail = all.slice(-max);
+  const firstBreak = tail.indexOf("\n");
+  return `\u2026
+${firstBreak > 0 && firstBreak < tail.length / 2 ? tail.slice(firstBreak + 1) : tail}`;
+}
+
 // src/work/dispatch.ts
 var SLOT_WAIT_NOTE = "Waiting for a free slot. It starts by itself as soon as another run finishes.";
 var RUNNING_STALE_MS = 3 * 60 * 6e4;
@@ -27634,7 +27644,7 @@ ${cEnvSheet}`;
           const detOk = cStaticOk && cFormal.ok && cProse.ok;
           const fails = [];
           for (const r of cChecks.results.filter((x) => x.result.code !== 0)) fails.push(`Check \`${r.check.name}\` failed:
-${(r.result.stderr || r.result.stdout).slice(0, 1e3)}`);
+${failureExcerpt(r.result, 1800)}`);
           for (const f of [...cStatic.failures, ...cFormal.failures, ...cProse.failures]) fails.push(`Guardrail \`${f.id}\`: ${f.detail}`);
           return {
             outcome: {
@@ -27956,7 +27966,7 @@ ${feedbackForNextAttempt}`,
         const failLines = [];
         for (const r of checksRes.results.filter((x) => x.result.code !== 0)) {
           failLines.push(`Check \`${r.check.name}\` failed:
-${(r.result.stderr || r.result.stdout).slice(0, 1500)}`);
+${failureExcerpt(r.result, 2500)}`);
         }
         for (const f of [...staticGr.failures, ...formalGr.failures, ...proseGr.failures]) {
           failLines.push(`Guardrail \`${f.id}\` (${f.title}):
@@ -30289,7 +30299,10 @@ async function runCheckPrClear(opts) {
     const ok2 = checks.ok && staticRes.ok && formalRes.ok && proseOk;
     const reasons = [];
     for (const r of checks.results.filter((x) => x.result.code !== 0)) {
-      reasons.push(`Check \`${r.check.name}\` failed: ${(r.result.stderr || r.result.stdout).slice(0, 400)}`);
+      reasons.push(`Check \`${r.check.name}\` failed:
+\`\`\`
+${failureExcerpt(r.result, 1800)}
+\`\`\``);
     }
     for (const f of [...staticRes.failures, ...formalRes.failures]) {
       reasons.push(`Guardrail \`${f.id}\` (${f.title}): ${f.detail.slice(0, 400)}`);
