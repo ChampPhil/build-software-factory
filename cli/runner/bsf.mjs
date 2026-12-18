@@ -28825,20 +28825,21 @@ function parseChiefReply(rawText) {
           }
         };
       }
-      if (typeof action === "string" && action.startsWith("start_") && typeof obj["title"] === "string") {
-        const map = {
-          start_product_work: "product_work",
-          start_gardening: "gardening",
-          start_hardening: "hardening",
-          start_conflict_fix: "conflict",
-          start_definition_change: "definition"
-        };
+      const startPipelines = {
+        start_product_work: "product_work",
+        start_gardening: "gardening",
+        start_hardening: "hardening",
+        start_conflict_fix: "conflict",
+        start_definition_change: "definition"
+      };
+      if (typeof action === "string" && Object.hasOwn(startPipelines, action)) {
+        const title = typeof obj["title"] === "string" && obj["title"].trim() !== "" ? obj["title"].trim() : titleFromReply(reply);
         return {
           reply,
           launch: {
-            pipeline: map[action] ?? "product_work",
-            title: obj["title"],
-            spec_markdown: typeof obj["spec_markdown"] === "string" ? obj["spec_markdown"] : obj["title"],
+            pipeline: startPipelines[action],
+            title,
+            spec_markdown: typeof obj["spec_markdown"] === "string" && obj["spec_markdown"].trim() !== "" ? obj["spec_markdown"] : reply || title,
             candidates: obj["candidates"] === 2 ? 2 : 1
           }
         };
@@ -28875,10 +28876,21 @@ function parseChiefReply(rawText) {
           };
         }
       }
+      if (typeof action === "string") {
+        const said = rawText.replace(fenced[0], "").trim();
+        return { reply: `${said || reply}
+
+> I could not prepare that action (\`${action.slice(0, 40)}\`). Please say it again, or use the Requests and Runs pages.`.trim() };
+      }
     } catch {
     }
   }
   return { reply: rawText.trim() || "I checked the repository and factory state." };
+}
+function titleFromReply(reply) {
+  const first = (reply.split(/(?<=[.!?])\s|\n/)[0] ?? "").replace(/[*_`#>]/g, "").trim().replace(/\.$/, "");
+  const short = first.length > 80 ? `${first.slice(0, 77).replace(/\s+\S*$/, "")}...` : first;
+  return short === "" ? "Work requested in chat" : short;
 }
 function actionTargets(state) {
   return {

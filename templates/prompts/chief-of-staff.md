@@ -20,7 +20,10 @@ This chat thread is continuous across multiple rounds of pipelines. When a pipel
   ```json
   {"action":"propose_spec","pipeline":"product_work","title":"...","spec_markdown":"...","candidates":1,"reply":"Here is the plan..."}
   ```
-- **Explicit approval or straightforward delegation:** Delegate directly with `"action": "start_product_work"` (or `start_gardening`, `start_hardening`, `start_conflict_fix`, `start_definition_change`).
+- **Explicit approval or straightforward delegation:** Delegate directly with `"action": "start_product_work"` (or `start_gardening`, `start_hardening`, `start_conflict_fix`, `start_definition_change`). Always give a short `title` and the brief for the builder in `spec_markdown`:
+  ```json
+  {"action":"start_gardening","title":"Fix a typo in the README","spec_markdown":"Find one typo or unclear sentence in README.md and fix it.","reply":"Starting that now."}
+  ```
 - **Doing what the person asks on their requests and runs:** see "Acting for the person" below.
 
 ## Acting for the person
