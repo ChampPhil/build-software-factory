@@ -33,6 +33,7 @@ import { isBootError } from "../sandbox/boot.js";
 import { REPAIR_STAGE_LABEL } from "../sandbox/repair.js";
 import { runSandboxRepairItem, startSandboxRepair } from "../sandbox/repair-run.js";
 import { pushToOrigin } from "../lib/git-push.js";
+import { failureExcerpt } from "../lib/failure-excerpt.js";
 import type { WorkRunResult } from "./run-result.js";
 import {
   checkDiffPolicy,
@@ -541,7 +542,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
 
           const detOk = cStaticOk && cFormal.ok && cProse.ok;
           const fails: string[] = [];
-          for (const r of cChecks.results.filter((x) => x.result.code !== 0)) fails.push(`Check \`${r.check.name}\` failed:\n${(r.result.stderr || r.result.stdout).slice(0, 1000)}`);
+          for (const r of cChecks.results.filter((x) => x.result.code !== 0)) fails.push(`Check \`${r.check.name}\` failed:\n${failureExcerpt(r.result, 1800)}`);
           for (const f of [...cStatic.failures, ...cFormal.failures, ...cProse.failures]) fails.push(`Guardrail \`${f.id}\`: ${f.detail}`);
 
           return {
@@ -807,7 +808,7 @@ async function superviseWorkItem(opts: WorkRunOptions): Promise<WorkRunResult> {
       if (!staticOk || !formalGr.ok || !proseGr.ok) {
         const failLines: string[] = [];
         for (const r of checksRes.results.filter((x) => x.result.code !== 0)) {
-          failLines.push(`Check \`${r.check.name}\` failed:\n${(r.result.stderr || r.result.stdout).slice(0, 1500)}`);
+          failLines.push(`Check \`${r.check.name}\` failed:\n${failureExcerpt(r.result, 2500)}`);
         }
         for (const f of [...staticGr.failures, ...formalGr.failures, ...proseGr.failures]) {
           failLines.push(`Guardrail \`${f.id}\` (${f.title}):\n${f.detail}`);
