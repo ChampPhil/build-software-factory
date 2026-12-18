@@ -66,7 +66,7 @@ On a subscription the dashboard says **Included** instead of showing dollars, an
 
 Rules live in `.factory/guardrails/guardrails.yaml` (`guardrails/2`), in four kinds:
 
-- **Static**: rules that read the code without running it. Old violations go into a baseline, so only *new* ones fail, and the baseline can only shrink.
+- **Static**: any rule a command can check the same way every time by reading the code: a linter, a type check, an import boundary, a ban on a dangerous call, two files that must agree. Setup brings the code to zero violations before the factory switches on, so from then on any failure is new.
 - **Formal**: rules that run a specification or a stronger checker.
 - **Runtime**: rules the verifier proves by using the running app.
 - **Prose**: written rules a model judges against the changed files.

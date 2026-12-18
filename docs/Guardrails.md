@@ -26,6 +26,27 @@ They are listed from strongest to weakest. A rule should use the strongest kind 
 
 Prose is the last resort. If a rule can be a short script, make it static. If it is an invariant, make it formal.
 
+### What a static rule can check
+
+A static rule is any check that gives the same answer every time and reads only the codebase. The factory has one kind for all of them, `static`, because what matters is the command, not the technique. From shallowest to deepest, a command can look at:
+
+1. **Text patterns.** A pattern in raw text, with no understanding of the code (a banned word, a secret-shaped string).
+2. **Config against a schema.** JSON, YAML or TOML files checked against a schema.
+3. **The syntax tree.** A pattern in the parsed structure of the code (a banned call, a required wrapper).
+4. **Formatting.** Does the code equal its formatted version?
+5. **Types.** What every name and expression actually is.
+6. **The import graph.** Which modules import which: cycles, layers, forbidden imports.
+7. **The call graph.** Which functions call which: dead code, things that can never be reached.
+8. **Control flow.** The paths through a function: complexity limits.
+9. **Data flow.** Where a value came from, not just what a line says. `exec(command)` is fine; `exec(command)` where `command` was built from a web request is not.
+10. **Duplicated code.**
+11. **Two files that must agree.** An API description and its handlers, or migrations and models, where each is fine alone.
+12. **Suppressions.** Every disable comment, such as a lint or type-check ignore, needs a written reason.
+
+Higher-level rules are built from these: a file layout is paths plus the import graph, banned APIs are the syntax tree plus types, dead code is the import and call graphs, secrets are text patterns.
+
+Two habits keep a static rule honest. Give it a `bad_example` it must fail on and a `good_example` it must pass. And for a data-flow rule, the good example must still call the dangerous function. If the safe version simply never calls it, the rule has only been shown to ban a useful function, not to follow the data.
+
 ## When they run
 
 - **On every factory change.** After the builder finishes, the runner runs the sandbox's own checks, then the static, formal and prose guardrails whose paths match the changed files, then the verifier (which also covers runtime guardrails). The result is four verdicts on the run: static, formal, prose and verifier.

@@ -58,6 +58,8 @@ Any step that needs a click in a browser is started in the background. The skill
 
 ## The steps
 
+The skill keeps its own phase files in `skill/references/`: `phase-1-assess`, `phase-2-sandbox`, `phase-3-guardrails`, `phase-4-comply`, `phase-5-connect` and `phase-6-verify-and-switch-on`. Setup used to have seven phases. Connecting the coding tool now happens first, while you are at the keyboard, so it is step 1 below though its file is `phase-5-connect`. The old "define the factory" and "instrument" phases are no longer separate: `init` installs the starter definition, and the local learning hook is set up during connect.
+
 ### 1. Connect (while you are at the keyboard)
 
 - `bsf connect` finds your coding tool, sets `harness` in `factory.yaml`, stores the login as `FACTORY_HARNESS_AUTH` and runs a small test against the tool. If the tool is installed on your computer and the test fails, it stops with exit code 1.
