@@ -75,6 +75,12 @@ jobs:
           ./.factory/bin/bsf --version
           ./.factory/bin/bsf schema-surface --check
           (cd "$GITHUB_WORKSPACE/cli" && npm pack --dry-run)
+          # Nothing here is committed yet, so uninstall must stop, delete
+          # nothing, and list the files; --discard-changes then removes them.
+          set +e; node "$GITHUB_WORKSPACE/cli/bin/bsf-cli.mjs" uninstall 2> stopped.txt; code=$?; set -e
+          test "$code" = 2 && test -d .factory && grep -q "\.factory/bin/bsf" stopped.txt
+          node "$GITHUB_WORKSPACE/cli/bin/bsf-cli.mjs" uninstall --discard-changes
+          test ! -e .factory && test -z "$(ls .github/workflows 2>/dev/null | grep '^factory-')"
 
   # Setup runs on the person's own machine, and many of them are Windows. The
   # bugs found there (arguments split by a bare shell, CRLF locks, `/retry`

@@ -135,7 +135,7 @@ You do not have to edit a definition file. Settings change from the dashboard's 
 
 - **Upgrade:** the daily `upgrade` job opens the pull request. `npx build-software-factory upgrade` does the upgrade by hand, on the branch `factory/update`. It replaces the runner, prompts and workflows, and keeps your definition, sandbox recipe and guardrails. A release that changes workflow files needs one click on the dashboard's Update button, because GitHub does not let the factory's app change workflows.
 - **Repair:** run `bsf doctor --verify-remote` first. Then, as needed: `bsf connect --refresh` for an expired login, `setup-app` for a missing app, `init-data-refs` for missing branches, `bsf guardrails sync` for a stale `GUARDRAILS.md`, and `bsf local-hook --uninstall` then `--install` for a broken hook.
-- **Uninstall:** `npx build-software-factory uninstall` removes `.factory/`, the `factory-*` workflows, the factory's block in `AGENTS.md` and similar files, and the local hooks.
+- **Uninstall:** `npx build-software-factory uninstall` removes `.factory/`, the `factory-*` workflows, the factory's block in `AGENTS.md` and similar files, and the local hooks. If any factory file it would delete has changes that are not committed, it removes nothing and lists them first. Setup shows you that list with a recommendation, and only deletes once you say so.
 
 ## When something fails during setup
 

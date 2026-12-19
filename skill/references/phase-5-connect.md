@@ -80,13 +80,13 @@ Check whether `FACTORY_APP_ID` (repo variable) and `FACTORY_APP_PRIVATE_KEY` (re
 
 ## 3. Safe Test-Only Sandbox Secrets (Only If Approved)
 
-If the user approved uploading specific test-only `.env` keys (excluding any production or paid keys):
+Pass in `--exclude` every key you put in the production/live group or the not-needed group during Stage B, plus every key the person asked to block:
 
 ```bash
-npx --yes build-software-factory env-screen --upload --repo <owner>/<name> [--exclude KEY1,KEY2]
+npx --yes build-software-factory env-screen --upload --repo <owner>/<name> --exclude KEY1,KEY2
 ```
 
-This strips comments/blank lines, blocks obvious live/production key patterns, and uploads only the approved test-only settings to `FACTORY_SANDBOX_ENV` without ever printing a secret value.
+This strips comments and blank lines, and refuses to upload at all while any key that looks live or production is still in the set. What goes up is only the safe test settings the person saw by name, as the encrypted secret `FACTORY_SANDBOX_ENV`. No secret value is ever printed, logged, or shown to an agent.
 
 ---
 
