@@ -35,14 +35,17 @@ Commit and push the removal to the default branch (or via a PR if the default br
 ## 2. Clean Up GitHub Refs, Branches, and Secrets
 
 1. **Close any open factory PRs** (`gh pr list --state open`) that are no longer wanted.
-2. **Delete remote factory branches and hidden data/media refs:**
-   - `refs/factory/data`
-   - `refs/factory/media`
-   - Any `refs/heads/factory/*` or `refs/heads/factory-settings/*` branches
+2. **Back up, then delete, the factory's records and branches.** `refs/factory/data` holds the dashboard's whole history (requests, runs, chats, spend) and `refs/factory/media` holds its screenshots and recordings. Deleting them on GitHub cannot be undone there, so always save a copy first:
+   ```bash
+   git fetch origin '+refs/factory/*:refs/factory/*'
+   git bundle create factory-records-backup.bundle --glob=refs/factory
+   ```
+   Then tell the person, in plain words: the factory's records are about to be deleted from GitHub, a full copy is saved in `factory-records-backup.bundle` in this folder, and it can be put back with `git fetch factory-records-backup.bundle '+refs/factory/*:refs/factory/*'` followed by `git push origin 'refs/factory/*:refs/factory/*'`. Ask: *"Delete the records from GitHub"* / *"Keep them on GitHub"*. Only on the first answer, delete:
    ```bash
    gh api -X DELETE repos/<owner>/<name>/git/refs/factory/data
    gh api -X DELETE repos/<owner>/<name>/git/refs/factory/media
    ```
+   Also delete any `refs/heads/factory/*` or `refs/heads/factory-settings/*` branches whose pull requests are closed.
 3. **Delete factory secrets/variables (confirm with the user first if they want to keep their GitHub App credentials for a future reinstall):**
    - `FACTORY_HARNESS_AUTH` (secret)
    - `FACTORY_SANDBOX_ENV` (secret)
