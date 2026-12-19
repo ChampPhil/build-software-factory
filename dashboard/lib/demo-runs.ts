@@ -217,7 +217,7 @@ export function withDemoFinished(data: Readonly<Record<string, unknown>>, now: n
           gates: { static: "pass", formal: "pass", prose: "pass", verifier: "pass" }, cost_usd: 5.97, duration_sec: 3660,
           summary: "With `WAITLIST_ENABLED` on, new people who finish sign-up past the cap join a waitlist and see a short note.\n\n- **Who counts:** only people who finished sign-up. Trial visitors who only looked around do not count, and existing owners are never blocked.\n- **Settings:** `WAITLIST_ENABLED` (on or off, default off) and `MAX_USERS` (a whole number). Both are explained in the README.\n- **Off by default:** with `WAITLIST_ENABLED` off, nothing changes.\n- **Tests:** the new rules are covered, and the full suite passes.",
           media: [
-            { name: "fixture-390-1-loading.png", kind: "image", path: "runs/run-0200/media/loading.png", role: "builder", size: 48_200 },
+            { name: "waitlist-joined.png", kind: "image", path: "runs/run-0200/media/waitlist-joined.png", role: "verifier", size: 48_200 },
             { name: "api-transcript-cap-full.txt", kind: "text", path: "runs/run-0200/media/a.txt", role: "builder", size: 2_340 },
             { name: "api-transcript-cap-off.txt", kind: "text", path: "runs/run-0200/media/b.txt", role: "builder", size: 1_980 },
             { name: "check-local.txt", kind: "text", path: "runs/run-0200/media/c.txt", role: "verifier", size: 6_120 },
@@ -242,5 +242,49 @@ export function withDemoFinished(data: Readonly<Record<string, unknown>>, now: n
     },
     [`items/${DONE_ITEM}.json`]: item,
     [`chats/${DONE_CHAT}.json`]: chat,
+  };
+}
+
+/* ------------------------------------------------------------ shaping an idea with the chief */
+
+const PLAN_CHAT = "chat_demo_plan";
+
+/**
+ * A conversation where the chief turns a loose idea into a plan: it asks the one question that decides
+ * the design, draws the flow, and proposes the work with two builders racing. Approving starts it.
+ */
+export function withDemoPlan(data: Readonly<Record<string, unknown>>, now: number): Record<string, unknown> {
+  const state = data["state.json"] as StateDoc;
+  const title = "Gift wrapping at checkout";
+  const spec = [
+    "## Goal",
+    "Shoppers can add gift wrapping to any order at checkout, with an optional note for the person who gets it.",
+    "",
+    "## What changes",
+    "- A **Gift wrap** choice on the checkout page, $4 per order, off by default.",
+    "- An optional gift note, up to 200 characters, printed on the packing slip.",
+    "- The order total and the receipt show the wrapping as its own line.",
+    "",
+    "## How we will know it works",
+    "- The verifier checks out with and without wrapping and confirms both totals.",
+    "- A note longer than 200 characters is stopped with a plain message.",
+  ].join("\n");
+  const chat: ChatDoc = {
+    schema: "chat/1", id: PLAN_CHAT, title, created_at: iso(now - 12 * MIN), updated_at: iso(now - 2 * MIN), spent_usd: 0.06,
+    turns: [
+      { id: "p1", role: "user", actor: "maya", at: iso(now - 12 * MIN), text: "Shoppers keep asking for gift wrapping. Can we add it?" },
+      { id: "p2", role: "assistant", actor: "chief-of-staff", at: iso(now - 11 * MIN), text: "Yes. One thing decides the design: is wrapping per order, or per item? Checkout today has one shipping box per order, so per order is the simple version." },
+      { id: "p3", role: "user", actor: "maya", at: iso(now - 9 * MIN), text: "Per order. $4. Let them add a short note." },
+      {
+        id: "p4", role: "assistant", actor: "chief-of-staff", at: iso(now - 2 * MIN),
+        text: "Here is how it would work. I suggest two builders race on it, and the better result goes forward.\n\n```mermaid\nflowchart LR\n  A[Cart] --> B[Checkout]\n  B --> C{Gift wrap?}\n  C -- yes --> D[Add $4 and a note]\n  C -- no --> E[Pay]\n  D --> E\n  E --> F[Receipt]\n```",
+        proposed_spec: { version: 1, pipeline: "product_work", title, spec_markdown: spec, candidates: 2 },
+      },
+    ],
+  };
+  return {
+    ...data,
+    "state.json": { ...state, recent_chats: [{ id: PLAN_CHAT, title, updated_at: iso(now - 2 * MIN), spent_usd: 0.06, active_work_item: null }, ...state.recent_chats] },
+    [`chats/${PLAN_CHAT}.json`]: chat,
   };
 }

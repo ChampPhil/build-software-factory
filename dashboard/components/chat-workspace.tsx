@@ -13,6 +13,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
+import { codeLanguage, nodeText } from "../lib/code-block";
 import {
   ArrowDown,
   ArrowUp,
@@ -237,8 +238,8 @@ function MediaArtifactCard({
 
 function CodeBlock({ children, className }: { readonly children?: React.ReactNode | undefined; readonly className?: string | undefined }) {
   const [copied, setCopied] = useState(false);
-  const lang = (className?.replace(/^language-/, "") ?? "").toLowerCase();
-  const text = typeof children === "string" ? children : "";
+  const lang = codeLanguage(className);
+  const text = nodeText(children);
 
   if (lang === "mermaid" && text.trim()) {
     return <Diagram source={text.trim()} />;

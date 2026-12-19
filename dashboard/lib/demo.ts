@@ -11,7 +11,7 @@
  * to GitHub, because the client given this fetch cannot reach GitHub.
  */
 
-import { demoLive, demoPausedRuns, demoTrajectory, withDemoFinished, withDemoPauses, withDemoRepairs } from "./demo-runs";
+import { demoLive, demoPausedRuns, demoTrajectory, withDemoFinished, withDemoPauses, withDemoPlan, withDemoRepairs } from "./demo-runs";
 import { HOSTILE_PR_BODY, HOSTILE_REPO, hostileFactory, hostilePullFiles, hostileWorkflowPath } from "./demo-hostile";
 
 export const DEMO_TOKEN = "demo-mode-no-token";
@@ -407,7 +407,7 @@ export function sampleFactory(
     issue(42, "[Feature] Filter order history by date", 26 * HOUR, "maya", "OWNER", ["factory:needs-info"]),
   ];
 
-  return { data: withDemoFinished(withDemoPauses(withDemoRepairs(data, now), now), now), dirs, repoFiles, live, comments, pulls, issues };
+  return { data: withDemoPlan(withDemoFinished(withDemoPauses(withDemoRepairs(data, now), now), now), now), dirs, repoFiles, live, comments, pulls, issues };
 }
 
 /** The pull request the demo shows in full: what the factory writes, and the change it made. */
@@ -519,6 +519,24 @@ const json = (body: unknown, status = 200): Response =>
 const notFound = (): Response => json({ message: "Not Found" }, 404);
 
 /** A fetch that answers as GitHub would for the sample factory, and refuses every write. */
+/** The screenshot the finished waitlist request carries: what a person sees after joining past the cap. */
+function waitlistScreen(): string {
+  const [w, h] = [1280, 800];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Inter,Segoe UI,sans-serif">`
+    + `<rect width="${w}" height="${h}" fill="#f6f5f1"/>`
+    + `<rect width="${w}" height="72" fill="#ffffff"/><rect y="72" width="${w}" height="1" fill="#e4e1d8"/>`
+    + `<text x="40" y="45" font-size="22" font-weight="700" fill="#16161a">storefront</text>`
+    + `<text x="${w - 40}" y="45" font-size="16" fill="#5d5b55" text-anchor="end">Sign out</text>`
+    + `<rect x="340" y="150" width="600" height="500" rx="20" fill="#ffffff" stroke="#e4e1d8"/>`
+    + `<text x="640" y="235" font-size="20" fill="#5d5b55" text-anchor="middle">Thanks for signing up</text>`
+    + `<text x="640" y="290" font-size="36" font-weight="700" fill="#16161a" text-anchor="middle">You're on the waitlist</text>`
+    + `<text x="640" y="400" font-size="96" font-weight="800" fill="#2f3fe0" text-anchor="middle">#7</text>`
+    + `<text x="640" y="450" font-size="18" fill="#5d5b55" text-anchor="middle">We'll email you the moment a spot opens.</text>`
+    + `<rect x="420" y="510" width="440" height="10" rx="5" fill="#ecebe6"/><rect x="420" y="510" width="418" height="10" rx="5" fill="#2f3fe0"/>`
+    + `<text x="640" y="560" font-size="16" fill="#5d5b55" text-anchor="middle">150 of 150 spots taken</text>`
+    + `</svg>`;
+}
+
 export function demoFetch(now: () => number = Date.now, demoRepo: string = DEMO_REPO): typeof fetch {
   const hostile = demoRepo === HOSTILE_REPO;
   const began = now();
@@ -586,6 +604,7 @@ export function demoFetch(now: () => number = Date.now, demoRepo: string = DEMO_
         }
         // Pictures are drawn, not stored: a phone-shaped page, so a card has something tall to hold.
         if (/\.md$/.test(path)) return new Response("# What was tried\n\n1. Opened the invoices page.\n2. Pressed Export.\n3. Opened the file.\n", { headers: { "content-type": "text/markdown" } });
+        if (path.includes("waitlist")) return new Response(waitlistScreen(), { headers: { "content-type": "image/svg+xml" } });
         const phone = path.includes("phone") || path.endsWith(".gif");
         const [w, h] = phone ? [390, 844] : [1280, 800];
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#f7f4ec"/><rect width="${w}" height="${Math.round(h * 0.45)}" fill="#2a1f6b"/><text x="24" y="70" font-family="sans-serif" font-size="26" fill="#fff">Invoices</text><rect x="24" y="100" width="${w - 48}" height="44" rx="8" fill="#fff"/><rect x="24" y="160" width="${Math.round((w - 48) / 2)}" height="44" rx="8" fill="#5b4bff"/></svg>`;
