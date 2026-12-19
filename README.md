@@ -1,3 +1,5 @@
+> **This repository has moved to [ChampPhil/build-my-software-factory](https://github.com/ChampPhil/build-my-software-factory).** Install from there: `npx skills add ChampPhil/build-my-software-factory -g`. This copy is kept only so factories already installed from it keep working.
+
 # Build Software Factory
 
 **Point it at any GitHub repository. Describe what you want in plain words. Wake up to a pull request that already ran, was tested by a second agent that never saw how it was built, and comes with screenshots and video as proof.**
