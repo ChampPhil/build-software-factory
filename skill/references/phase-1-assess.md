@@ -24,7 +24,7 @@ Do **not** run full builds or full test suites here (Phase 2 will run them for r
    ```bash
    npx --yes build-software-factory env-screen --list-only
    ```
-   Record grouped variable names and any flagged live/production keys so you can confirm them in the upfront question.
+   Sort the names into three groups for the upfront question: production or live keys (anything the script flags), keys the app does not need in a test, and safe test settings. You exclude the first two yourself; the person only adds to the block list.
 
 Return to `SKILL.md` Stage B to ask the **one upfront question** and finish all browser sign-ins immediately.
 

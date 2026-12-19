@@ -12,6 +12,15 @@ Run from the repository root:
 npx --yes build-software-factory uninstall
 ```
 
+If any factory file it would delete has changes that are not committed, it removes nothing, prints those files, and exits with code 2. Then you check in with the person before anything is lost:
+
+1. Look at each listed file: `git diff -- <file>` for edited ones, open the new ones.
+2. Show the person the list in plain words: each file, what changed in one line, and your recommendation (keep it by committing or copying it out, or let it go because it is the factory's own output).
+3. Wait for their answer. Commit or copy what they want kept.
+4. Only then run `npx --yes build-software-factory uninstall --discard-changes`.
+
+Never pass `--discard-changes` on your own.
+
 This removes:
 - `.factory/` (runner, definition, sandbox, guardrails, prompts)
 - `.github/workflows/factory-*.yml`
