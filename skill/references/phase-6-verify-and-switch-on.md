@@ -52,5 +52,5 @@ Deliver a crisp closing message in plain English covering:
 3. What happens automatically once merged:
    - Scheduled gardening checks the codebase every couple of days and cleans up drift.
    - Scheduled hardening turns recurring PR and local corrections into permanent code rules.
-   - **Nothing joins `main` without your approval** — every auto-merge switch starts off on the Dashboard's Factory page.
+   - **From now on, nothing the factory makes joins `main` without your approval** — every auto-merge switch starts off on the Dashboard's Factory page. (The only pull requests that merged themselves were setup's own cleanup pull requests, and only because they said yes to that at the start. Say so if any did.)
 4. *"Nothing else is waiting on you."*
