@@ -15,6 +15,7 @@ import { wasHandedOff } from "./work/run-result.js";
 import { runPrPresenter } from "./work/pr-presenter.js";
 import { runChiefOfStaff } from "./chat/chief-of-staff.js";
 import { runCheckLocal } from "./commands/check-local.js";
+import { sendToFactory } from "./commands/send-to-factory.js";
 import { runConnectCommand, runHarnessSmokeTest } from "./commands/connect.js";
 import { ensureHarnessCli, hasHarnessAuth, resolveHarness } from "./harness/index.js";
 import { handleMainlineCiFailure, handleMainlinePush, handlePrReviewRevision, runCheckPrClear, runCheckPrPolicy } from "./commands/check-pr.js";
@@ -126,6 +127,7 @@ function printHelp(): void {
       "  bsf baseline RULE... | --all [--lower] [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf learn-from-past [--repo OWNER/NAME] [--allow-public]",
+      "  bsf send-to-factory --title TEXT --spec-file FILE|- [--context-file FILE] [--race] [--repo OWNER/NAME]",
       "  bsf schema-surface [--check|--freeze]",
       "  bsf doctor",
       "",
@@ -358,6 +360,35 @@ async function main(): Promise<number> {
       process.stdout.write(`Read ${res.scannedSessions} past session(s), found ${res.captured} new correction(s)${res.skippedReason ? ` (${res.skippedReason})` : ""}.\n\n`);
       const said = await store.data.readJson<{ records?: SharedCorrection[] }>("hooks/said.json");
       process.stdout.write(`${renderLocalCorrections(said?.records ?? [])}\n`);
+      return 0;
+    }
+
+    case "send-to-factory": {
+      // The person's local agent hands over a plan they approved. Same as Approve & Start on the dashboard.
+      if (!existsSync(join(repoDir, ".factory", "definition", "factory.yaml"))) {
+        throw new Error("No factory is set up in this folder, so there is nowhere to send the work.");
+      }
+      const title = strFlag(flags, "title");
+      const specFile = strFlag(flags, "spec-file");
+      if (!title || !specFile) throw new Error("Pass --title and --spec-file (use - to read the plan from standard input).");
+      const readText = (file: string): string => readFileSync(file === "-" ? 0 : file, "utf8");
+      const contextFile = strFlag(flags, "context-file");
+      const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+      const gh = await makeGitHubClient(repo);
+      let actor = "owner";
+      try {
+        actor = execFileSync("gh", ["api", "user", "--jq", ".login"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || actor;
+      } catch { /* the plan is still sent as the owner */ }
+      const sent = await sendToFactory({
+        gh, store: new FactoryStore(gh), title, specMarkdown: readText(specFile),
+        ...(contextFile ? { context: readText(contextFile) } : {}),
+        race: flags["race"] === true, actor,
+      });
+      process.stdout.write(
+        sent.status === "already"
+          ? `This is already in the factory, so nothing new was sent.\nWatch it here: ${sent.url}\n`
+          : `Sent to the factory. It starts in about a minute.\nWatch it here: ${sent.url}\n`,
+      );
       return 0;
     }
 

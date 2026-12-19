@@ -31,7 +31,15 @@ By default, `init` never writes to the default branch (`--no-branch` turns that 
 
 The factory assumes nothing about your repository. It reads the repository to find the language, build, test and run commands. It never resurrects old `.factory/` files from history on a fresh install.
 
-If `.factory/definition/factory.yaml` already exists, the skill sees a factory is installed and offers four choices: work on a task locally, hand it to the dashboard, upgrade or repair, or uninstall.
+If `.factory/definition/factory.yaml` already exists, the skill sees a factory is installed. For software work it sorts the work itself (see below). For anything else it offers upgrade, repair or uninstall.
+
+## Local agents and the factory
+
+Thinking happens where you are, and changes to the product's code happen in the factory. A local agent with the skill loaded (and the note setup adds to `AGENTS.md` and the other agent files) follows this without being asked:
+
+- **Here, with no question:** brainstorming, planning, comparing options, explaining or reviewing code, and visual prototypes or mockups kept outside the product's code.
+- **The factory, recommended:** anything that changes the product's code. Once the idea is clear, the agent writes a short plan (goal, what changes, how we will know), shows it, and asks once: *Want me to have your cloud factory build this?* You answer **Yes, send it**, **Yes, have two builders race**, or **No, do it here**. On a no, the agent does the work locally and still follows the guardrails.
+- **How a yes is sent:** `bsf send-to-factory --title TEXT --spec-file FILE [--context-file FILE] [--race]`. It does what Approve & Start does: it saves a chat on the dashboard (your notes first, then the plan), writes the `approve` message into the inbox, and starts the chat workflow. It uses your own `gh` sign-in, so it can do nothing the dashboard could not. It refuses a plan that holds a key or token, and a title that is already open is not queued twice. It prints the dashboard link for the chat.
 
 ## What you do, and what setup does
 

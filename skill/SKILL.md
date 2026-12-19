@@ -25,6 +25,7 @@ Every item below happens only after the person agrees to it in the setup questio
 | **Past coding sessions** (only if yes) | Reads the person's past chats with coding agents about this repository, once, to find the times they corrected one. | Only the corrections leave the computer, with secrets removed. The reader (memex) is a pinned version whose download is checked against a fixed hash. A public repository is refused unless the person agrees. |
 | **Keep-learning hook** (only if yes) | Adds a block to this repository's `.git/hooks/post-commit` that sends new corrections after each commit. | It reads only what is said after it is turned on, and `bsf local-hook --uninstall` takes the block out and leaves the rest of the hook alone. |
 | **Uninstall** | Removes the factory's files, its workflows and its hook blocks, and, if the person agrees, the dashboard's records on GitHub. | It deletes nothing while any of those files has uncommitted changes. It lists them, and setup shows the person that list with a recommendation and waits for their answer. The records are saved to a local backup file first, with the command that restores them, and are only deleted after the person says so (`references/uninstalling.md`). |
+| **Sending work to the factory** | When the person agrees, their local agent saves an approved plan to the factory and starts it (`bsf send-to-factory`). | Only after the person has seen the plan and said yes. It runs with their own GitHub sign-in, so it can do no more than the dashboard's Approve & Start button. It refuses a plan that contains a key or token (`runner/src/commands/send-to-factory.ts`). |
 | **Merging into main** | Setup's cleanup pull requests can merge themselves once their checks pass. | Only if the person says yes to that in the first questions, and only for setup's own cleanup. After setup, every auto-merge switch starts off; turning one on is the person's choice on the dashboard. |
 | **API keys and tokens** | A harness that signs in with a key needs one saved as the GitHub secret `FACTORY_HARNESS_AUTH`. | The person saves it in their own terminal with `gh secret set`. A key never appears in a command setup runs, in chat, or in a file (`references/phase-5-connect.md`). |
 
@@ -46,11 +47,10 @@ Every item below happens only after the person agrees to it in the setup questio
 
 Check **only** for `.factory/definition/factory.yaml` in the repository root. Never guess from `AGENTS.md` or `CLAUDE.md`.
 
-- **If `.factory/definition/factory.yaml` already exists:** Ask the user in plain English whether they want to:
-  1. Work on their task locally right now,
-  2. Hand it to their Cloud Factory Dashboard (`https://buildsoftwarefactory.com`),
-  3. Upgrade or repair the factory (see `references/repair.md`), or
-  4. Uninstall the factory (see `references/uninstalling.md`).
+- **If `.factory/definition/factory.yaml` already exists:** Work out from what the person said what they want, and ask only if you cannot tell:
+  1. **Software work** (an idea, a feature, a fix, a change): follow `references/sending-work.md`. Thinking happens here with you, with no question asked. Anything that changes the product's code is recommended to go to their cloud factory, with one question once the plan is clear.
+  2. **Upgrade or repair** the factory (see `references/repair.md`), or
+  3. **Uninstall** the factory (see `references/uninstalling.md`).
 - **If it does not exist:** Deliver **Your First Message (The Pitch)** below before touching any files.
 
 ---
@@ -111,5 +111,6 @@ Run all remaining phases end-to-end without stopping (unless the user explicitly
 
 ## 4. Maintenance & Removal References
 
+- **Software work on an installed factory (here, or send to the cloud):** read `references/sending-work.md`.
 - **Upgrade or repair an existing factory:** read `references/repair.md`.
 - **Completely uninstall a factory (local + GitHub):** read `references/uninstalling.md`.

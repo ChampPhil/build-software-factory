@@ -29415,6 +29415,91 @@ ${f.detail}`);
   return { ok: ok2, summary: lines.join("\n") };
 }
 
+// src/commands/send-to-factory.ts
+import { randomBytes as randomBytes4 } from "node:crypto";
+var MAX_TEXT2 = 2e4;
+var MAX_TITLE = 120;
+var SECRET_SHAPES = [
+  { label: "a private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  { label: "a payment key", re: /\b(?:sk|pk|rk)_live_[A-Za-z0-9]{8,}/ },
+  { label: "a cloud access key", re: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: "a GitHub token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/ },
+  { label: "an AI provider key", re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{24,}/ },
+  { label: "a chat app token", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/ }
+];
+function findSecretShape(text2) {
+  for (const { label, re } of SECRET_SHAPES) if (re.test(text2)) return label;
+  return null;
+}
+var randomId = (prefix2) => `${prefix2}_${Date.now().toString(36)}_${randomBytes4(3).toString("hex")}`;
+function chatLink(dashboardUrl, repo, chatId) {
+  return `${normalizeDashboardUrl(dashboardUrl)}/chat/?repo=${encodeURIComponent(repo)}&id=${encodeURIComponent(chatId)}`;
+}
+async function sendToFactory(opts) {
+  const title = opts.title.replace(/\s+/g, " ").trim();
+  const spec = opts.specMarkdown.trim();
+  const context = (opts.context ?? "").trim();
+  if (title === "") throw new Error("Give the work a short title.");
+  if (title.length > MAX_TITLE) throw new Error(`The title is too long (${title.length} characters). Keep it under ${MAX_TITLE}.`);
+  if (spec === "") throw new Error("The plan is empty. Write what should change and how we will know it worked.");
+  if (spec.length > MAX_TEXT2 || context.length > MAX_TEXT2) throw new Error(`The plan and the notes must each be under ${MAX_TEXT2} characters.`);
+  const leaked = findSecretShape(`${title}
+${spec}
+${context}`);
+  if (leaked !== null) {
+    throw new Error(`The plan looks like it contains ${leaked}. Plans are saved on GitHub, so take it out and send it again.`);
+  }
+  const state = await opts.store.readState();
+  const open = state.open_items.find((i) => !isStoppedStatus(i.status) && i.title.toLowerCase() === title.toLowerCase());
+  if (open?.chat_id) {
+    return { status: "already", chatId: open.chat_id, url: chatLink(opts.dashboardUrl, opts.gh.repo, open.chat_id) };
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const chatId = randomId("chat");
+  const proposed = { version: 1, pipeline: "product_work", title, spec_markdown: spec, candidates: opts.race ? 2 : 1 };
+  const turns = [
+    {
+      id: randomId("t"),
+      role: "user",
+      actor: opts.actor,
+      at: now,
+      text: context === "" ? "I planned this on my computer with my local coding agent." : `I talked this through on my computer with my local coding agent:
+
+${context}`
+    },
+    {
+      id: randomId("t"),
+      role: "assistant",
+      actor: "local-agent",
+      at: now,
+      text: "This is the plan from that session. It is approved, so it is going to the factory now.",
+      proposed_spec: proposed
+    }
+  ];
+  const chat2 = { schema: "chat/1", id: chatId, title, issue: null, created_at: now, updated_at: now, spent_usd: 0, turns };
+  await opts.store.saveChat(chat2);
+  const inboxId = randomId("inb");
+  const envelope = { id: inboxId, kind: "approve", chat_id: chatId, spec: proposed, actor: opts.actor, at: now };
+  const base = `repos/${opts.gh.repo}`;
+  const blob = await opts.gh.send("POST", `${base}/git/blobs`, { content: `${JSON.stringify(envelope, null, 2)}
+`, encoding: "utf-8" });
+  const tree = await opts.gh.send("POST", `${base}/git/trees`, { tree: [{ path: "envelope.json", mode: "100644", type: "blob", sha: blob.sha }] });
+  const commit = await opts.gh.send("POST", `${base}/git/commits`, { message: "inbox: approve", tree: tree.sha, parents: [] });
+  const ref = `refs/factory/inbox/${inboxId}`;
+  await opts.gh.send("POST", `${base}/git/refs`, { ref, sha: commit.sha });
+  try {
+    const repoInfo = await opts.gh.get(base);
+    await opts.gh.send("POST", `${base}/actions/workflows/factory-chat.yml/dispatches`, {
+      ref: repoInfo.default_branch,
+      inputs: { mode: "approve", chat_id: chatId, inbox_id: inboxId }
+    });
+  } catch (err) {
+    await deleteInboxRef(opts.gh, ref);
+    throw err;
+  }
+  return { status: "sent", chatId, url: chatLink(opts.dashboardUrl, opts.gh.repo, chatId) };
+}
+
 // src/commands/connect.ts
 var import_yaml4 = __toESM(require_dist2(), 1);
 import { execFileSync as execFileSync10 } from "node:child_process";
@@ -30522,7 +30607,7 @@ async function handleMainlinePush(opts) {
 
 // src/sandbox/plan.ts
 import { execFileSync as execFileSync12 } from "node:child_process";
-import { createHash as createHash4, randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
 import { existsSync as existsSync19, readFileSync as readFileSync18 } from "node:fs";
 import { join as join26 } from "node:path";
 var MAX_JOB_MINUTES = 360;
@@ -30577,7 +30662,7 @@ ${f}
   return { runsOn, cachePaths, cacheKey, timeoutMinutes };
 }
 function planOutput(plan) {
-  const delimiter2 = `bsf_${randomBytes4(8).toString("hex")}`;
+  const delimiter2 = `bsf_${randomBytes5(8).toString("hex")}`;
   return [
     `runs_on=${plan.runsOn}`,
     `cache_key=${plan.cacheKey}`,
@@ -31134,6 +31219,7 @@ function printHelp() {
       "  bsf baseline RULE... | --all [--lower] [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
       "  bsf learn-from-past [--repo OWNER/NAME] [--allow-public]",
+      "  bsf send-to-factory --title TEXT --spec-file FILE|- [--context-file FILE] [--race] [--repo OWNER/NAME]",
       "  bsf schema-surface [--check|--freeze]",
       "  bsf doctor",
       ""
@@ -31376,6 +31462,40 @@ async function main() {
       const said = await store.data.readJson("hooks/said.json");
       process.stdout.write(`${renderLocalCorrections(said?.records ?? [])}
 `);
+      return 0;
+    }
+    case "send-to-factory": {
+      if (!existsSync23(join30(repoDir, ".factory", "definition", "factory.yaml"))) {
+        throw new Error("No factory is set up in this folder, so there is nowhere to send the work.");
+      }
+      const title = strFlag(flags, "title");
+      const specFile = strFlag(flags, "spec-file");
+      if (!title || !specFile) throw new Error("Pass --title and --spec-file (use - to read the plan from standard input).");
+      const readText = (file) => readFileSync22(file === "-" ? 0 : file, "utf8");
+      const contextFile = strFlag(flags, "context-file");
+      const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+      const gh = await makeGitHubClient(repo);
+      let actor = "owner";
+      try {
+        actor = execFileSync14("gh", ["api", "user", "--jq", ".login"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || actor;
+      } catch {
+      }
+      const sent = await sendToFactory({
+        gh,
+        store: new FactoryStore(gh),
+        title,
+        specMarkdown: readText(specFile),
+        ...contextFile ? { context: readText(contextFile) } : {},
+        race: flags["race"] === true,
+        actor
+      });
+      process.stdout.write(
+        sent.status === "already" ? `This is already in the factory, so nothing new was sent.
+Watch it here: ${sent.url}
+` : `Sent to the factory. It starts in about a minute.
+Watch it here: ${sent.url}
+`
+      );
       return 0;
     }
     case "chat": {

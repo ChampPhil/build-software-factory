@@ -53,4 +53,5 @@ Deliver a crisp closing message in plain English covering:
    - Scheduled gardening checks the codebase every couple of days and cleans up drift.
    - Scheduled hardening turns recurring PR and local corrections into permanent code rules.
    - **From now on, nothing the factory makes joins `main` without your approval** — every auto-merge switch starts off on the Dashboard's Factory page. (The only pull requests that merged themselves were setup's own cleanup pull requests, and only because they said yes to that at the start. Say so if any did.)
-4. *"Nothing else is waiting on you."*
+4. How to use it day to day, in one or two sentences: *"Keep brainstorming and planning with me here like always. When an idea is ready to build, I'll show you a short plan and ask if you want your cloud factory to build it."* (This is `references/sending-work.md`; do not explain how it works.)
+5. *"Nothing else is waiting on you."*

@@ -9,6 +9,7 @@ The four workflows in `.github/workflows/` listen for these events. Each one onl
 | Trigger | Workflow | What happens |
 |---|---|---|
 | You write to the Chief of Staff on the dashboard | `factory-chat.yml` | A chat turn. When you press Approve & Start, the chat saves a work item and starts `factory-work.yml`. |
+| Your local coding agent sends a plan you approved | `factory-chat.yml` | `bsf send-to-factory` saves the plan as a chat and writes the same `approve` message into the inbox that Approve & Start writes, then starts the chat workflow, which launches the work item. It uses your own `gh` sign-in. |
 | A new issue or comment from a trusted person | `factory-chat.yml` | The Chief of Staff answers it the same way. Bots and people who are not trusted get no answer. |
 | A trusted person asks for a change on a factory pull request | `factory-check.yml` | The builder's session resumes with the review text (`bsf check-pr review`). One request is rebuilt this way at most `limits.max_revisions` times. |
 | A check fails on the default branch | `factory-check.yml` | `bsf check-pr ci-failure` names the workflow that failed and starts a repair work item. The factory's own workflows are skipped. |
