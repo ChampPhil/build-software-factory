@@ -5,7 +5,7 @@ import { AlertTriangle, Check, Loader2 } from "lucide-react";
 import type { ChatOperation } from "@bsf/shared";
 import {
   FRESH_FOR_MS,
-  OperationRefused,
+  failureWords,
   operationId,
   operationIsFinal,
   operationSentence,
@@ -58,7 +58,7 @@ export function OperationList({ turnId, turnAt, operations, world, demo }: {
       setStatus((s) => ({ ...s, [id]: { kind: "done", said } }));
     } catch (err) {
       started.current.delete(id);
-      const said = err instanceof OperationRefused ? err.message : `GitHub said no: ${err instanceof Error ? err.message.slice(0, 160) : "something went wrong"}.`;
+      const said = failureWords(err);
       setStatus((s) => ({ ...s, [id]: { kind: "failed", said } }));
     }
   }, [operations, turnId]);

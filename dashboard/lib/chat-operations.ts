@@ -6,7 +6,7 @@ import {
   type RunDoc,
   type StateDoc,
 } from "@bsf/shared";
-import type { GitHubClient } from "./github";
+import { GitHubHttpError, type GitHubClient } from "./github";
 import type { LiveFile } from "./types";
 
 /**
@@ -22,6 +22,24 @@ export interface OperationWorld {
 
 /** Something the person should hear in plain words, not a failure of the page. */
 export class OperationRefused extends Error {}
+
+/**
+ * Why an action did not go through, as a sentence. GitHub's own sentence is used when it gives one for a request it
+ * refused as invalid or not allowed ("Can not approve your own pull request" is clearer than any wording of ours).
+ */
+export function failureWords(err: unknown): string {
+  if (err instanceof OperationRefused) return err.message;
+  if (err instanceof GitHubHttpError) {
+    if (err.status === 422 || err.status === 405 || err.status === 409) {
+      try {
+        const m = (JSON.parse(err.body) as { message?: unknown }).message;
+        if (typeof m === "string" && m.trim() !== "" && m.length < 200) return `GitHub said no: ${m.trim().replace(/\.$/, "")}.`;
+      } catch { /* not JSON: use the general words below */ }
+    }
+    return err.human;
+  }
+  return "That did not work. Try again in a moment.";
+}
 
 /** A turn's actions are named by the turn and their place in it, so the same one is never done twice. */
 export const operationId = (turnId: string, index: number): string => `${turnId}:${index}`;

@@ -66,7 +66,7 @@ import { TrajectoryDrawer } from "@/components/trajectory-drawer";
 import { Diagram } from "@/components/diagram";
 import { JsxSandbox } from "@/components/jsx-sandbox";
 import { checksLine, clampSummary, fileSize, groupProof, resultHeadline } from "@/lib/result-card";
-import { OperationRefused, runOperation, type OperationWorld } from "@/lib/chat-operations";
+import { failureWords, runOperation, type OperationWorld } from "@/lib/chat-operations";
 import { OperationList } from "@/components/chat-operations";
 import type { GitHubClient } from "@/lib/github";
 
@@ -639,7 +639,7 @@ function PipelineResultView({
       setAsking(null);
       setNote("");
     } catch (err) {
-      setSaid({ ok: false, text: err instanceof OperationRefused ? err.message : `GitHub said no: ${err instanceof Error ? err.message.slice(0, 160) : "something went wrong"}.` });
+      setSaid({ ok: false, text: failureWords(err) });
     } finally {
       setBusy(false);
     }
