@@ -14,7 +14,9 @@ npx --yes build-software-factory upgrade
 
 This updates `.factory/bin/`, `.factory/prompts/`, and `.github/workflows/factory-*.yml` while preserving your repository's `.factory/sandbox/`, `.factory/guardrails/guardrails.yaml`, and custom settings in `.factory/definition/factory.yaml`.
 
-To verify an upgrade pull request matches the trusted release manifest:
+The factory's own automatic upgrade (the `factory/update` pull request) checks itself: it refuses a release whose runner does not match the digest that release's `VERSION` records, and the policy check passes that pull request only when every file in it is exactly what the release ships.
+
+To check an upgrade pull request by hand against the trusted release manifest:
 
 ```bash
 npx --yes build-software-factory verify-upgrade --release <path-to-release> --into . --base <base-sha>
