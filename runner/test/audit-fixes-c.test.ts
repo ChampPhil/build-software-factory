@@ -194,6 +194,29 @@ describe("B27: an upgrade never overwrites the owner's configuration", () => {
     // The factory ships no sandbox recipe, so there is nothing it could replace it with.
     expect(read(userFiles[3]!)).toContain("# mine");
   }, 90_000);
+
+  it("writes the packaged agent note into the agent files, and an upgrade replaces an older note", () => {
+    const repo = temp();
+    execFileSync("git", ["init", "-q", repo], { stdio: "ignore", windowsHide: true });
+    const older = "<!-- software factory: begin. Older words after begin. -->\nold note\n<!-- software factory: end -->";
+    writeFileSync(join(repo, "AGENTS.md"), `# Mine\n\nmy own line\n\n${older}\n`);
+    writeFileSync(join(repo, "CLAUDE.md"), "# Claude notes\n");
+    const install = (): void =>
+      void execFileSync(process.execPath, [join(REPO_ROOT, "cli", "scripts", "install-factory.mjs"), "--into", repo, "--no-branch"], {
+        stdio: "ignore", windowsHide: true,
+      });
+    const note = readFileSync(join(REPO_ROOT, "templates", "agent-block", "always-read-block.md"), "utf8").trim();
+    install();
+    install();
+    for (const f of ["AGENTS.md", "CLAUDE.md"]) {
+      const text = readFileSync(join(repo, f), "utf8");
+      expect(text, f).toContain(note);
+      expect(text.match(/software factory: begin/g)?.length, f).toBe(1);
+    }
+    const agents = readFileSync(join(repo, "AGENTS.md"), "utf8");
+    expect(agents).toContain("my own line");
+    expect(agents).not.toContain("old note");
+  }, 90_000);
 });
 
 describe("B28: the chat prompt keeps only recent history", () => {

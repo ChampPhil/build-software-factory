@@ -114,6 +114,13 @@ describe("a reason a person reads", () => {
     expect(r.reason).not.toContain("--flag");
     expect(r.detail).toContain("--flag");
   });
+  it("says a missing sandbox recipe in plain words, not as an unexplained error", () => {
+    const missing = plainReason(new Error("This repository has no sandbox recipe yet, so the factory cannot start the app to check a change. Run setup again to create it."));
+    expect(missing.reason).toContain("no sandbox recipe");
+    expect(missing.reason).not.toContain("could not explain");
+    const other = plainReason(new Error("Missing /home/runner/work/app/app/.factory/definition/policy.yaml."));
+    expect(other.reason).toMatch(/^A file the factory keeps in this repository is missing/);
+  });
 });
 
 describe("the factory's own checks never make work", () => {

@@ -148,7 +148,7 @@ function runUninstall(rest) {
     if (!existsSync(full)) continue;
     const raw = readFileSync(full, "utf8");
     const next = raw
-      .replace(/\r?\n?<!-- software factory: begin -->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n")
+      .replace(/\r?\n?<!-- software factory: begin[^>]*-->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n")
       .replace(/\r?\n?# >>> software factory: line endings[\s\S]*?# <<< software factory: line endings\r?\n?/g, "\n");
     if (next !== raw) {
       writeFileSync(full, next, "utf8");
