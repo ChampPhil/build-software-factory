@@ -21348,7 +21348,7 @@ function detectLiveKey(name, value) {
 }
 function loadSandboxRecipe(repoDir) {
   const file = join13(repoDir, ".factory", "sandbox", "sandbox.json");
-  if (!existsSync7(file)) throw new Error(`Missing ${file}.`);
+  if (!existsSync7(file)) throw new Error("This repository has no sandbox recipe yet, so the factory cannot start the app to check a change. Run setup again to create it.");
   return assertValid("sandbox", JSON.parse(readFileSync6(file, "utf8")));
 }
 function resolveSandboxEnv(recipe, sandboxSecrets) {
@@ -25048,6 +25048,9 @@ function describeKind(raw) {
   }
   if (/unauthorized|not logged in|authentication|token.*(expired|revoked)|invalid[_ ]grant|failed to authenticate/i.test(raw)) {
     return { cause: "The coding tool's login no longer works", next: "Connect the tool again in Settings, then reply here to try again." };
+  }
+  if (/^Missing\s+\S*[\\/]\.factory[\\/]/i.test(raw.trim())) {
+    return { cause: "A file the factory keeps in this repository is missing", next: "Run setup again to put it back, then reply here to try again." };
   }
   if (/budget cap reached/i.test(raw)) {
     return { cause: "The spending cap for this month was reached", next: "Raise the cap in Settings or wait for next month, then reply here to try again." };

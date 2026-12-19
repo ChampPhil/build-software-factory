@@ -474,20 +474,28 @@ if (!dryRun) {
 }
 
 // Dynamically detect whichever agent-instruction files already exist in this repo
-// and write one static 5-line marked pointer to .factory/guardrails/GUARDRAILS.md and bsf check-local.
+// and write the factory's note into each one, between markers. The note's words live in
+// one place, the packaged template, so setup and upgrade always write the same text.
 {
   const candidates = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", ".github/copilot-instructions.md", "CONVENTIONS.md"];
   const found = candidates.filter((c) => existsSync(join(into, c)));
+  const noteFile = join(assets, "agent-block", "always-read-block.md");
+  const note = existsSync(noteFile)
+    ? readFileSync(noteFile, "utf8").trim()
+    : [
+        "This repository has a Software Factory installed (`.factory/definition/factory.yaml`).",
+        "Read `.factory/guardrails/GUARDRAILS.md` for active repository rules and run `./.factory/bin/bsf check-local` before pushing.",
+      ].join("\n");
   const block = [
-    "<!-- software factory: begin -->",
-    "This repository has a Software Factory installed (`.factory/definition/factory.yaml`).",
-    "Read `.factory/guardrails/GUARDRAILS.md` for active repository rules and run `./.factory/bin/bsf check-local` before pushing.",
+    "<!-- software factory: begin. The factory replaces everything up to the end marker when it is upgraded; edit around it, not inside it. -->",
+    note,
     "<!-- software factory: end -->",
   ].join("\n");
   for (const rel of found) {
     const p = join(into, rel);
     const cur = readFileSync(p, "utf8");
-    const stripped = cur.replace(/\r?\n?<!-- software factory: begin -->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n").trimEnd();
+    // Any earlier begin marker is replaced too, whatever words it carried after "begin".
+    const stripped = cur.replace(/\r?\n?<!-- software factory: begin[^>]*-->[\s\S]*?<!-- software factory: end -->\r?\n?/g, "\n").trimEnd();
     const next = `${stripped}\n\n${block}\n`;
     if (next !== cur && !dryRun) writeFileSync(p, next, "utf8");
   }

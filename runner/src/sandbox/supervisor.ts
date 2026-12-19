@@ -62,7 +62,7 @@ export function detectLiveKey(name: string, value: string): string | null {
 
 export function loadSandboxRecipe(repoDir: string): SandboxRecipe {
   const file = join(repoDir, ".factory", "sandbox", "sandbox.json");
-  if (!existsSync(file)) throw new Error(`Missing ${file}.`);
+  if (!existsSync(file)) throw new Error("This repository has no sandbox recipe yet, so the factory cannot start the app to check a change. Run setup again to create it.");
   return assertValid<SandboxRecipe>("sandbox", JSON.parse(readFileSync(file, "utf8")));
 }
 
