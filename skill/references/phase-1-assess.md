@@ -48,9 +48,18 @@ Now build a complete, honest picture of the repository — looking for **what is
   - **No fake-pass stubs:** a fake key that only lets a server boot without exercising real behavior does not count.
 - **Fail fast on local service probes:** if you check whether a local container/service engine (such as Docker) is responsive, use a ~5-second timeout instead of hanging.
 
-### 3. Mine Past Local Corrections (21+ Harnesses)
-Check past local coding sessions for this checkout across all 21+ harnesses via `memex` (if installed locally) and recent git revert/fixup history for repeated user corrections ("no, don't do X", "always use Y instead", "never touch Z"):
-- Promote to an active guardrail when the correction is actionable, specific, scoped, and repeated (or confirmed).
-- Record uncertain one-offs as `status: proposed` so the user can promote or dismiss them later on the Dashboard.
+### 3. Mine Past Corrections
+Turn the times a person already corrected an agent ("no, don't do X", "always use Y instead", "never touch Z") into guardrails before any work starts. Two sources:
+
+- **Past coding sessions (only if the person said yes to "Learn from past coding sessions"):** run
+  ```bash
+  ./.factory/bin/bsf learn-from-past --repo <owner>/<name>
+  ```
+  (add `--allow-public` only if the repository is public and the person agreed). It downloads the factory's own pinned, hash-checked session reader if it is not there yet, reads every past session for this checkout across 21+ coding tools, keeps the messages that read as corrections, removes secrets, records them for the factory, and prints the full list. Work from that printed list. Never read session files any other way, and never skip this step because a `memex` command is missing from the PATH: the command above brings its own.
+- **Repository history (always):** recent reverts and fix-up commits.
+
+For each correction:
+- Promote it to an active guardrail when it is actionable, specific, scoped, and repeated (or confirmed).
+- Record an uncertain one-off as `status: proposed` so the person can promote or dismiss it later on the Dashboard.
 
 Proceed directly to `references/phase-2-sandbox.md`.

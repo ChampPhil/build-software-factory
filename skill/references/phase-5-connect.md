@@ -103,7 +103,7 @@ These require no further human input:
    - Tell the user plainly (`bsf connect` prints it): a subscription login cannot have a per-request dollar cap, so each run is stopped by its time limit and the plan's own limits apply.
    - Skip completely for flat-rate subscriptions (`claude-code` OAuth, `codex` ChatGPT subscription, `copilot` credits, `antigravity` self-hosted).
    - For API-key plans, set `budget.monthly_usd` in `.factory/definition/factory.yaml` to the cap the user approved.
-3. **Universal local learning hook (if approved):**
+3. **Keep-learning hook (only if the person said yes to "Keep learning from your coding sessions"):** it reads only what is said from now on; the past is the separate "Learn from past coding sessions" answer, used in the deep assessment.
    ```bash
    ./.factory/bin/bsf local-hook --install [--with-checks] [--allow-public]
    ```

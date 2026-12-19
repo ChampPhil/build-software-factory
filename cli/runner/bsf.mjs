@@ -30872,6 +30872,8 @@ async function ensureMemex(home = homedir5()) {
 var HOOK_START = "# software factory: local-hook start";
 var HOOK_END = "# software factory: local-hook end";
 var THROTTLE_MS = 5 * 6e4;
+var SESSIONS_PER_SYNC = 25;
+var SESSIONS_PAST = 400;
 var consentFilePath = (home = homedir6()) => join29(home, ".config", "bsf", "local-hook.json");
 function readLocalConsents(home = homedir6()) {
   const file = consentFilePath(home);
@@ -30940,7 +30942,10 @@ function uninstallLocalHook(repoPath, home = homedir6()) {
   }
   return `Removed local-hook for ${absRepo}.`;
 }
-async function uploadCorrection(store, rec2) {
+async function uploadCorrection(store, recs) {
+  const list2 = Array.isArray(recs) ? recs : [recs];
+  if (list2.length === 0) return;
+  const receivedAt = (/* @__PURE__ */ new Date()).toISOString();
   await store.data.updateJson(
     "hooks/said.json",
     (cur) => ({
@@ -30949,13 +30954,72 @@ async function uploadCorrection(store, rec2) {
         records: [
           ...cur?.records ?? [],
           // `at` is when it was said; hardening needs to know when it arrived, which can be much later.
-          { key: rec2.key, at: rec2.at, received_at: (/* @__PURE__ */ new Date()).toISOString(), by: rec2.by, kind: "local_hook", title: rec2.title, text: rec2.text.slice(0, 2e3) }
+          ...list2.map((rec2) => ({ key: rec2.key, at: rec2.at, received_at: receivedAt, by: rec2.by, kind: "local_hook", title: rec2.title, text: rec2.text.slice(0, 2e3) }))
         ].slice(-200)
       },
       result: void 0
     }),
-    `hooks: sync local correction (${rec2.key.slice(0, 8)})`
+    list2.length === 1 ? `hooks: sync local correction (${list2[0].key.slice(0, 8)})` : `hooks: sync ${list2.length} local corrections`
   );
+}
+async function findCorrections(opts) {
+  let memexBin = null;
+  try {
+    memexBin = await ensureMemex(opts.home);
+  } catch {
+    memexBin = null;
+  }
+  if (!memexBin) return { scannedSessions: 0, found: [], skippedReason: "memex binary unavailable" };
+  try {
+    execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: opts.indexTimeoutMs });
+  } catch {
+  }
+  let sessionsRaw = "[]";
+  try {
+    sessionsRaw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", opts.repoPath, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
+  } catch {
+    return { scannedSessions: 0, found: [], skippedReason: "no memex sessions" };
+  }
+  let sessions = [];
+  try {
+    const parsed = JSON.parse(sessionsRaw);
+    sessions = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return { scannedSessions: 0, found: [], skippedReason: "invalid memex json" };
+  }
+  const found = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const s of sessions.slice(0, opts.maxSessions)) {
+    if (!s.id || opts.sinceMs > 0 && s.updated_at && Date.parse(s.updated_at) < opts.sinceMs) continue;
+    let detail;
+    try {
+      const raw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
+      detail = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    for (const msg of detail.messages ?? []) {
+      if (msg.role !== "user" || typeof msg.content !== "string") continue;
+      if (opts.sinceMs > 0 && msg.timestamp && Date.parse(msg.timestamp) < opts.sinceMs) continue;
+      const at = msg.timestamp ?? (/* @__PURE__ */ new Date()).toISOString();
+      const res = captureLocal({ prompt: msg.content }, "local-user", at);
+      if (!res.send || !res.key || !res.record || seen.has(res.key) || alreadySent(res.key, seenPath(opts.home))) continue;
+      seen.add(res.key);
+      const title = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
+      found.push({ key: res.key, title, text: res.record.text, at, by: res.record.by });
+    }
+  }
+  return { scannedSessions: sessions.length, found };
+}
+async function deliver(found, repo, onCapture, home) {
+  if (found.length === 0) return true;
+  try {
+    await onCapture(found);
+  } catch {
+    return false;
+  }
+  for (const rec2 of found) markSent(rec2.key, seenPath(home), { at: rec2.at, title: rec2.title, repo });
+  return true;
 }
 async function syncMemexCorrections(opts) {
   const absRepo = resolve3(opts.repoPath);
@@ -30965,67 +31029,32 @@ async function syncMemexCorrections(opts) {
   if (!opts.force && consent.lastSyncAt && Date.now() - Date.parse(consent.lastSyncAt) < THROTTLE_MS) {
     return { scannedSessions: 0, captured: 0, skippedReason: "throttled" };
   }
-  let memexBin = null;
-  try {
-    memexBin = await ensureMemex();
-  } catch {
-    memexBin = null;
+  const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const sinceMs = Date.parse(consent.lastSyncAt ?? consent.installedAt) || Date.now();
+  const res = await findCorrections({ repoPath: absRepo, sinceMs, maxSessions: SESSIONS_PER_SYNC, indexTimeoutMs: 6e4, home: opts.home });
+  if (res.skippedReason) return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: res.skippedReason };
+  if (!await deliver(res.found, opts.repo, opts.onCapture, opts.home)) {
+    return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: "upload failed; will retry" };
   }
-  if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
-  try {
-    execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 6e4 });
-  } catch {
+  writeLocalConsents(consents.map((c) => resolve3(c.repoPath) === absRepo ? { ...c, lastSyncAt: startedAt } : c), opts.home);
+  return { scannedSessions: res.scannedSessions, captured: res.found.length };
+}
+async function learnFromPastSessions(opts) {
+  const res = await findCorrections({ repoPath: resolve3(opts.repoPath), sinceMs: 0, maxSessions: SESSIONS_PAST, indexTimeoutMs: 6e5, home: opts.home });
+  if (res.skippedReason) return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: res.skippedReason };
+  if (!await deliver(res.found, opts.repo, opts.onCapture, opts.home)) {
+    return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: "upload failed" };
   }
-  let sessionsRaw = "[]";
-  try {
-    sessionsRaw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4 });
-  } catch {
-    return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" };
-  }
-  let sessions = [];
-  try {
-    const parsed = JSON.parse(sessionsRaw);
-    sessions = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return { scannedSessions: 0, captured: 0, skippedReason: "invalid memex json" };
-  }
-  const watermarkMs = consent.lastSyncAt ? Date.parse(consent.lastSyncAt) : 0;
-  let captured = 0;
-  let uploadFailed = false;
-  for (const s of sessions.slice(0, 25)) {
-    if (!s.id || watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs) continue;
-    let detailRaw = "";
-    try {
-      detailRaw = execFileSync13(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4 });
-    } catch {
-      continue;
-    }
-    let detail;
-    try {
-      detail = JSON.parse(detailRaw);
-    } catch {
-      continue;
-    }
-    for (const msg of detail.messages ?? []) {
-      if (msg.role !== "user" || typeof msg.content !== "string") continue;
-      const nowIso = msg.timestamp ?? (/* @__PURE__ */ new Date()).toISOString();
-      const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
-      if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
-      const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      try {
-        await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
-      } catch {
-        uploadFailed = true;
-        continue;
-      }
-      markSent(res.key, void 0, { at: nowIso, title: firstLine, repo: opts.repo });
-      captured++;
-    }
-  }
-  if (!uploadFailed) {
-    writeLocalConsents(consents.map((c) => resolve3(c.repoPath) === absRepo ? { ...c, lastSyncAt: (/* @__PURE__ */ new Date()).toISOString() } : c), opts.home);
-  }
-  return { scannedSessions: sessions.length, captured };
+  return { scannedSessions: res.scannedSessions, captured: res.found.length };
+}
+function renderLocalCorrections(records) {
+  const local = records.filter((r) => r.kind === "local_hook" && typeof r.text === "string" && r.text.trim() !== "");
+  if (local.length === 0) return "No corrections from past coding sessions were found.";
+  const lines = [`${local.length} correction(s) from past coding sessions, oldest first:`, ""];
+  local.forEach((r, i) => {
+    lines.push(`${i + 1}. ${r.at ? `[${r.at.slice(0, 10)}] ` : ""}${(r.text ?? "").trim().replace(/\r?\n+/g, " / ")}`);
+  });
+  return lines.join("\n");
 }
 
 // src/cli.ts
@@ -31104,11 +31133,24 @@ function printHelp() {
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf baseline RULE... | --all [--lower] [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
+      "  bsf learn-from-past [--repo OWNER/NAME] [--allow-public]",
       "  bsf schema-surface [--check|--freeze]",
       "  bsf doctor",
       ""
     ].join("\n")
   );
+}
+function isPublicRepo(repo, cwd) {
+  try {
+    return execFileSync14("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 1e4
+    }).trim() === "false";
+  } catch {
+    return false;
+  }
 }
 async function main() {
   const { positionals, flags } = parseArgs2(process.argv.slice(2));
@@ -31284,21 +31326,10 @@ async function main() {
       }
       if (flags["install"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        let isPublic = false;
-        try {
-          const isPrivate = execFileSync14("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
-            cwd: repoDir,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: 1e4
-          }).trim();
-          if (isPrivate === "false") isPublic = true;
-        } catch {
-        }
         const msg = installLocalHook({
           repo,
           repoPath: repoDir,
-          isPublic,
+          isPublic: isPublicRepo(repo, repoDir),
           allowPublic: flags["allow-public"] === true,
           withChecks: flags["with-checks"] === true
         });
@@ -31319,9 +31350,9 @@ async function main() {
           repo,
           repoPath: targetPath,
           force: flags["force"] === true,
-          onCapture: async (rec2) => {
+          onCapture: async (recs) => {
             if (!store) throw new Error("GitHub authentication unavailable for local-hook upload.");
-            await uploadCorrection(store, rec2);
+            await uploadCorrection(store, recs);
           }
         });
         process.stdout.write(`memex-sync: scanned ${res.scannedSessions} session(s), captured ${res.captured}${res.skippedReason ? ` (${res.skippedReason})` : ""}
@@ -31329,6 +31360,23 @@ async function main() {
         return 0;
       }
       throw new Error("Pass one of --install, --uninstall, --sync, --sent, or --forget.");
+    }
+    case "learn-from-past": {
+      const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+      if (isPublicRepo(repo, repoDir) && flags["allow-public"] !== true) {
+        throw new Error(`${repo} is public, so anyone could read corrections recorded there. Pass --allow-public to do it anyway.`);
+      }
+      const store = new FactoryStore(await makeGitHubClient(repo));
+      const res = await learnFromPastSessions({ repo, repoPath: repoDir, onCapture: async (recs) => {
+        await uploadCorrection(store, recs);
+      } });
+      process.stdout.write(`Read ${res.scannedSessions} past session(s), found ${res.captured} new correction(s)${res.skippedReason ? ` (${res.skippedReason})` : ""}.
+
+`);
+      const said = await store.data.readJson("hooks/said.json");
+      process.stdout.write(`${renderLocalCorrections(said?.records ?? [])}
+`);
+      return 0;
     }
     case "chat": {
       const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);

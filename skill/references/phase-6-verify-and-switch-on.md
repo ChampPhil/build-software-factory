@@ -37,7 +37,7 @@ Run all three checks:
 Push `factory/install` and open a clean pull request to the default branch using `gh pr create`.
 
 Write the PR description in **short, plain, everyday English**:
-- **What is set up:** test environment, coding harness, summary of the active code rules (automatic checks, formal proofs, end-to-end runtime contracts, review rules), local learning hook status, and any minimal tooling added.
+- **What is set up:** test environment, coding harness, summary of the active code rules (automatic checks, formal proofs, end-to-end runtime contracts, review rules), how many past corrections became rules, whether the factory keeps learning from local coding sessions, and any minimal tooling added.
 - **Compliance fixes:** summarize any pre-existing violations fixed to bring the codebase to zero (listing any small per-rule cleanup PRs already merged cleanly, and clearly noting any observable behavior change if a rule required one).
 - **Verified:** state plainly what ran and passed (sandbox proof locally or on the target cloud runner, seeded formal invariant proofs, static/runtime checks, and remote GitHub credential verification).
 - **Next step:** merge this PR, then open the Dashboard.

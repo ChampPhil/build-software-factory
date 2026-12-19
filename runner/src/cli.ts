@@ -28,10 +28,13 @@ import { readIssueEvent } from "./chat/issue-event.js";
 import {
   forgetSaid,
   installLocalHook,
+  learnFromPastSessions,
   readSent,
+  renderLocalCorrections,
   renderSent,
   saidPath,
   syncMemexCorrections,
+  type SharedCorrection,
   uploadCorrection,
   uninstallLocalHook,
 } from "./local/memex-sync.js";
@@ -122,11 +125,23 @@ function printHelp(): void {
       "  bsf guardrails sync|run-static|run-formal|run-prose [--repo-path DIR]",
       "  bsf baseline RULE... | --all [--lower] [--repo-path DIR]",
       "  bsf local-hook --install|--uninstall|--sync|--sent|--forget [--repo OWNER/NAME] [--allow-public] [--with-checks]",
+      "  bsf learn-from-past [--repo OWNER/NAME] [--allow-public]",
       "  bsf schema-surface [--check|--freeze]",
       "  bsf doctor",
       "",
     ].join("\n"),
   );
+}
+
+/** Whether GitHub says the repository is public. Unknown (gh missing or offline) counts as private. */
+function isPublicRepo(repo: string, cwd: string): boolean {
+  try {
+    return execFileSync("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
+      cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
+    }).trim() === "false";
+  } catch {
+    return false;
+  }
 }
 
 async function main(): Promise<number> {
@@ -295,17 +310,10 @@ async function main(): Promise<number> {
       }
       if (flags["install"] === true) {
         const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
-        let isPublic = false;
-        try {
-          const isPrivate = execFileSync("gh", ["repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"], {
-            cwd: repoDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
-          }).trim();
-          if (isPrivate === "false") isPublic = true;
-        } catch { /* gh unavailable or offline */ }
         const msg = installLocalHook({
           repo,
           repoPath: repoDir,
-          isPublic,
+          isPublic: isPublicRepo(repo, repoDir),
           allowPublic: flags["allow-public"] === true,
           withChecks: flags["with-checks"] === true,
         });
@@ -326,15 +334,31 @@ async function main(): Promise<number> {
           repo,
           repoPath: targetPath,
           force: flags["force"] === true,
-          onCapture: async (rec) => {
+          onCapture: async (recs) => {
             if (!store) throw new Error("GitHub authentication unavailable for local-hook upload.");
-            await uploadCorrection(store, rec);
+            await uploadCorrection(store, recs);
           },
         });
         process.stdout.write(`memex-sync: scanned ${res.scannedSessions} session(s), captured ${res.captured}${res.skippedReason ? ` (${res.skippedReason})` : ""}\n`);
         return 0;
       }
       throw new Error("Pass one of --install, --uninstall, --sync, --sent, or --forget.");
+    }
+
+    case "learn-from-past": {
+      // Setup asked first. Reads this checkout's past coding sessions once, records the
+      // corrections (redacted) for the factory, and prints them so setup can make guardrails.
+      const repo = strFlag(flags, "repo") ?? detectRepoSlug(repoDir);
+      // Corrections are stored in the repository, so on a public one anyone could read them.
+      if (isPublicRepo(repo, repoDir) && flags["allow-public"] !== true) {
+        throw new Error(`${repo} is public, so anyone could read corrections recorded there. Pass --allow-public to do it anyway.`);
+      }
+      const store = new FactoryStore(await makeGitHubClient(repo));
+      const res = await learnFromPastSessions({ repo, repoPath: repoDir, onCapture: async (recs) => { await uploadCorrection(store, recs); } });
+      process.stdout.write(`Read ${res.scannedSessions} past session(s), found ${res.captured} new correction(s)${res.skippedReason ? ` (${res.skippedReason})` : ""}.\n\n`);
+      const said = await store.data.readJson<{ records?: SharedCorrection[] }>("hooks/said.json");
+      process.stdout.write(`${renderLocalCorrections(said?.records ?? [])}\n`);
+      return 0;
     }
 
     case "chat": {

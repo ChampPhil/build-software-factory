@@ -2,13 +2,16 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { alreadySent, captureLocal, markSent, readSent, renderSent, forgetSaid, saidPath } from "../commands/local-hook.js";
+import { alreadySent, captureLocal, markSent, readSent, renderSent, forgetSaid, saidPath, seenPath } from "../commands/local-hook.js";
 import { ensureMemex } from "./memex-bin.js";
 import type { FactoryStore } from "../state/store.js";
 
 const HOOK_START = "# software factory: local-hook start";
 const HOOK_END = "# software factory: local-hook end";
 const THROTTLE_MS = 5 * 60_000;
+/** A commit-time sync reads only the newest sessions; learning from the past, once at setup, reads far more. */
+const SESSIONS_PER_SYNC = 25;
+const SESSIONS_PAST = 400;
 
 export interface LocalConsent {
   readonly repo: string;
@@ -98,11 +101,13 @@ export interface MemexSyncResult {
   readonly skippedReason?: string;
 }
 
-/** Add one captured correction to the factory's shared record, keeping the newest 200. */
-export async function uploadCorrection(
-  store: FactoryStore,
-  rec: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string },
-): Promise<void> {
+export interface CapturedCorrection { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string }
+
+/** Add captured corrections to the factory's shared record in one commit, keeping the newest 200. */
+export async function uploadCorrection(store: FactoryStore, recs: CapturedCorrection | readonly CapturedCorrection[]): Promise<void> {
+  const list: readonly CapturedCorrection[] = Array.isArray(recs) ? recs : [recs as CapturedCorrection];
+  if (list.length === 0) return;
+  const receivedAt = new Date().toISOString();
   await store.data.updateJson<{ records?: Array<Record<string, unknown>>; last_hardened_at?: string }, void>(
     "hooks/said.json",
     (cur) => ({
@@ -111,18 +116,79 @@ export async function uploadCorrection(
         records: [
           ...(cur?.records ?? []),
           // `at` is when it was said; hardening needs to know when it arrived, which can be much later.
-          { key: rec.key, at: rec.at, received_at: new Date().toISOString(), by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2000) },
+          ...list.map((rec) => ({ key: rec.key, at: rec.at, received_at: receivedAt, by: rec.by, kind: "local_hook", title: rec.title, text: rec.text.slice(0, 2000) })),
         ].slice(-200),
       },
       result: undefined,
     }),
-    `hooks: sync local correction (${rec.key.slice(0, 8)})`,
+    list.length === 1 ? `hooks: sync local correction (${list[0]!.key.slice(0, 8)})` : `hooks: sync ${list.length} local corrections`,
   );
 }
 
+type MemexSession = { id?: string; updated_at?: string };
+type MemexMessage = { role?: string; content?: string; timestamp?: string };
+
+/**
+ * Reads this checkout's sessions through memex and keeps the messages that read as a person
+ * correcting an agent. `sinceMs` keeps only what was said from then on (0 keeps everything).
+ */
+async function findCorrections(opts: {
+  readonly repoPath: string; readonly sinceMs: number; readonly maxSessions: number; readonly indexTimeoutMs: number; readonly home?: string | undefined;
+}): Promise<{ readonly scannedSessions: number; readonly found: readonly CapturedCorrection[]; readonly skippedReason?: string }> {
+  let memexBin: string | null = null;
+  try { memexBin = await ensureMemex(opts.home); } catch { memexBin = null; }
+  if (!memexBin) return { scannedSessions: 0, found: [], skippedReason: "memex binary unavailable" };
+
+  try { execFileSync(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: opts.indexTimeoutMs }); } catch { /* ignore */ }
+  let sessionsRaw = "[]";
+  try {
+    sessionsRaw = execFileSync(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", opts.repoPath, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 });
+  } catch { return { scannedSessions: 0, found: [], skippedReason: "no memex sessions" }; }
+
+  let sessions: MemexSession[] = [];
+  try { const parsed = JSON.parse(sessionsRaw) as unknown; sessions = Array.isArray(parsed) ? (parsed as MemexSession[]) : []; }
+  catch { return { scannedSessions: 0, found: [], skippedReason: "invalid memex json" }; }
+
+  const found: CapturedCorrection[] = [];
+  const seen = new Set<string>();
+  for (const s of sessions.slice(0, opts.maxSessions)) {
+    if (!s.id || (opts.sinceMs > 0 && s.updated_at && Date.parse(s.updated_at) < opts.sinceMs)) continue;
+    let detail: { messages?: MemexMessage[] };
+    try {
+      const raw = execFileSync(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 });
+      detail = JSON.parse(raw) as { messages?: MemexMessage[] };
+    } catch { continue; }
+    for (const msg of detail.messages ?? []) {
+      if (msg.role !== "user" || typeof msg.content !== "string") continue;
+      // A session that goes on after the cut-off still holds older messages; those stay out.
+      if (opts.sinceMs > 0 && msg.timestamp && Date.parse(msg.timestamp) < opts.sinceMs) continue;
+      const at = msg.timestamp ?? new Date().toISOString();
+      const res = captureLocal({ prompt: msg.content }, "local-user", at);
+      if (!res.send || !res.key || !res.record || seen.has(res.key) || alreadySent(res.key, seenPath(opts.home))) continue;
+      seen.add(res.key);
+      const title = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
+      found.push({ key: res.key, title, text: res.record.text, at, by: res.record.by });
+    }
+  }
+  return { scannedSessions: sessions.length, found };
+}
+
+/** Uploads in one call and marks each sent only once that worked, so a failure is retried next time. */
+async function deliver(found: readonly CapturedCorrection[], repo: string, onCapture: (records: readonly CapturedCorrection[]) => Promise<void>, home?: string): Promise<boolean> {
+  if (found.length === 0) return true;
+  try { await onCapture(found); } catch { return false; }
+  for (const rec of found) markSent(rec.key, seenPath(home), { at: rec.at, title: rec.title, repo });
+  return true;
+}
+
+/**
+ * The local hook, after each commit: corrections said since the hook was turned on. It never
+ * reads what came before; that is a separate choice (`learnFromPastSessions`).
+ */
 export async function syncMemexCorrections(opts: {
   readonly repo: string; readonly repoPath: string; readonly force?: boolean; readonly home?: string;
-  readonly onCapture: (record: { readonly key: string; readonly title: string; readonly text: string; readonly at: string; readonly by: string }) => Promise<void>;
+  /** Called once with everything new this sync found, as one upload. */
+  readonly onCapture: (records: readonly CapturedCorrection[]) => Promise<void>;
 }): Promise<MemexSyncResult> {
   const absRepo = resolve(opts.repoPath);
   const consents = readLocalConsents(opts.home);
@@ -131,52 +197,51 @@ export async function syncMemexCorrections(opts: {
   if (!opts.force && consent.lastSyncAt && Date.now() - Date.parse(consent.lastSyncAt) < THROTTLE_MS) {
     return { scannedSessions: 0, captured: 0, skippedReason: "throttled" };
   }
-  let memexBin: string | null = null;
-  try { memexBin = await ensureMemex(); } catch { memexBin = null; }
-  if (!memexBin) return { scannedSessions: 0, captured: 0, skippedReason: "memex binary unavailable" };
-
-  try { execFileSync(memexBin, ["--non-interactive", "--no-update-check", "index"], { stdio: "ignore", timeout: 60_000 }); } catch { /* ignore */ }
-  let sessionsRaw = "[]";
-  try {
-    sessionsRaw = execFileSync(memexBin, ["--non-interactive", "--no-update-check", "sessions", "--cwd", absRepo, "--origin", "regular", "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 });
-  } catch { return { scannedSessions: 0, captured: 0, skippedReason: "no memex sessions" }; }
-
-  let sessions: Array<{ id?: string; updated_at?: string }> = [];
-  try { const parsed = JSON.parse(sessionsRaw) as unknown; sessions = Array.isArray(parsed) ? (parsed as Array<{ id?: string; updated_at?: string }>) : []; }
-  catch { return { scannedSessions: 0, captured: 0, skippedReason: "invalid memex json" }; }
-
-  const watermarkMs = consent.lastSyncAt ? Date.parse(consent.lastSyncAt) : 0;
-  let captured = 0;
-  let uploadFailed = false;
-  for (const s of sessions.slice(0, 25)) {
-    if (!s.id || (watermarkMs > 0 && s.updated_at && Date.parse(s.updated_at) < watermarkMs)) continue;
-    let detailRaw = "";
-    try { detailRaw = execFileSync(memexBin, ["--non-interactive", "--no-update-check", "session", s.id, "--format", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 }); }
-    catch { continue; }
-    let detail: { messages?: Array<{ role?: string; content?: string; timestamp?: string }> };
-    try { detail = JSON.parse(detailRaw) as { messages?: Array<{ role?: string; content?: string; timestamp?: string }> }; } catch { continue; }
-    for (const msg of detail.messages ?? []) {
-      if (msg.role !== "user" || typeof msg.content !== "string") continue;
-      const nowIso = msg.timestamp ?? new Date().toISOString();
-      const res = captureLocal({ prompt: msg.content }, "local-user", nowIso);
-      if (!res.send || !res.key || !res.record || alreadySent(res.key)) continue;
-      const firstLine = res.record.text.split(/\r?\n/)[0]?.slice(0, 120) ?? "Local correction";
-      try {
-        await opts.onCapture({ key: res.key, title: firstLine, text: res.record.text, at: nowIso, by: res.record.by });
-      } catch {
-        // Do not markSent if upload failed; retry on next sync.
-        uploadFailed = true;
-        continue;
-      }
-      markSent(res.key, undefined, { at: nowIso, title: firstLine, repo: opts.repo });
-      captured++;
-    }
+  const startedAt = new Date().toISOString();
+  const sinceMs = Date.parse(consent.lastSyncAt ?? consent.installedAt) || Date.now();
+  const res = await findCorrections({ repoPath: absRepo, sinceMs, maxSessions: SESSIONS_PER_SYNC, indexTimeoutMs: 60_000, home: opts.home });
+  if (res.skippedReason) return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: res.skippedReason };
+  if (!(await deliver(res.found, opts.repo, opts.onCapture, opts.home))) {
+    return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: "upload failed; will retry" };
   }
-  // The watermark skips older sessions, so it only moves once everything before it was uploaded.
-  if (!uploadFailed) {
-    writeLocalConsents(consents.map((c) => (resolve(c.repoPath) === absRepo ? { ...c, lastSyncAt: new Date().toISOString() } : c)), opts.home);
+  writeLocalConsents(consents.map((c) => (resolve(c.repoPath) === absRepo ? { ...c, lastSyncAt: startedAt } : c)), opts.home);
+  return { scannedSessions: res.scannedSessions, captured: res.found.length };
+}
+
+/**
+ * Setup, once, when the person said yes to "learn from past coding sessions": reads every past
+ * session for this checkout (newest first, up to SESSIONS_PAST) and records the corrections, so
+ * setup can turn the ones that generalize into guardrails before any work starts. It installs
+ * nothing that keeps running; the hook is its own question.
+ */
+export async function learnFromPastSessions(opts: {
+  readonly repo: string; readonly repoPath: string; readonly home?: string;
+  readonly onCapture: (records: readonly CapturedCorrection[]) => Promise<void>;
+}): Promise<MemexSyncResult> {
+  // The first index covers every past session on the machine, so it gets longer.
+  const res = await findCorrections({ repoPath: resolve(opts.repoPath), sinceMs: 0, maxSessions: SESSIONS_PAST, indexTimeoutMs: 600_000, home: opts.home });
+  if (res.skippedReason) return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: res.skippedReason };
+  if (!(await deliver(res.found, opts.repo, opts.onCapture, opts.home))) {
+    return { scannedSessions: res.scannedSessions, captured: 0, skippedReason: "upload failed" };
   }
-  return { scannedSessions: sessions.length, captured };
+  return { scannedSessions: res.scannedSessions, captured: res.found.length };
+}
+
+export interface SharedCorrection { readonly at?: string; readonly kind?: string; readonly title?: string; readonly text?: string }
+
+/**
+ * What `bsf learn-from-past` prints for setup: every correction from people's own coding sessions
+ * that the factory holds for this repository, already redacted, oldest first. Setup reads this to
+ * turn the lessons that generalize into guardrails before any work starts.
+ */
+export function renderLocalCorrections(records: readonly SharedCorrection[]): string {
+  const local = records.filter((r) => r.kind === "local_hook" && typeof r.text === "string" && r.text.trim() !== "");
+  if (local.length === 0) return "No corrections from past coding sessions were found.";
+  const lines = [`${local.length} correction(s) from past coding sessions, oldest first:`, ""];
+  local.forEach((r, i) => {
+    lines.push(`${i + 1}. ${r.at ? `[${r.at.slice(0, 10)}] ` : ""}${(r.text ?? "").trim().replace(/\r?\n+/g, " / ")}`);
+  });
+  return lines.join("\n");
 }
 
 export { readSent, renderSent, forgetSaid, saidPath };
