@@ -19,7 +19,7 @@ import { Shell } from "@/components/shell";
  */
 
 export const metadata = {
-  title: "Build Your Software Factory",
+  title: "Build Software Factory",
   description: "Everything the factory is doing, in one place, and everything it needs from you.",
   icons: { icon: "/icon.svg" },
 };

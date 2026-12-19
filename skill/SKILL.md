@@ -68,12 +68,13 @@ Do not add a word after that final question. Wait for them to say yes.
 ### Stage B — ONE Upfront Human Interaction (Minutes 1–2, While User Is at Keyboard)
 1. In **one** short plain-English message (using your native question tool if available), explain that setup takes about 30–60 minutes total with only ~2 minutes of input right now and the rest running automatically, and ask **every** decision up front:
    - **Coding harness:** detected native harness (`claude-code`, `codex`, `copilot`, `antigravity` with self-hosted vs `GEMINI_API_KEY` choice) or any of the 16 supported providers.
-   - **Local learning hook:** yes/no.
+   - **Learn from past coding sessions:** yes/no. Ask it as: *"Should the factory read your past chats with coding agents about this repo and turn the times you corrected one into rules every agent must follow? Only the corrections leave your computer, with secrets removed."* This happens once, during setup.
+   - **Keep learning from your coding sessions:** yes/no. Ask it as: *"After setup, should the factory keep picking up the corrections you make to your local coding agents, so each one can become a rule? It runs quietly after each commit."* This is separate from the question above: someone can say yes to one and no to the other.
    - **Test-only secrets (only if `.env*` found):** show grouped variable **names only** (never values), confirm which are safe test-mode keys and which to exclude (e.g., paid or production keys).
    - **GitHub App (only if missing):** let them know the 1-click creator will open right after they reply.
    - **Monthly budget (API-key plans only):** skip entirely for flat-rate subscriptions.
    - **Autonomous mode & cleanup PRs (default: Recommended):** confirm running straight through without interrupting them, and opening small green per-rule cleanup PRs (auto-merged when CI passes) if bringing existing code to zero violations touches > 20 files — leaving a tiny, clean final setup PR. (Offer the override to pause for rule review or keep everything in one PR without auto-merging.)
-2. As soon as they reply, immediately execute `references/phase-5-connect.md` (run `bsf connect`, `setup-app` if missing, `env-screen --upload` if approved, `init-data-refs`, and `local-hook` if approved) **right now while they are still at the keyboard** so any browser click completes and is verified on GitHub immediately.
+2. As soon as they reply, immediately execute `references/phase-5-connect.md` (run `bsf connect`, `setup-app` if missing, `env-screen --upload` if approved, `init-data-refs`, and the keep-learning hook if approved) **right now while they are still at the keyboard** so any browser click completes and is verified on GitHub immediately.
 3. Once credentials are verified, tell the user plainly: *"Everything that needs you is done — you can walk away now. I'll message you once the setup PR is open and green."*
 
 ### Stage C — Uninterrupted Autonomous Build (Walk-Away Execution)

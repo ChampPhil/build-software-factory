@@ -70,9 +70,9 @@ When all of this is checked on GitHub, the skill tells you that you can walk awa
 
 ### 2. Assess
 
-The skill reads the repository: languages, frameworks, package managers, build, test, lint and type commands, existing CI (which it leaves alone), the folder layout, and the patterns most of the code already follows. It reads rule files such as `AGENTS.md` and `CONTRIBUTING.md`. It also looks for past corrections, which become guardrails:
+The skill reads the repository: languages, frameworks, package managers, build, test, lint and type commands, existing CI (which it leaves alone), the folder layout, and the patterns most of the code already follows. It reads rule files such as `AGENTS.md` and `CONTRIBUTING.md`. It also looks for past corrections, which become guardrails. Setup asks two separate questions at the start: whether to learn from your past coding sessions (once, now), and whether to keep learning from them (the local hook, below).
 
-- If memex is installed on your computer, it reads your past coding-agent sessions for this folder through it and picks out the times you corrected an agent.
+- If you said yes to **Learn from past coding sessions**, it runs `bsf learn-from-past`. That downloads a pinned memex release (checked by its hash, kept in `~/.config/bsf/memex/`), reads up to 400 of your past coding-agent sessions for this folder across 21+ coding tools, keeps the messages where you corrected an agent, removes secrets, records them in `hooks/said.json` and prints them for the skill. Nothing keeps running afterwards. It refuses a public repository unless you agree to `--allow-public`, because the record lives in the repository.
 - It reads recent revert and fix history.
 
 A correction that is specific and repeated becomes an active guardrail. An uncertain one becomes a `proposed` entry that waits for you on the dashboard.

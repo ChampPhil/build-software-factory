@@ -12,7 +12,7 @@ There are two parts: recording, which is always on, and hardening, which runs on
 | What the agents did, step by step (including thinking summaries) | The run's trajectory files on the media ref (`refs/factory/media`) |
 | Proof the agents saved (screenshots, transcripts, recordings) | The media ref |
 | Review feedback on a factory pull request | `hooks/said.json`, and `feedback/<work-item>.json` for the rebuild |
-| Corrections said to a coding agent on a developer's own computer | `hooks/said.json`, redacted, only if that developer turned the local hook on |
+| Corrections said to a coding agent on a developer's own computer | `hooks/said.json`, redacted, only if that developer said yes to learning from past sessions at setup or turned the local hook on |
 
 Thinking summaries are asked for from Claude Code with its own `--thinking-display summarized` option, and the factory's local model server also asks for them when a request does not. On a public repository they are left out of the record unless `data.sessions` is `always`. The same setting decides whether the builder's session is saved at all (`never` saves nothing) and whether a public repository's saved session is encrypted (`auto`).
 
@@ -27,7 +27,11 @@ A request has at most `limits.max_revisions` rebuilds (default 3). After that, a
 
 ### Corrections from local sessions
 
-`bsf local-hook --install` adds a git `post-commit` hook on the developer's computer. After each commit it runs `bsf local-hook --sync` in the background. That reads the developer's past agent sessions for this checkout with memex (a pinned release, checked by its hash), keeps only the messages that read as a correction, redacts them and adds them to `hooks/said.json`.
+There are two separate choices, both asked at the start of setup.
+
+**Past sessions, once.** `bsf learn-from-past` reads up to 400 of the developer's past agent sessions for this checkout with memex (a pinned release, checked by its hash, downloaded by the command itself), keeps only the messages that read as a correction, redacts them, adds them to `hooks/said.json` in one commit, and prints them. Setup turns the ones that generalize into guardrails before any work starts. It refuses a public repository unless you pass `--allow-public`.
+
+**From now on.** `bsf local-hook --install` adds a git `post-commit` hook on the developer's computer. After each commit it runs `bsf local-hook --sync` in the background. That reads only what was said since the hook was turned on (never the sessions before it, which are the other choice), keeps the corrections, redacts them and adds them to `hooks/said.json` in one commit.
 
 - It is opt-in, per repository and per person. The choice is kept in `~/.config/bsf/local-hook.json`.
 - It refuses a public repository unless you pass `--allow-public`.

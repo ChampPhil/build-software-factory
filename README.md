@@ -75,7 +75,7 @@ A rule the code already breaks can record its old violations per file, and the g
 
 `GUARDRAILS.md` is generated from the same list, and `./.factory/bin/bsf check-local` runs them before you push, so your local agents and the cloud factory share one rulebook.
 
-Every second day, **hardening** reads the corrections people made (reviews that request changes on factory pull requests, and, if you turn it on, corrections said to a local coding tool across 21+ harnesses via `memex`) and the latest failed runs and turns the lessons that generalize into new guardrails. It is meant to add or tighten rules, and you review its pull request. The aim: each mistake is made once.
+Setup can also read your past chats with coding agents (across 21+ tools, if you say yes) and turn the times you corrected one into guardrails before any work starts. After that, every second day, **hardening** reads the corrections people made (reviews that request changes on factory pull requests, and, if you turn on the local hook, corrections said to a local coding tool from then on) and the latest failed runs and turns the lessons that generalize into new guardrails. It is meant to add or tighten rules, and you review its pull request. The aim: each mistake is made once.
 
 ## Secure by construction
 
@@ -168,6 +168,13 @@ npm -w @bsf/dashboard run build
 ```
 
 After changing the runner or the templates, rebuild the installed copy with `npm -w @bsf/runner run bundle` and `npm run bundle:cli`; CI fails if it is stale. See [CONTRIBUTING](CONTRIBUTING.md) for adding harness adapters and guardrails, and [AGENTS.md](AGENTS.md) for the three properties every change must keep: **defined in code, integrable with any repository, and secure**.
+
+## Credits
+
+Two people shaped this factory.
+
+- **Zach Lloyd**, founder of Warp, for the idea itself: cloud agents doing the work, the factory defined in code so it can be read and changed like any other code, and a codebase kept clean on purpose because agents copy the code they see.
+- **Lauren Tan**, for how a person trusts the result. Her pstack work has an agent boot the repository's own app, walk the change and keep the proof. The factory's verifier does that in a sandbox, so you review screenshots and a recording instead of reading every line.
 
 ## License
 
