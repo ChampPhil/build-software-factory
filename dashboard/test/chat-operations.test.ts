@@ -90,3 +90,17 @@ describe("carrying out what the chief asked", () => {
     void vi;
   });
 });
+
+describe("why an action failed, in words", () => {
+  it("uses GitHub's own sentence for a refusal, never a path or a status code", async () => {
+    const { GitHubHttpError } = await import("../lib/github");
+    const { failureWords } = await import("../lib/chat-operations");
+    const own = new GitHubHttpError(422, "repos/o/r/pulls/1/reviews", JSON.stringify({ message: "Can not request changes on your own pull request" }), "POST");
+    expect(failureWords(own)).toBe("GitHub said no: Can not request changes on your own pull request.");
+    const notMergeable = new GitHubHttpError(405, "repos/o/r/pulls/1/merge", JSON.stringify({ message: "Pull Request is not mergeable" }), "PUT");
+    expect(failureWords(notMergeable)).toContain("not mergeable");
+    expect(failureWords(new GitHubHttpError(401, "x", "", "GET"))).toMatch(/token was refused/);
+    expect(failureWords(new Error("boom with a path repos/o/r"))).toBe("That did not work. Try again in a moment.");
+    expect(failureWords(new OperationRefused("Nothing is running for that request right now."))).toBe("Nothing is running for that request right now.");
+  });
+});
